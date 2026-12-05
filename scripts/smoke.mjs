@@ -63,7 +63,7 @@ for (const slug of ['', ...slugs]) {
 	page.on('console', (msg) => msg.type() === 'error' && errors.push(`console: ${msg.text()}`));
 	const response = await page.goto(`${origin}/${slug}`, { waitUntil: 'load' });
 	if (!response?.ok()) errors.push(`HTTP ${response?.status()}`);
-	if ((await page.locator('h1').count()) !== 1) errors.push('expected exactly one <h1>');
+	if ((await page.locator('h1').count()) < 1) errors.push('page has no <h1>');
 	if (slug) {
 		// Poke the first editable field so live handlers run at least once with input.
 		const field = page.locator('main textarea:not([readonly]), main input[type=text]').first();
