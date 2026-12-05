@@ -105,7 +105,7 @@ export function persist(slug: string, ids: string[]): void {
 		if (el instanceof HTMLInputElement && el.type === 'checkbox') el.checked = Boolean(v);
 		else el.value = String(v);
 	}
-	const save = debounce(() => {
+	const saveNow = () => {
 		const state: Record<string, string | boolean> = {};
 		for (const el of fields) {
 			state[el.id] = el instanceof HTMLInputElement && el.type === 'checkbox' ? el.checked : el.value;
@@ -115,11 +115,14 @@ export function persist(slug: string, ids: string[]): void {
 		} catch {
 			/* storage full or disabled */
 		}
-	}, 300);
+	};
+	const saveSoon = debounce(saveNow, 300);
 	for (const el of fields) {
-		el.addEventListener('input', save);
-		el.addEventListener('change', save);
+		el.addEventListener('input', saveSoon);
+		el.addEventListener('change', saveNow);
 	}
+	// Don't lose a change made just before navigating away.
+	window.addEventListener('pagehide', saveNow);
 }
 
 /** Brief confirmation message at the bottom of the screen. */
