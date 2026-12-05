@@ -1,0 +1,114 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { SAMPLES } from './logic';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="direction"
+			label="Direction"
+			options={[
+				{ value: 'csv-json', label: 'CSV → JSON' },
+				{ value: 'json-csv', label: 'JSON → CSV' },
+			]}
+		/>
+		<Select
+			id="delimiter"
+			label="Delimiter"
+			options={[
+				{ value: 'comma', label: 'Comma  ,' },
+				{ value: 'semicolon', label: 'Semicolon  ;' },
+				{ value: 'tab', label: 'Tab' },
+			]}
+		/>
+		<Toggle id="header" label="First row is header" checked />
+		<Button id="swap" icon="arrow-left-right" title="Use the output as the new input and convert it back">
+			Swap
+		</Button>
+	</div>
+	<div class="tool-split">
+		<TextArea
+			id="input"
+			label="Input"
+			placeholder="Paste CSV or JSON here…"
+			value={SAMPLES['csv-json']}
+			rows={16}
+			paste
+			clear
+		/>
+		<TextArea id="output" label="Output" rows={16} readonly copy>
+			<button slot="actions" type="button" id="save" class="btn btn-ghost btn-sm">
+				Download
+			</button>
+		</TextArea>
+	</div>
+	<p id="summary" class="text-sm text-muted" aria-live="polite"></p>
+	<Notice />
+</div>
+
+<script>
+	import { $, attempt, checked, download, live, on, persist, setVal, val } from '~/lib/dom';
+	import { convert, DELIMITERS, parseCsv, SAMPLES, type DelimiterName, type Direction } from './logic';
+
+	const direction = () => (val('direction') === 'json-csv' ? 'json-csv' : 'csv-json') satisfies Direction;
+	const delimiter = () => DELIMITERS[val('delimiter') as DelimiterName] ?? ',';
+	const labels: Record<Direction, [string, string]> = {
+		'csv-json': ['CSV', 'JSON'],
+		'json-csv': ['JSON', 'CSV'],
+	};
+
+	/** Keep labels in step with the direction, and swap the example unless the user typed their own input. */
+	function syncDirection() {
+		const dir = direction();
+		const input = val('input');
+		if (input.trim() === '' || Object.values(SAMPLES).includes(input)) setVal('input', SAMPLES[dir]);
+		$<HTMLTextAreaElement>('input').labels?.[0]?.replaceChildren(labels[dir][0]);
+		$<HTMLTextAreaElement>('output').labels?.[0]?.replaceChildren(labels[dir][1]);
+	}
+
+	persist('csv-json', ['direction', 'delimiter', 'header']);
+	syncDirection();
+	on('direction', 'change', syncDirection);
+	on('swap', 'click', () => {
+		const output = val('output');
+		if (!output) return;
+		setVal('input', output);
+		setVal('direction', direction() === 'csv-json' ? 'json-csv' : 'csv-json');
+		$('direction').dispatchEvent(new Event('change'));
+	});
+	on('save', 'click', () => {
+		const output = val('output');
+		if (!output) return;
+		if (direction() === 'csv-json') download('data.json', output, 'application/json');
+		// RFC 4180 line endings for the file; spreadsheets expect them.
+		else
+			download(
+				val('delimiter') === 'tab' ? 'data.tsv' : 'data.csv',
+				output.replace(/\r?\n/g, '\r\n') + '\r\n',
+				'text/csv',
+			);
+	});
+	live(
+		['input', 'direction', 'delimiter', 'header'],
+		() => {
+			const dir = direction();
+			const options = { delimiter: delimiter(), header: checked('header') };
+			const result = attempt(() => convert(val('input'), dir, options));
+			setVal('output', result ?? '');
+			let summary = '';
+			if (result) {
+				const rows = parseCsv(dir === 'csv-json' ? val('input') : result, options.delimiter);
+				const records = Math.max(rows.length - (options.header ? 1 : 0), 0);
+				const columns = Math.max(0, ...rows.map((row) => row.length));
+				summary = `${records} ${records === 1 ? 'row' : 'rows'} · ${columns} ${columns === 1 ? 'column' : 'columns'}`;
+			}
+			setVal('summary', summary);
+		},
+		{ debounce: 120 },
+	);
+</script>

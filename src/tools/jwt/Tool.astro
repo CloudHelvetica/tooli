@@ -1,0 +1,104 @@
+---
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+---
+
+<div class="tool-stack">
+	<TextArea
+		id="token"
+		label="Token"
+		rows={5}
+		placeholder="Paste a JWT here: eyJhbGciOi….eyJzdWIiOi….SflKxwRJSM…"
+		paste
+		clear
+	>
+		<button slot="actions" type="button" id="load-sample" class="btn btn-ghost btn-sm">
+			Load sample
+		</button>
+	</TextArea>
+	<Notice
+		id="unverified"
+		variant="info"
+		text="The signature is NOT verified. This tool only decodes the token — anyone can forge these contents, so never trust a token based on what you see here. Nothing is stored or sent anywhere."
+	/>
+	<Notice />
+	<div id="result" class="tool-stack" hidden>
+		<Panel title="Summary">
+			<span id="status" class="chip" slot="actions"></span>
+			<dl id="summary" class="kv"></dl>
+		</Panel>
+		<div class="tool-split">
+			<TextArea id="header" label="Header" rows={8} readonly copy />
+			<TextArea id="payload" label="Payload" rows={8} readonly copy />
+		</div>
+	</div>
+</div>
+
+<script>
+	import { $, clearError, live, on, setVal, showError, val } from '~/lib/dom';
+	import { decodeJwt, relativeTime, SAMPLE_JWT, summarizeJwt, type JwtStatus } from './logic';
+
+	const STATUS_CLASSES: Record<JwtStatus, string[]> = {
+		valid: ['bg-success-soft', 'text-success', 'border-success/30'],
+		expired: ['bg-danger-soft', 'text-danger', 'border-danger/30'],
+		'not-yet-valid': ['bg-accent-soft', 'text-accent', 'border-accent/30'],
+	};
+	const ALL_STATUS_CLASSES = Object.values(STATUS_CLASSES).flat();
+	const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' });
+
+	function formatDate(seconds: number | undefined, now: number): string {
+		if (seconds === undefined) return '—';
+		const date = new Date(seconds * 1000);
+		if (Number.isNaN(date.getTime())) return `${seconds} (not a valid date)`;
+		return `${dateFormat.format(date)} (${relativeTime(seconds, now)})`;
+	}
+
+	// The token is deliberately not persisted: it may be a live credential.
+	live(['token'], () => {
+		if (val('token').trim() === '') {
+			clearError();
+			$('result').hidden = true;
+			return;
+		}
+		try {
+			const jwt = decodeJwt(val('token'));
+			const now = Date.now() / 1000;
+			const summary = summarizeJwt(jwt, now);
+			setVal('header', JSON.stringify(jwt.header, null, 2));
+			setVal('payload', JSON.stringify(jwt.payload, null, 2));
+
+			const status = $('status');
+			status.textContent = summary.statusText;
+			status.classList.remove(...ALL_STATUS_CLASSES);
+			status.classList.add(...STATUS_CLASSES[summary.status]);
+
+			const rows: [string, string][] = [
+				['Algorithm', summary.algorithm],
+				['Issued at (iat)', formatDate(summary.issuedAt, now)],
+				['Not before (nbf)', formatDate(summary.notBefore, now)],
+				['Expires (exp)', formatDate(summary.expires, now)],
+				['Signature', jwt.signature === '' ? 'none (unsigned token)' : 'present — not verified'],
+			];
+			const list = $('summary');
+			list.replaceChildren();
+			for (const [name, value] of rows) {
+				const dt = document.createElement('dt');
+				dt.textContent = name;
+				const dd = document.createElement('dd');
+				dd.textContent = value;
+				list.append(dt, dd);
+			}
+			clearError();
+			$('result').hidden = false;
+		} catch (err) {
+			showError(err instanceof Error ? err.message : String(err));
+			$('result').hidden = true;
+		}
+	});
+
+	on('load-sample', 'click', () => {
+		setVal('token', SAMPLE_JWT);
+		$('token').dispatchEvent(new Event('input', { bubbles: true }));
+	});
+</script>

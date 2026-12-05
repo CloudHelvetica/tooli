@@ -1,41 +1,92 @@
-# TooliTools
+# Tooli
 
-A free and open-source set of developer tools built on the shoulders of giants. Built with privacy in-mind for a lightweight experience. Some key points of tooli.tools:
+**The developer toolbelt.** Fast, private, open-source developer tools that run entirely in your browser.
 
-- Open-source
-- Privacy respecting
-  - No advertising or social trackers
-  - No phoning home, **your data stays local** to your browser
-- Self-hostable
-- Zero Advertisements
+- **Private by design** — no ads, no analytics, no trackers. Your input never leaves the page[^1].
+- **Instant** — tools update as you type; `⌘K` / `Ctrl+K` / `/` jumps between them.
+- **Static & self-hostable** — the build is plain HTML/CSS/JS; host it anywhere.
+- **Easy to extend** — a tool is one folder. No registry, router or nav to edit.
 
-<br>
+[^1]: Tools that need the network say so on their page (e.g. DNS Lookup sends the domain to the DoH resolver you pick).
 
-<details open>
-<summary>Table of Contents</summary>
+## Quick start
 
-- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [Acknowledgements](#acknowledgements)
-- [Privacy Disclosure](#privacy-disclosure)
-- [License](#license)
+```sh
+npm install
+npm run dev        # http://localhost:4321
+```
 
-</details>
+| Command            | What it does                                         |
+| :----------------- | :--------------------------------------------------- |
+| `npm run dev`      | Dev server with hot reload                           |
+| `npm run new-tool` | Scaffold a new tool (see below)                      |
+| `npm test`         | Unit tests (Vitest) for every tool's logic           |
+| `npm run check`    | Type-check `.astro` and `.ts` files                  |
+| `npm run build`    | Production build to `dist/`                          |
+| `npm run test:e2e` | Opens every built page in headless Chromium, offline |
+| `npm run verify`   | check + test + build — what CI runs                  |
+| `npm run format`   | Prettier                                             |
 
-<br>
+## Add a tool in two minutes
+
+```sh
+npm run new-tool -- slugify "Slugify" text
+```
+
+creates a working page at `/slugify`:
+
+```
+src/tools/slugify/
+├── meta.ts         title, description, icon, category, search keywords
+├── logic.ts        pure functions — no DOM, easy to test
+├── logic.test.ts   Vitest tests
+└── Tool.astro      the UI, composed from the shared kit
+```
+
+That is the whole integration: the folder name is the URL, and the home page, sidebar, command
+palette and sitemap pick the tool up automatically. See [CONTRIBUTING.md](CONTRIBUTING.md) for the
+UI kit and conventions.
+
+## How it is built
+
+| Piece       | Choice                                                                                     |
+| :---------- | :----------------------------------------------------------------------------------------- |
+| Framework   | [Astro](https://astro.build) — static output, zero JS by default                           |
+| Styling     | [Tailwind CSS v4](https://tailwindcss.com) with semantic design tokens (light/dark)        |
+| Interaction | Plain TypeScript modules + a ~150-line helper (`src/lib/dom.ts`). No UI framework runtime. |
+| Icons       | [Lucide](https://lucide.dev), inlined at build time                                        |
+| Tests       | [Vitest](https://vitest.dev) for logic, Playwright smoke test for pages                    |
+| Deploy      | GitHub Pages via Actions (`.github/workflows/deploy.yml`), or any static host              |
+
+```
+src/
+├── tools/<slug>/     one folder per tool (auto-discovered)
+├── components/ui/    TextArea, Input, Select, Toggle, Button, Notice, Panel
+├── components/       Header, Footer, CommandPalette, ToolCard, Icon
+├── layouts/          Base (page shell) and ToolLayout (sidebar + tool chrome)
+├── lib/              tool contract, registry, DOM helpers, preferences
+├── pages/            index, [tool], 404
+└── styles/global.css design tokens and component classes
+```
+
+### Deploying
+
+`npm run build` writes a static site to `dist/`. Set `SITE_URL` (and `BASE_PATH` when serving from a
+sub-folder, e.g. `/tooli`) at build time; all internal links respect the base path.
+
+## Privacy
+
+Tooli ships no analytics and makes no network requests of its own. Preferences (theme, favourites,
+recent tools, tool options) are stored in your browser's `localStorage` only. The public site is
+hosted on GitHub Pages, whose
+[standard access logging](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages#data-collection)
+applies.
 
 ## Contributing
 
-If you have any idea, suggestions or find any bugs, feel free to open a discussion, an issue or create a pull request. That would be very useful for all of us and we would be happy to listen and take action. More info can be [found here](CONTRIBUTING.md).
+Ideas, bug reports and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Acknowledgements
+## Acknowledgements & license
 
-The tooli.tools website is built on the shoulders of open-source giants, using the [Astrowind](https://github.com/onwidget/astrowind) theme and countless open-source libraries that are credited on the pages where they are used.
-
-## License
-
-Each piece of software is licensed under their respective original licenses. This repo itself is licensed under the most permissive license allowed by the constituent packages.
-
-## Privacy Disclosure
-
-The only data logged per-visit is [performed by github](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages#data-collection), as [Tooli.Tools](https://tooli.tools) is hosted on Github pages.
+Built on the shoulders of open-source giants; libraries are credited on the pages of the tools that
+use them. Each dependency is licensed under its own terms.

@@ -1,0 +1,79 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="type"
+			label="Type"
+			options={[
+				{ value: 'uuid-v4', label: 'UUID v4 (random)' },
+				{ value: 'uuid-v7', label: 'UUID v7 (time-ordered)' },
+				{ value: 'ulid', label: 'ULID' },
+				{ value: 'nanoid', label: 'Nano ID (21 chars)' },
+			]}
+		/>
+		<Input
+			id="count"
+			label="How many"
+			type="number"
+			min="1"
+			max="100"
+			step="1"
+			value="5"
+			inputmode="numeric"
+			class="w-28"
+		/>
+		<Toggle id="uppercase" label="Uppercase" />
+		<Toggle id="no-hyphens" label="No hyphens" />
+		<Button id="regenerate" variant="primary" icon="refresh-cw">
+			Regenerate
+		</Button>
+	</div>
+	<Notice />
+	<TextArea id="output" label="IDs (one per line)" rows={12} readonly copy />
+	<p id="hint" class="text-sm text-muted"></p>
+</div>
+
+<script>
+	import { $, attempt, checked, live, on, persist, setVal, val } from '~/lib/dom';
+	import { generateIds, type IdType } from './logic';
+
+	const HINTS: Record<string, string> = {
+		'uuid-v4': '122 random bits. The classic choice when ordering does not matter.',
+		'uuid-v7':
+			'RFC 9562: a 48-bit millisecond timestamp followed by random bits, so ids sort by creation time.',
+		ulid: '48-bit millisecond timestamp + 80 random bits in Crockford Base32. Sorts by creation time.',
+		nanoid: '21 URL-safe characters (A–Z, a–z, 0–9, _ and -), about 126 random bits.',
+	};
+
+	function generate(): void {
+		const type = val('type') as IdType;
+		const isUuid = type.startsWith('uuid');
+		for (const id of ['uppercase', 'no-hyphens']) {
+			const box = $<HTMLInputElement>(id);
+			box.disabled = !isUuid;
+			box.closest('label')?.classList.toggle('opacity-50', !isUuid);
+		}
+		setVal('hint', HINTS[type] ?? '');
+		const ids = attempt(() =>
+			generateIds({
+				type,
+				count: val('count').trim() === '' ? NaN : Number(val('count')),
+				uppercase: checked('uppercase'),
+				noHyphens: checked('no-hyphens'),
+			}),
+		);
+		setVal('output', ids?.join('\n') ?? '');
+	}
+
+	persist('uuid', ['type', 'count', 'uppercase', 'no-hyphens']);
+	live(['type', 'count', 'uppercase', 'no-hyphens'], generate);
+	on('regenerate', 'click', generate);
+</script>

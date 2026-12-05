@@ -1,0 +1,128 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+---
+
+<div class="tool-split">
+	<div class="tool-stack">
+		<TextArea
+			id="input"
+			label="Text or URL"
+			rows={6}
+			value="https://example.com"
+			placeholder="https://example.com"
+			paste
+			clear
+		/>
+		<div class="tool-row">
+			<Select
+				id="ecc"
+				label="Error correction"
+				value="M"
+				options={[
+					{ value: 'L', label: 'L — low (7%)' },
+					{ value: 'M', label: 'M — medium (15%)' },
+					{ value: 'Q', label: 'Q — quartile (25%)' },
+					{ value: 'H', label: 'H — high (30%)' },
+				]}
+			/>
+			<Input
+				id="border"
+				label="Border (modules)"
+				type="number"
+				min="0"
+				max="10"
+				step="1"
+				value="2"
+				class="w-36"
+			/>
+		</div>
+		<Notice />
+	</div>
+
+	<div class="tool-stack">
+		<!-- Always black on white, whatever the theme: scanners need the contrast. -->
+		<div class="rounded-[0.875rem] border border-line bg-white p-4">
+			<svg
+				id="qr"
+				role="img"
+				aria-label="QR code"
+				xmlns="http://www.w3.org/2000/svg"
+				shape-rendering="crispEdges"
+				class="mx-auto block aspect-square w-full max-w-sm"
+			></svg>
+		</div>
+		<div class="tool-row items-center">
+			<Button id="download-svg" icon="download">
+				Download SVG
+			</Button>
+			<Button id="download-png" icon="image">
+				Download PNG
+			</Button>
+			<span id="info" class="text-xs text-muted"></span>
+		</div>
+	</div>
+</div>
+
+<script>
+	import { $, attempt, download, live, on, persist, setVal, toast, val } from '~/lib/dom';
+	import { matrixToPath, matrixToSvg, qrMatrix, type EccLevel, type QrMatrix } from './logic';
+
+	const SVG_NS = 'http://www.w3.org/2000/svg';
+	const svg = document.getElementById('qr') as unknown as SVGSVGElement;
+	let current: QrMatrix | undefined;
+
+	function draw(matrix: QrMatrix | undefined): void {
+		svg.replaceChildren();
+		for (const id of ['download-svg', 'download-png']) $<HTMLButtonElement>(id).disabled = !matrix;
+		if (!matrix) {
+			svg.setAttribute('viewBox', '0 0 1 1');
+			setVal('info', '');
+			return;
+		}
+		svg.setAttribute('viewBox', `0 0 ${matrix.size} ${matrix.size}`);
+		const background = document.createElementNS(SVG_NS, 'rect');
+		background.setAttribute('width', String(matrix.size));
+		background.setAttribute('height', String(matrix.size));
+		background.setAttribute('fill', '#fff');
+		const path = document.createElementNS(SVG_NS, 'path');
+		path.setAttribute('d', matrixToPath(matrix.modules));
+		path.setAttribute('fill', '#000');
+		svg.append(background, path);
+		setVal('info', `Version ${matrix.version} · ${matrix.size}×${matrix.size} modules`);
+	}
+
+	persist('qr-code', ['ecc', 'border']);
+	live(['input', 'ecc', 'border'], () => {
+		current = attempt(() => qrMatrix(val('input'), val('ecc') as EccLevel, Number(val('border'))));
+		draw(current);
+	});
+
+	on('download-svg', 'click', () => {
+		if (current) download('qr-code.svg', matrixToSvg(current), 'image/svg+xml');
+	});
+
+	on('download-png', 'click', () => {
+		if (!current) return;
+		const scale = Math.max(1, Math.round(1024 / current.size));
+		const canvas = document.createElement('canvas');
+		canvas.width = canvas.height = current.size * scale;
+		const ctx = canvas.getContext('2d');
+		if (!ctx) return toast('Canvas is not available in this browser');
+		ctx.fillStyle = '#fff';
+		ctx.fillRect(0, 0, canvas.width, canvas.height);
+		ctx.fillStyle = '#000';
+		current.modules.forEach((row, y) =>
+			row.forEach((dark, x) => {
+				if (dark) ctx.fillRect(x * scale, y * scale, scale, scale);
+			}),
+		);
+		canvas.toBlob((blob) => {
+			if (blob) download('qr-code.png', blob);
+			else toast('Could not create the PNG');
+		}, 'image/png');
+	});
+</script>

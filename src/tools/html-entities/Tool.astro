@@ -1,0 +1,50 @@
+---
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="mode"
+			label="Mode"
+			options={[
+				{ value: 'escape', label: 'Escape → entities' },
+				{ value: 'unescape', label: 'Unescape → text' },
+			]}
+		/>
+		<Toggle id="non-ascii" label="Escape all non-ASCII" />
+	</div>
+	<div class="tool-split">
+		<TextArea
+			id="input"
+			label="Input"
+			value={`<a href="/search?q=tom&jerry">Tom & Jerry's café — €5</a>`}
+			placeholder="Type or paste here…"
+			paste
+			clear
+		/>
+		<TextArea id="output" label="Output" readonly copy />
+	</div>
+	<Notice />
+</div>
+
+<script>
+	import { $, attempt, checked, live, persist, setVal, val } from '~/lib/dom';
+	import { escapeHtml, unescapeHtml } from './logic';
+
+	persist('html-entities', ['mode', 'non-ascii']);
+	live(['input', 'mode', 'non-ascii'], () => {
+		const escaping = val('mode') === 'escape';
+		// The non-ASCII option only applies when escaping.
+		const toggle = $<HTMLInputElement>('non-ascii');
+		toggle.disabled = !escaping;
+		toggle.closest('label')?.classList.toggle('opacity-50', !escaping);
+		const result = attempt(() =>
+			escaping ? escapeHtml(val('input'), checked('non-ascii')) : unescapeHtml(val('input')),
+		);
+		setVal('output', result ?? '');
+	});
+</script>

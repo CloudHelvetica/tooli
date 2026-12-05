@@ -1,0 +1,166 @@
+---
+import Icon from '~/components/Icon.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import { ALGORITHMS } from './logic';
+---
+
+<div class="tool-stack">
+	<TextArea
+		id="input"
+		label="Text"
+		rows={5}
+		value="Hello, world!"
+		placeholder="Type or paste text to hash…"
+		paste
+		clear
+	/>
+	<div id="dropzone" class="card border-dashed p-3 flex flex-wrap items-center gap-3 text-sm">
+		<label class="btn btn-sm cursor-pointer" for="file">
+			<Icon name="file-up" class="size-3.5" /> Choose file
+		</label>
+		<input id="file" type="file" class="sr-only" />
+		<span id="file-info" class="text-muted min-w-0 break-all">
+			…or drop a file here to hash its bytes instead of the text.
+		</span>
+		<button id="file-clear" type="button" class="btn btn-ghost btn-sm ml-auto" hidden>
+			<Icon name="x" class="size-3.5" /> Remove file
+		</button>
+	</div>
+	<div class="tool-row">
+		<Select
+			id="encoding"
+			label="Output encoding"
+			options={[
+				{ value: 'hex', label: 'Hex' },
+				{ value: 'base64', label: 'Base64' },
+			]}
+		/>
+		<Input
+			id="hmac-key"
+			label="HMAC key (optional)"
+			placeholder="Leave empty for plain hashes"
+			mono
+			class="flex-1 min-w-56"
+		/>
+	</div>
+	<Notice />
+	<Notice id="hmac-note" variant="info" />
+	<div class="flex flex-col gap-3">
+		{ALGORITHMS.map((algorithm) => (
+			<div class="flex flex-col gap-1.5" data-row={algorithm.id}>
+				<div class="flex items-center justify-between gap-2">
+					<span class="label">
+						<span data-hmac-prefix hidden>
+							HMAC-
+						</span>
+						{algorithm.label}
+					</span>
+					<button type="button" class="btn btn-ghost btn-sm -my-1" data-copy={`digest-${algorithm.id}`}>
+						<Icon name="copy" class="size-3.5" /> Copy
+					</button>
+				</div>
+				<output id={`digest-${algorithm.id}`} class="output block" />
+			</div>
+		))}
+	</div>
+</div>
+
+<script>
+	import { $, attempt, on, persist, setVal, showError, clearError, val } from '~/lib/dom';
+	import { digestAll, type Encoding } from './logic';
+
+	const MAX_FILE_BYTES = 256 * 1024 * 1024;
+	let fileBytes: Uint8Array | null = null;
+
+	function render(): void {
+		const rows = attempt(() =>
+			digestAll(fileBytes ?? val('input'), {
+				encoding: val('encoding') as Encoding,
+				hmacKey: val('hmac-key'),
+			}),
+		);
+		const keyed = val('hmac-key') !== '';
+		let hiddenCount = 0;
+		for (const row of rows ?? []) {
+			const wrapper = document.querySelector<HTMLElement>(`[data-row="${row.id}"]`);
+			if (!wrapper) continue;
+			wrapper.hidden = row.value === null;
+			if (row.value === null) hiddenCount++;
+			const prefix = wrapper.querySelector<HTMLElement>('[data-hmac-prefix]');
+			if (prefix) prefix.hidden = !keyed;
+			setVal(`digest-${row.id}`, row.value ?? '');
+		}
+		if (hiddenCount > 0)
+			showError(
+				'BLAKE2b and BLAKE3 are hidden: they use their own keyed modes rather than HMAC.',
+				'hmac-note',
+			);
+		else clearError('hmac-note');
+	}
+
+	function clearFile(): void {
+		fileBytes = null;
+		$<HTMLInputElement>('file').value = '';
+		setVal('file-info', '…or drop a file here to hash its bytes instead of the text.');
+		$('file-clear').hidden = true;
+	}
+
+	async function useFile(file: File | undefined): Promise<void> {
+		if (!file) return;
+		if (file.size > MAX_FILE_BYTES) {
+			clearFile();
+			render();
+			showError(`"${file.name}" is too large to hash in the browser (limit: 256 MB).`);
+			return;
+		}
+		setVal('file-info', `Hashing ${file.name}…`);
+		try {
+			fileBytes = new Uint8Array(await file.arrayBuffer());
+		} catch {
+			clearFile();
+			render();
+			showError(`Could not read "${file.name}".`);
+			return;
+		}
+		$('file-clear').hidden = false;
+		// Let the "Hashing…" message paint before the synchronous work starts.
+		setTimeout(() => {
+			render();
+			setVal(
+				'file-info',
+				`Hashing file: ${file.name} (${file.size.toLocaleString()} bytes) — the text above is ignored.`,
+			);
+		}, 20);
+	}
+
+	persist('hash', ['encoding']);
+
+	for (const id of ['encoding', 'hmac-key']) on(id, 'input', render);
+	on('input', 'input', () => {
+		// Typing switches back to hashing the text.
+		if (fileBytes) clearFile();
+		render();
+	});
+	on('file', 'change', () => void useFile($<HTMLInputElement>('file').files?.[0]));
+	on('file-clear', 'click', () => {
+		clearFile();
+		render();
+	});
+
+	const zone = $('dropzone');
+	zone.addEventListener('dragover', (event) => {
+		event.preventDefault();
+		zone.classList.add('border-accent');
+	});
+	zone.addEventListener('dragleave', () => zone.classList.remove('border-accent'));
+	zone.addEventListener('drop', (event) => {
+		event.preventDefault();
+		zone.classList.remove('border-accent');
+		void useFile(event.dataTransfer?.files[0]);
+	});
+
+	render();
+</script>

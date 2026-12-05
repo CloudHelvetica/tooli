@@ -1,0 +1,34 @@
+---
+import Icon from '~/components/Icon.astro';
+import { url } from '~/lib/url';
+import { SITE } from '~/site';
+---
+
+<header class="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur">
+	<div class="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4">
+		<a href={url('/')} class="flex items-center gap-2 font-bold tracking-tight text-lg">
+			<span class="grid size-7 place-items-center rounded-lg bg-accent text-accent-fg">
+				<Icon name="wrench" class="size-4" />
+			</span>
+			{SITE.name}
+		</a>
+		<button
+			type="button"
+			data-palette-open
+			class="ml-auto flex h-9 w-full max-w-xs items-center gap-2 rounded-lg border border-line bg-surface px-3 text-sm text-muted hover:border-accent/50 transition"
+		>
+			<Icon name="search" class="size-4" />
+			<span class="flex-1 text-left">Search tools…</span>
+			<kbd class="hidden sm:inline rounded border border-line bg-surface-2 px-1.5 text-[11px] font-mono">
+				⌘K
+			</kbd>
+		</button>
+		<button type="button" class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Toggle dark mode">
+			<Icon name="sun" class="size-4 hidden dark:block" />
+			<Icon name="moon" class="size-4 dark:hidden" />
+		</button>
+		<a href={SITE.repo} target="_blank" rel="noopener" class="btn btn-ghost btn-icon" aria-label="GitHub">
+			<Icon name="github" class="size-4" />
+		</a>
+	</div>
+</header>

@@ -1,43 +1,97 @@
 ---
-import { SITE } from '~/config.mjs';
-import Layout from '~/layouts/PageLayout.astro';
-import { getCanonical, getHomePermalink } from '~/utils/permalinks';
-
-import Tools from '~/components/widgets/Tools.astro';
-
-const meta = {
-	title: SITE.title,
-	description: SITE.description,
-	canonical: getCanonical(getHomePermalink()),
-};
+import Icon from '~/components/Icon.astro';
+import ToolCard from '~/components/ToolCard.astro';
+import Base from '~/layouts/Base.astro';
+import { tools, toolsByCategory } from '~/lib/registry';
+import { SITE } from '~/site';
 ---
 
-<Layout {meta}>
-	<section>
-		<div class="max-w-6xl mx-auto px-4 sm:px-6">
-			<!--  -->
-			<div class="pt-12 md:pt-20">
-				<div class="text-center pb-10 md:pb-10 max-w-5xl mx-auto">
-					<h1 class="text-5xl md:text-[3.50rem] font-bold leading-tighter tracking-tighter mb-4 font-heading">
-						The Developer Toolbelt.
-					</h1>
-					<div class="max-w-3xl mx-auto">
-						<p class="text-xl text-gray-600 mb-8 dark:text-slate-400">
-							Tooli.Tools is a fully <span
-								class="font-semibold underline decoration-wavy decoration-1 decoration-primary-600 underline-offset-2"
-								>open-source</span
-							> set of dev tools provided in a <span
-								class="font-semibold underline decoration-wavy decoration-1 decoration-primary-600 underline-offset-2"
-								>private</span
-							> and <span
-								class="font-semibold underline decoration-wavy decoration-1 decoration-primary-600 underline-offset-2"
-								>advertisment-free</span
-							> envrionment.
-						</p>
-					</div>
-				</div>
+<Base>
+	<main class="mx-auto max-w-7xl px-4">
+		<section class="py-14 text-center">
+			<p class="chip mx-auto mb-5">
+				<Icon name="lock" class="size-3.5" />
+				{tools.length} tools · 100% in your browser · open source
+			</p>
+			<h1 class="text-4xl sm:text-6xl font-extrabold tracking-tight">
+				The developer <span class="text-accent">toolbelt</span>.
+			</h1>
+			<p class="mx-auto mt-4 max-w-2xl text-lg text-muted">{SITE.description}</p>
+			<div class="relative mx-auto mt-8 max-w-xl">
+				<Icon name="search" class="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
+				<input
+					id="home-search"
+					type="search"
+					placeholder="Filter tools — try “json”, “hash”, “uuid”…"
+					aria-label="Filter tools"
+					autocomplete="off"
+					class="input h-12! pl-11! text-base! rounded-xl! shadow-sm"
+				/>
 			</div>
-		</div>
-	</section>
-	<Tools />
-</Layout>
+		</section>
+
+		<section id="pinned" hidden class="mb-10">
+			<h2 class="label mb-3 uppercase flex items-center gap-1.5">
+				<Icon name="star" class="size-3.5" /> Favorites & recent
+			</h2>
+			<div id="pinned-grid" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
+		</section>
+
+		{toolsByCategory.map((category) => (
+			<section class="mb-10" data-category>
+				<h2 class="label mb-3 uppercase flex items-center gap-1.5">
+					<Icon name={category.icon} class="size-3.5" /> {category.label}
+				</h2>
+				<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+					{category.tools.map((tool) => (
+						<ToolCard tool={tool} />
+					))}
+				</div>
+			</section>
+		))}
+
+		<p id="home-empty" hidden class="py-12 text-center text-muted">
+			No tools match.{' '}
+			<a class="text-accent underline underline-offset-4" href={`${SITE.repo}/issues/new`}>
+				Request it or contribute it
+			</a>
+			.
+		</p>
+	</main>
+</Base>
+
+<script>
+	import { getList } from '~/lib/prefs';
+
+	const search = document.getElementById('home-search') as HTMLInputElement;
+	const sections = [...document.querySelectorAll<HTMLElement>('[data-category]')];
+	const empty = document.getElementById('home-empty')!;
+	const pinned = document.getElementById('pinned')!;
+	const pinnedGrid = document.getElementById('pinned-grid')!;
+
+	// Favourites first, then recently used — cloned from the server-rendered cards.
+	const slugs = [...new Set([...getList('favorites'), ...getList('recent')])].slice(0, 6);
+	for (const slug of slugs) {
+		const card = document.querySelector(`[data-category] [data-tool-card="${CSS.escape(slug)}"]`);
+		if (card) pinnedGrid.append(card.cloneNode(true));
+	}
+	const hasPinned = pinnedGrid.childElementCount > 0;
+	pinned.hidden = !hasPinned;
+
+	search.addEventListener('input', () => {
+		const terms = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+		let total = 0;
+		for (const section of sections) {
+			let shown = 0;
+			for (const card of section.querySelectorAll<HTMLElement>('[data-tool-card]')) {
+				const match = terms.every((t) => card.dataset.search!.includes(t));
+				card.hidden = !match;
+				if (match) shown++;
+			}
+			section.hidden = shown === 0;
+			total += shown;
+		}
+		pinned.hidden = !hasPinned || terms.length > 0;
+		empty.hidden = total > 0;
+	});
+</script>

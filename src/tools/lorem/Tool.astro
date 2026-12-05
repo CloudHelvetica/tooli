@@ -1,0 +1,65 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Input
+			id="count"
+			label="Count"
+			type="number"
+			min="1"
+			max="1000"
+			step="1"
+			value="3"
+			inputmode="numeric"
+			class="w-28"
+		/>
+		<Select
+			id="unit"
+			label="Unit"
+			options={[
+				{ value: 'paragraphs', label: 'Paragraphs' },
+				{ value: 'sentences', label: 'Sentences' },
+				{ value: 'words', label: 'Words' },
+			]}
+		/>
+		<Toggle id="start-lorem" label="Start with “Lorem ipsum dolor sit amet”" checked />
+		<Button id="regenerate" variant="primary" icon="refresh-cw">
+			Regenerate
+		</Button>
+	</div>
+	<Notice />
+	<TextArea id="output" label="Text" rows={16} readonly copy mono={false} />
+	<p id="stats" class="text-sm text-muted"></p>
+</div>
+
+<script>
+	import { attempt, checked, live, on, persist, setVal, val } from '~/lib/dom';
+	import { generateLorem, type LoremUnit } from './logic';
+
+	function generate(): void {
+		const text = attempt(() =>
+			generateLorem({
+				unit: val('unit') as LoremUnit,
+				count: val('count').trim() === '' ? NaN : Number(val('count')),
+				startWithLorem: checked('start-lorem'),
+			}),
+		);
+		setVal('output', text ?? '');
+		const words = text ? text.split(/\s+/).length : 0;
+		setVal(
+			'stats',
+			text ? `${words.toLocaleString()} words · ${text.length.toLocaleString()} characters` : '',
+		);
+	}
+
+	persist('lorem', ['count', 'unit', 'start-lorem']);
+	live(['count', 'unit', 'start-lorem'], generate);
+	on('regenerate', 'click', generate);
+</script>
