@@ -1,0 +1,171 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import { RECORD_TYPES, RESOLVERS } from './logic';
+
+const types = Object.keys(RECORD_TYPES);
+const resolvers = Object.entries(RESOLVERS).map(([value, r]) => ({ value, label: r.label }));
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Input
+			id="domain"
+			label="Domain"
+			value="example.com"
+			placeholder="example.com"
+			class="grow basis-56"
+			mono
+			inputmode="url"
+			autocapitalize="off"
+		/>
+		<Select id="type" label="Record type" options={types} class="w-28" />
+		<Select id="resolver" label="Resolver" options={resolvers} class="grow basis-44 sm:grow-0" />
+		<Button id="lookup" variant="primary" icon="search">Lookup</Button>
+	</div>
+
+	<Notice />
+
+	<div id="result" class="tool-stack" hidden>
+		<div class="flex flex-wrap items-center gap-2 text-sm">
+			<span id="status" class="chip mono"></span>
+			<span id="dnssec" class="chip" hidden>DNSSEC validated</span>
+			<span id="summary" class="text-muted min-w-0 break-words"></span>
+		</div>
+		<div id="table-wrap" class="card overflow-x-auto" hidden>
+			<table class="w-full text-sm text-left">
+				<thead class="text-xs text-muted border-b border-line">
+					<tr>
+						<th class="px-3 py-2 font-semibold">Name</th>
+						<th class="px-3 py-2 font-semibold">Type</th>
+						<th class="px-3 py-2 font-semibold">TTL</th>
+						<th class="px-3 py-2 font-semibold">Data</th>
+						<th class="px-3 py-2"><span class="sr-only">Copy</span></th>
+					</tr>
+				</thead>
+				<tbody id="rows"></tbody>
+			</table>
+		</div>
+	</div>
+
+	<p id="hint" class="text-sm text-muted">
+		Press <kbd class="chip mono">Enter</kbd> or Lookup to query. For PTR lookups you can enter a plain IP address.
+	</p>
+</div>
+
+<script>
+	import { $, clearError, copyText, on, persist, showError, val } from '~/lib/dom';
+	import {
+		buildQueryUrl,
+		formatTtl,
+		isRecordType,
+		parseResponse,
+		queryName,
+		rcodeHint,
+		RESOLVERS,
+		type DnsRecord,
+		type ResolverId,
+	} from './logic';
+
+	persist('dns', ['type', 'resolver']);
+
+	let controller: AbortController | undefined;
+
+	function cell(text: string, className: string): HTMLTableCellElement {
+		const td = document.createElement('td');
+		td.className = className;
+		td.textContent = text;
+		return td;
+	}
+
+	function row(record: DnsRecord, muted: boolean): HTMLTableRowElement {
+		const tr = document.createElement('tr');
+		tr.className = `border-b border-line last:border-b-0 align-top${muted ? ' text-muted' : ''}`;
+		const ttl = cell(formatTtl(record.ttl), 'px-3 py-2 mono whitespace-nowrap');
+		ttl.title = `${record.ttl} seconds`;
+		const copy = document.createElement('button');
+		copy.type = 'button';
+		copy.className = 'btn btn-ghost btn-sm';
+		copy.textContent = 'Copy';
+		copy.addEventListener('click', () => copyText(record.data));
+		const action = cell('', 'px-2 py-1 text-right');
+		action.append(copy);
+		tr.append(
+			cell(record.name, 'px-3 py-2 mono break-all'),
+			cell(record.type, 'px-3 py-2 mono whitespace-nowrap'),
+			ttl,
+			cell(record.data, 'px-3 py-2 mono break-all min-w-40'),
+			action,
+		);
+		return tr;
+	}
+
+	async function lookup(): Promise<void> {
+		const type = val('type');
+		const resolver = (Object.hasOwn(RESOLVERS, val('resolver')) ? val('resolver') : 'cloudflare') as ResolverId;
+		let name: string;
+		try {
+			if (!isRecordType(type)) throw new Error(`Unsupported record type "${type}".`);
+			name = queryName(val('domain'), type);
+		} catch (err) {
+			$('result').hidden = true;
+			showError(err instanceof Error ? err.message : String(err));
+			return;
+		}
+
+		controller?.abort();
+		const current = (controller = new AbortController());
+		const button = $<HTMLButtonElement>('lookup');
+		button.disabled = true;
+		clearError();
+		try {
+			const response = await fetch(buildQueryUrl(resolver, name, type), {
+				headers: { accept: 'application/dns-json' },
+				signal: current.signal,
+			});
+			if (!response.ok) throw new Error(`The resolver answered with HTTP ${response.status}.`);
+			const result = parseResponse(await response.json().catch(() => null));
+			if (current !== controller) return;
+
+			const status = $('status');
+			status.textContent = result.status;
+			status.className = `chip mono ${result.ok ? 'text-success bg-success-soft' : 'text-danger bg-danger-soft'}`;
+			$('dnssec').hidden = !result.authenticated;
+
+			const records = result.answers.length ? result.answers : result.authority;
+			const count = result.answers.length;
+			let summary = result.ok
+				? count
+					? `${count} ${count === 1 ? 'record' : 'records'} for ${name}`
+					: `No ${type} records for ${name}.`
+				: rcodeHint(result.status);
+			if (!count && records.length) summary += ' Showing the authority section.';
+			if (result.comment) summary += ` ${result.comment}`;
+			$('summary').textContent = summary;
+
+			$('rows').replaceChildren(...records.map((r) => row(r, !count)));
+			$('table-wrap').hidden = records.length === 0;
+			$('result').hidden = false;
+			$('hint').hidden = true;
+		} catch (err) {
+			if (current !== controller) return;
+			$('result').hidden = true;
+			const message =
+				err instanceof TypeError
+					? `Could not reach ${RESOLVERS[resolver].label}. Check your connection, or try the other resolver.`
+					: err instanceof Error
+						? err.message
+						: String(err);
+			showError(message);
+		} finally {
+			if (current === controller) button.disabled = false;
+		}
+	}
+
+	on('lookup', 'click', lookup);
+	on('domain', 'keydown', (e) => {
+		if (e.key === 'Enter') lookup();
+	});
+</script>

@@ -1,0 +1,88 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+
+const sample = ['banana', 'Apple', '  cherry  ', '', 'item 10', 'item 2', 'banana', 'apple', 'date'].join('\n');
+---
+
+<div class="tool-stack">
+	<div class="card flex flex-col gap-3 p-4">
+		<div class="flex flex-wrap items-center gap-x-5 gap-y-1">
+			<Toggle id="trim" label="Trim each line" />
+			<Toggle id="remove-empty" label="Remove empty lines" />
+			<Toggle id="dedupe" label="Remove duplicates" />
+			<Toggle id="ignore-case" label="Ignore case for duplicates" />
+			<Toggle id="reverse" label="Reverse order" />
+			<Toggle id="numbers" label="Add line numbers" />
+		</div>
+		<div class="tool-row">
+			<Select
+				id="sort"
+				label="Sort"
+				class="w-full sm:w-52"
+				options={[
+					{ value: 'none', label: 'Keep original order' },
+					{ value: 'az', label: 'A → Z' },
+					{ value: 'za', label: 'Z → A' },
+					{ value: 'natural', label: 'Natural (item 2 < item 10)' },
+					{ value: 'length', label: 'By length' },
+				]}
+			/>
+			<Input id="prefix" label="Prefix" mono placeholder="e.g. - " class="min-w-28 flex-1 sm:max-w-48" />
+			<Input id="suffix" label="Suffix" mono placeholder="e.g. ," class="min-w-28 flex-1 sm:max-w-48" />
+			<Button id="shuffle" icon="shuffle" title="Randomly reorder the input lines">Shuffle</Button>
+		</div>
+	</div>
+	<div class="tool-split">
+		<TextArea id="input" label="Input" rows={14} value={sample} placeholder="One item per line…" paste clear />
+		<TextArea id="output" label="Output" rows={14} readonly copy>
+			<span id="count" slot="actions" class="chip" aria-live="polite"></span>
+		</TextArea>
+	</div>
+	<Notice />
+</div>
+
+<script>
+	import { $, attempt, checked, live, on, persist, setVal, toast, val } from '~/lib/dom';
+	import { processLines, shuffleLines, type SortMode } from './logic';
+
+	const options = ['trim', 'remove-empty', 'dedupe', 'ignore-case', 'reverse', 'numbers', 'sort', 'prefix', 'suffix'];
+	const plural = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`;
+
+	persist('lines', options);
+	live(['input', ...options], () => {
+		$<HTMLInputElement>('ignore-case').disabled = !checked('dedupe');
+		const result = attempt(() =>
+			processLines(val('input'), {
+				trim: checked('trim'),
+				removeEmpty: checked('remove-empty'),
+				dedupe: checked('dedupe'),
+				ignoreCase: checked('ignore-case'),
+				sort: val('sort') as SortMode,
+				reverse: checked('reverse'),
+				numbers: checked('numbers'),
+				prefix: val('prefix'),
+				suffix: val('suffix'),
+			}),
+		);
+		setVal('output', result?.output ?? '');
+		setVal('count', result ? `${plural(result.before)} → ${plural(result.after)}` : '');
+	});
+
+	// Shuffling is random, so it is a button: it reorders the input and the options re-apply on top.
+	on('shuffle', 'click', () => {
+		const sort = $<HTMLSelectElement>('sort');
+		if (sort.value !== 'none') {
+			// A sort would hide the shuffle, so switch it off.
+			sort.value = 'none';
+			sort.dispatchEvent(new Event('change', { bubbles: true }));
+			toast('Shuffled — sorting switched off');
+		}
+		setVal('input', shuffleLines(val('input')));
+		$('input').dispatchEvent(new Event('input', { bubbles: true }));
+	});
+</script>
