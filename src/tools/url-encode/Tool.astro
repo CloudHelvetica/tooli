@@ -1,0 +1,113 @@
+---
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="mode"
+			label="Mode"
+			options={[
+				{ value: 'encode', label: 'Encode' },
+				{ value: 'decode', label: 'Decode' },
+			]}
+		/>
+		<Toggle id="component" label="Encode everything (component)" checked />
+	</div>
+	<p id="scope-hint" class="text-xs text-muted -mt-2"></p>
+	<div class="tool-split">
+		<TextArea
+			id="input"
+			label="Input"
+			rows={7}
+			value="https://example.com/search?q=hello world&lang=en&tag=café#results"
+			placeholder="Type or paste text or a URL…"
+			paste
+			clear
+		/>
+		<TextArea id="output" label="Output" rows={7} readonly copy />
+	</div>
+	<Notice />
+	<div id="parts" hidden>
+		<Panel title="URL parts">
+			<dl id="parts-list" class="kv"></dl>
+			<div id="params-wrap" class="flex flex-col gap-2">
+				<h3 class="label">Query parameters</h3>
+				<div class="overflow-x-auto rounded-lg border border-line">
+					<table class="w-full text-left text-sm">
+						<thead class="bg-surface-2 text-xs text-muted">
+							<tr>
+								<th class="px-3 py-2 font-semibold">Key</th>
+								<th class="px-3 py-2 font-semibold">Value</th>
+							</tr>
+						</thead>
+						<tbody id="params-body"></tbody>
+					</table>
+				</div>
+			</div>
+		</Panel>
+	</div>
+</div>
+
+<script>
+	import { $, attempt, checked, live, persist, setVal, val } from '~/lib/dom';
+	import { decodeUrl, encodeUrl, parseUrl, type UrlParts } from './logic';
+
+	function renderParts(parts: UrlParts | null): void {
+		$('parts').hidden = !parts;
+		if (!parts) return;
+
+		const rows: [string, string][] = [
+			['Protocol', parts.protocol],
+			['Host', parts.host],
+			['Port', parts.port || '(default)'],
+			['Path', parts.path],
+			['Hash', parts.hash || '(none)'],
+		];
+		const list = $('parts-list');
+		list.replaceChildren();
+		for (const [name, value] of rows) {
+			const dt = document.createElement('dt');
+			dt.textContent = name;
+			const dd = document.createElement('dd');
+			dd.textContent = value;
+			list.append(dt, dd);
+		}
+
+		$('params-wrap').hidden = parts.params.length === 0;
+		const body = $('params-body');
+		body.replaceChildren();
+		for (const { key, value } of parts.params) {
+			const tr = document.createElement('tr');
+			tr.className = 'border-t border-line';
+			for (const text of [key, value]) {
+				const td = document.createElement('td');
+				td.className = 'mono px-3 py-2 align-top break-all';
+				td.textContent = text;
+				tr.append(td);
+			}
+			body.append(tr);
+		}
+	}
+
+	persist('url-encode', ['mode', 'component']);
+	live(['input', 'mode', 'component'], () => {
+		const encoding = val('mode') === 'encode';
+		const component = checked('component');
+		const input = val('input');
+		setVal(
+			'scope-hint',
+			component
+				? 'Every reserved character is escaped, including : / ? # & = — right for a single query value or path segment.'
+				: 'URL structure is kept: : / ? # & = are left as they are — right for a whole URL.',
+		);
+		const result = attempt(() => (encoding ? encodeUrl(input, component) : decodeUrl(input, component)));
+		setVal('output', result ?? '');
+		// A fully encoded URL only becomes parseable once decoded, so fall back to the output.
+		renderParts(parseUrl(input) ?? (encoding ? null : parseUrl(result ?? '')));
+	});
+</script>
