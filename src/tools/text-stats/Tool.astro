@@ -1,0 +1,79 @@
+---
+import Panel from '~/components/ui/Panel.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+
+const tiles = [
+	{ id: 'stat-characters', label: 'Characters' },
+	{ id: 'stat-characters-no-spaces', label: 'Without spaces' },
+	{ id: 'stat-words', label: 'Words' },
+	{ id: 'stat-sentences', label: 'Sentences' },
+	{ id: 'stat-paragraphs', label: 'Paragraphs' },
+	{ id: 'stat-lines', label: 'Lines' },
+	{ id: 'stat-bytes', label: 'Bytes (UTF-8)' },
+	{ id: 'stat-reading', label: 'Reading time' },
+];
+const sample =
+	'Paste or type any text here and the counts below update as you go. Emoji like 👋 count as a single character.\n\nA blank line starts a new paragraph.';
+---
+
+<div class="tool-stack">
+	<TextArea id="input" label="Text" value={sample} placeholder="Type or paste text…" rows={9} mono={false} paste clear />
+	<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+		{
+			tiles.map((tile) => (
+				<div class="card p-4 flex flex-col gap-1 min-w-0">
+					<span id={tile.id} class="text-2xl font-semibold tabular-nums break-words">
+						0
+					</span>
+					<span class="label">{tile.label}</span>
+				</div>
+			))
+		}
+	</div>
+	<Panel title="Most frequent words">
+		<div id="top-words" class="flex flex-wrap gap-2"></div>
+	</Panel>
+</div>
+
+<script>
+	import { $, live, setVal, val } from '~/lib/dom';
+	import { formatDuration, textStats, topWords } from './logic';
+
+	const number = new Intl.NumberFormat();
+
+	live(
+		['input'],
+		() => {
+			const text = val('input');
+			const stats = textStats(text);
+			setVal('stat-characters', number.format(stats.characters));
+			setVal('stat-characters-no-spaces', number.format(stats.charactersNoSpaces));
+			setVal('stat-words', number.format(stats.words));
+			setVal('stat-sentences', number.format(stats.sentences));
+			setVal('stat-paragraphs', number.format(stats.paragraphs));
+			setVal('stat-lines', number.format(stats.lines));
+			setVal('stat-bytes', number.format(stats.bytes));
+			setVal('stat-reading', formatDuration(stats.readingSeconds));
+
+			const chips = topWords(text).map(({ word, count }) => {
+				const chip = document.createElement('span');
+				chip.className = 'chip';
+				const label = document.createElement('span');
+				label.className = 'text-fg';
+				label.textContent = word;
+				chip.append(label, `× ${number.format(count)}`);
+				return chip;
+			});
+			const list = $('top-words');
+			if (chips.length > 0) {
+				list.replaceChildren(...chips);
+			} else {
+				const empty = document.createElement('span');
+				empty.className = 'text-sm text-muted';
+				empty.textContent = 'No words yet.';
+				list.replaceChildren(empty);
+			}
+		},
+		{ debounce: 80 },
+	);
+</script>
