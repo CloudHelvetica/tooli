@@ -1,0 +1,140 @@
+---
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+
+const samplePattern = '(?<user>[\\w.]+)@(?<domain>[\\w.]+\\.\\w+)';
+const sample = `Ada Lovelace <ada@example.com> joined on 2024-03-15.
+Alan Turing <alan.turing@example.org> joined on 2023-11-02.
+No address on this line.`;
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Input
+			id="pattern"
+			label="Pattern"
+			value={samplePattern}
+			placeholder={'e.g. \\d{4}-\\d{2}-\\d{2}'}
+			mono
+			class="flex-1 min-w-56"
+		/>
+		<Input id="flags" label="Flags" value="g" placeholder="gimsuy" mono maxlength={8} class="w-24" />
+	</div>
+	<Notice />
+	<TextArea id="text" label="Test text" value={sample} placeholder="Text to test the pattern against…" rows={6} paste clear />
+	<div class="flex flex-col gap-1.5">
+		<div class="flex items-center justify-between gap-2 min-h-7">
+			<span class="label">Matches highlighted</span>
+			<span id="count" class="chip" aria-live="polite">0 matches</span>
+		</div>
+		<pre id="highlight" class="output max-h-96 overflow-y-auto"></pre>
+	</div>
+	<Notice id="match-note" variant="info" />
+	<Panel title="Match details">
+		<ol id="match-list" class="flex flex-col gap-2 max-h-96 overflow-y-auto"></ol>
+	</Panel>
+	<Input
+		id="replacement"
+		label="Replace with (optional — supports $1, $<name>, $&)"
+		placeholder="e.g. $<user> at $<domain>"
+		mono
+	/>
+	<div id="replaced-wrap" hidden>
+		<TextArea id="replaced" label="Replaced result" rows={6} readonly copy />
+	</div>
+</div>
+
+<script>
+	import { $, attempt, clearError, live, persist, setVal, showError, val } from '~/lib/dom';
+	import { findMatches, replaceMatches, toSegments, type RegexMatch } from './logic';
+
+	// Two accent shades so neighbouring matches stay distinguishable.
+	const SHADES = ['bg-accent-soft', 'bg-accent/30'];
+	const LIST_LIMIT = 200;
+
+	function el(tag: string, className: string, text = ''): HTMLElement {
+		const node = document.createElement(tag);
+		node.className = className;
+		node.textContent = text;
+		return node;
+	}
+
+	function groupRow(name: string, value: string | undefined): HTMLElement[] {
+		const dd =
+			value === undefined ? el('dd', 'text-muted italic', 'not matched') : el('dd', '', value === '' ? '(empty)' : value);
+		return [el('dt', 'mono', name), dd];
+	}
+
+	function matchItem(match: RegexMatch, i: number): HTMLElement {
+		const item = el('li', 'rounded-lg border border-line bg-surface-2 p-3 flex flex-col gap-2 min-w-0');
+		const head = el('div', 'flex flex-wrap items-baseline gap-x-3 gap-y-1');
+		head.append(
+			el('span', 'text-xs font-semibold text-muted', `#${i + 1}`),
+			el('span', 'text-xs text-muted tabular-nums', `index ${match.index}–${match.end}`),
+		);
+		const value = el('code', 'mono whitespace-pre-wrap break-all', match.value === '' ? '(empty match)' : match.value);
+		if (match.value === '') value.classList.add('text-muted', 'italic');
+		item.append(head, value);
+
+		if (match.groups.length > 0) {
+			const dl = el('dl', 'kv');
+			match.groups.forEach((group, g) => dl.append(...groupRow(`$${g + 1}`, group)));
+			for (const [name, group] of Object.entries(match.named)) dl.append(...groupRow(`$<${name}>`, group));
+			item.append(dl);
+		}
+		return item;
+	}
+
+	persist('regex', ['flags']);
+	live(
+		['pattern', 'flags', 'text', 'replacement'],
+		() => {
+			const text = val('text');
+			const pattern = val('pattern');
+			const flags = val('flags').trim();
+			const replacement = val('replacement');
+			const wantReplace = pattern !== '' && replacement !== '';
+			// One attempt covers both steps so any regex error lands in the Notice.
+			const result = attempt(() => ({
+				...findMatches(pattern, flags, text),
+				replaced: wantReplace ? replaceMatches(pattern, flags, text, replacement) : null,
+			}));
+			const matches = result?.matches ?? [];
+
+			const highlight = document.createDocumentFragment();
+			for (const segment of toSegments(text, matches)) {
+				highlight.append(
+					segment.match === null
+						? segment.text
+						: el('mark', `rounded-sm text-fg ${SHADES[segment.match % 2] ?? ''}`, segment.text),
+				);
+			}
+			$('highlight').replaceChildren(highlight);
+
+			const total = `${matches.length}${result?.truncated ? '+' : ''}`;
+			setVal('count', result ? `${total} ${matches.length === 1 ? 'match' : 'matches'}` : 'Invalid pattern');
+
+			const notes: string[] = [];
+			if (result?.truncated) notes.push(`Stopped after the first ${matches.length} matches.`);
+			if (matches.length > LIST_LIMIT) notes.push(`Details are listed for the first ${LIST_LIMIT} matches.`);
+			if (matches.length > 0 && !flags.includes('g')) notes.push('Without the g flag only the first match is found.');
+			if (notes.length > 0) showError(notes.join(' '), 'match-note');
+			else clearError('match-note');
+
+			const list = $('match-list');
+			if (matches.length === 0) {
+				const hint = !result ? 'Fix the pattern to see matches.' : pattern === '' ? 'Enter a pattern to see matches.' : 'No matches.';
+				list.replaceChildren(el('li', 'text-sm text-muted', hint));
+			} else {
+				list.replaceChildren(...matches.slice(0, LIST_LIMIT).map(matchItem));
+			}
+
+			const replaced = result?.replaced ?? null;
+			$('replaced-wrap').hidden = replaced === null;
+			setVal('replaced', replaced ?? '');
+		},
+		{ debounce: 100 },
+	);
+</script>
