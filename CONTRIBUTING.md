@@ -77,16 +77,16 @@ import TextArea from '~/components/ui/TextArea.astro';
 
 **Helpers** (`src/lib/dom.ts`):
 
-| Helper                             | Use                                                            |
-| :--------------------------------- | :------------------------------------------------------------- |
-| `live(ids, fn)`                    | Re-run `fn` when any field changes, and once on load           |
-| `val(id)` / `setVal(id, v)`        | Read / write a field                                           |
-| `checked(id)`                      | Read a `Toggle`                                                |
-| `attempt(fn)`                      | Run `fn`; show its error in the `Notice`, or clear the notice  |
-| `showError(msg)` / `clearError()`  | Drive the `Notice` directly                                    |
-| `persist(slug, ids)`               | Remember option fields in `localStorage`                       |
-| `copyText(text)` / `toast(msg)`    | Clipboard and confirmation                                     |
-| `download(name, content)`          | Save a file                                                    |
+| Helper                            | Use                                                           |
+| :-------------------------------- | :------------------------------------------------------------ |
+| `live(ids, fn)`                   | Re-run `fn` when any field changes, and once on load          |
+| `val(id)` / `setVal(id, v)`       | Read / write a field                                          |
+| `checked(id)`                     | Read a `Toggle`                                               |
+| `attempt(fn)`                     | Run `fn`; show its error in the `Notice`, or clear the notice |
+| `showError(msg)` / `clearError()` | Drive the `Notice` directly                                   |
+| `persist(slug, ids)`              | Remember option fields in `localStorage`                      |
+| `copyText(text)` / `toast(msg)`   | Clipboard and confirmation                                    |
+| `download(name, content)`         | Save a file                                                   |
 
 **Declarative actions**: any element with `data-copy="<id>"`, `data-paste="<id>"` or
 `data-clear="<id>"` works without extra code.
@@ -114,11 +114,11 @@ theme, so you never need `dark:` variants.
 
 ## Checks
 
-| Command            | Runs                                                        |
-| :----------------- | :---------------------------------------------------------- |
-| `npm test`         | Unit tests                                                  |
-| `npm run check`    | Type-checking                                               |
-| `npm run build`    | Production build (also validates every tool's metadata)     |
-| `npm run test:e2e` | Loads every built page in Chromium and fails on any error   |
+| Command            | Runs                                                      |
+| :----------------- | :-------------------------------------------------------- |
+| `npm test`         | Unit tests                                                |
+| `npm run check`    | Type-checking                                             |
+| `npm run build`    | Production build (also validates every tool's metadata)   |
+| `npm run test:e2e` | Loads every built page in Chromium and fails on any error |
 
 CI runs all four on every pull request.

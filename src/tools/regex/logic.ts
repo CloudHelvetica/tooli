@@ -28,7 +28,8 @@ const FLAGS = 'dgimsuvy';
 export function buildRegex(pattern: string, flags = ''): RegExp {
 	const seen = new Set<string>();
 	for (const flag of flags) {
-		if (!FLAGS.includes(flag)) throw new Error(`Unknown flag "${flag}". Valid flags are: ${[...FLAGS].join(' ')}.`);
+		if (!FLAGS.includes(flag))
+			throw new Error(`Unknown flag "${flag}". Valid flags are: ${[...FLAGS].join(' ')}.`);
 		if (seen.has(flag)) throw new Error(`Flag "${flag}" is given more than once.`);
 		seen.add(flag);
 	}
@@ -38,7 +39,9 @@ export function buildRegex(pattern: string, flags = ''): RegExp {
 	} catch (err) {
 		// Engines prefix the message with "Invalid regular expression: /…/flags: " — keep just the reason.
 		const message = err instanceof Error ? err.message : String(err);
-		const reason = message.startsWith('Invalid regular expression:') ? message.slice(message.lastIndexOf(': ') + 2) : message;
+		const reason = message.startsWith('Invalid regular expression:')
+			? message.slice(message.lastIndexOf(': ') + 2)
+			: message;
 		throw new Error(`Invalid pattern: ${reason}`);
 	}
 }

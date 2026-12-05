@@ -5,5 +5,16 @@ export default defineTool({
 	description: 'Convert text between camelCase, snake_case, kebab-case, Title Case, slugs and more.',
 	icon: 'case-sensitive',
 	category: 'text',
-	keywords: ['camel', 'pascal', 'snake', 'kebab', 'constant', 'uppercase', 'lowercase', 'title', 'slug', 'rename'],
+	keywords: [
+		'camel',
+		'pascal',
+		'snake',
+		'kebab',
+		'constant',
+		'uppercase',
+		'lowercase',
+		'title',
+		'slug',
+		'rename',
+	],
 });

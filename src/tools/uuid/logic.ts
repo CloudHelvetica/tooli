@@ -55,7 +55,11 @@ export function uuidV4(random: RandomBytes = cryptoRandom): string {
  * Time-ordered UUID (version 7, RFC 9562 §5.7): 48-bit Unix ms timestamp, then random bits.
  * Pass a 12-bit `counter` to use `rand_a` as a monotonic counter (RFC 9562 §6.2, method 1).
  */
-export function uuidV7(timestamp: number = Date.now(), random: RandomBytes = cryptoRandom, counter?: number): string {
+export function uuidV7(
+	timestamp: number = Date.now(),
+	random: RandomBytes = cryptoRandom,
+	counter?: number,
+): string {
 	checkTimestamp(timestamp);
 	if (counter !== undefined && (!Number.isInteger(counter) || counter < 0 || counter > 0xfff)) {
 		throw new Error('UUID v7 counter must be an integer between 0 and 4095.');

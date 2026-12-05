@@ -25,15 +25,26 @@ import { SAMPLES } from './logic';
 				{ value: '0', label: 'Minified' },
 			]}
 		/>
-		<Button id="swap" icon="arrow-left-right" title="Use the output as the new input and convert it back">Swap</Button>
+		<Button id="swap" icon="arrow-left-right" title="Use the output as the new input and convert it back">
+			Swap
+		</Button>
 	</div>
 	<div class="tool-split">
-		<TextArea id="input" label="Input" placeholder="Paste JSON or XML here…" value={SAMPLES['json-xml']} rows={16} paste clear />
+		<TextArea
+			id="input"
+			label="Input"
+			placeholder="Paste JSON or XML here…"
+			value={SAMPLES['json-xml']}
+			rows={16}
+			paste
+			clear
+		/>
 		<TextArea id="output" label="Output" rows={16} readonly copy />
 	</div>
 	<p class="text-sm text-muted">
-		Attributes map to keys prefixed with <code class="mono">@_</code>, and mixed text to <code class="mono">#text</code>. JSON
-		without a single root key is wrapped in <code class="mono">&lt;root&gt;</code>.
+		Attributes map to keys prefixed with <code class="mono">@_</code>, and mixed text to{' '}
+		<code class="mono">#text</code>. JSON without a single root key is wrapped in{' '}
+		<code class="mono">&lt;root&gt;</code>.
 	</p>
 	<Notice />
 </div>

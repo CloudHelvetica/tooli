@@ -13,8 +13,14 @@ const normalized = options.map((o) => (typeof o === 'string' ? { value: o, label
 ---
 
 <div class:list={['flex flex-col gap-1.5', className]}>
-	<label class="label" for={id}>{label}</label>
+	<label class="label" for={id}>
+		{label}
+	</label>
 	<select id={id} class="input pr-8">
-		{normalized.map((o) => <option value={o.value} selected={o.value === value}>{o.label}</option>)}
+		{normalized.map((o) => (
+			<option value={o.value} selected={o.value === value}>
+				{o.label}
+			</option>
+		))}
 	</select>
 </div>

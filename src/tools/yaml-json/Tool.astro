@@ -24,10 +24,20 @@ import { SAMPLES } from './logic';
 				{ value: '4', label: '4 spaces' },
 			]}
 		/>
-		<Button id="swap" icon="arrow-left-right" title="Use the output as the new input and convert it back">Swap</Button>
+		<Button id="swap" icon="arrow-left-right" title="Use the output as the new input and convert it back">
+			Swap
+		</Button>
 	</div>
 	<div class="tool-split">
-		<TextArea id="input" label="Input" placeholder="Paste YAML or JSON here…" value={SAMPLES['yaml-json']} rows={16} paste clear />
+		<TextArea
+			id="input"
+			label="Input"
+			placeholder="Paste YAML or JSON here…"
+			value={SAMPLES['yaml-json']}
+			rows={16}
+			paste
+			clear
+		/>
 		<TextArea id="output" label="Output" rows={16} readonly copy />
 	</div>
 	<p class="text-sm text-muted">

@@ -16,9 +16,9 @@ describe('html-entities', () => {
 	});
 
 	it('unescapes named entities', () => {
-		expect(unescapeHtml('&lt;p&gt; &copy; 2024 &mdash; Tom &amp; Jerry&hellip; &euro;5 &ldquo;hi&rdquo;')).toBe(
-			'<p> © 2024 — Tom & Jerry… €5 “hi”',
-		);
+		expect(
+			unescapeHtml('&lt;p&gt; &copy; 2024 &mdash; Tom &amp; Jerry&hellip; &euro;5 &ldquo;hi&rdquo;'),
+		).toBe('<p> © 2024 — Tom & Jerry… €5 “hi”');
 		expect(unescapeHtml('a&nbsp;b')).toBe('a b');
 	});
 

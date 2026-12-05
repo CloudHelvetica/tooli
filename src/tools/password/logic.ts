@@ -29,7 +29,9 @@ export function characterClasses(options: PasswordOptions): string[] {
 	const selected: string[] = [];
 	for (const key of ['lowercase', 'uppercase', 'digits', 'symbols'] as const) {
 		if (!options[key]) continue;
-		const chars = options.excludeLookalikes ? [...CLASSES[key]].filter((c) => !LOOKALIKES.includes(c)).join('') : CLASSES[key];
+		const chars = options.excludeLookalikes
+			? [...CLASSES[key]].filter((c) => !LOOKALIKES.includes(c)).join('')
+			: CLASSES[key];
 		selected.push(chars);
 	}
 	return selected;
@@ -40,7 +42,8 @@ export function characterClasses(options: PasswordOptions): string[] {
  * bytes that fall in the uneven tail are thrown away instead of wrapped (no modulo bias).
  */
 export function randomInt(max: number, random: RandomBytes = cryptoRandom): number {
-	if (!Number.isInteger(max) || max < 1 || max > 256) throw new Error('randomInt: max must be between 1 and 256.');
+	if (!Number.isInteger(max) || max < 1 || max > 256)
+		throw new Error('randomInt: max must be between 1 and 256.');
 	const limit = 256 - (256 % max);
 	for (let attempts = 0; attempts < 10_000; attempts++) {
 		const byte = random(1)[0];

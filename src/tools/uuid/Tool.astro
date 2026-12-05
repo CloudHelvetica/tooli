@@ -19,10 +19,22 @@ import Toggle from '~/components/ui/Toggle.astro';
 				{ value: 'nanoid', label: 'Nano ID (21 chars)' },
 			]}
 		/>
-		<Input id="count" label="How many" type="number" min="1" max="100" step="1" value="5" inputmode="numeric" class="w-28" />
+		<Input
+			id="count"
+			label="How many"
+			type="number"
+			min="1"
+			max="100"
+			step="1"
+			value="5"
+			inputmode="numeric"
+			class="w-28"
+		/>
 		<Toggle id="uppercase" label="Uppercase" />
 		<Toggle id="no-hyphens" label="No hyphens" />
-		<Button id="regenerate" variant="primary" icon="refresh-cw">Regenerate</Button>
+		<Button id="regenerate" variant="primary" icon="refresh-cw">
+			Regenerate
+		</Button>
 	</div>
 	<Notice />
 	<TextArea id="output" label="IDs (one per line)" rows={12} readonly copy />
@@ -35,7 +47,8 @@ import Toggle from '~/components/ui/Toggle.astro';
 
 	const HINTS: Record<string, string> = {
 		'uuid-v4': '122 random bits. The classic choice when ordering does not matter.',
-		'uuid-v7': 'RFC 9562: a 48-bit millisecond timestamp followed by random bits, so ids sort by creation time.',
+		'uuid-v7':
+			'RFC 9562: a 48-bit millisecond timestamp followed by random bits, so ids sort by creation time.',
 		ulid: '48-bit millisecond timestamp + 80 random bits in Crockford Base32. Sorts by creation time.',
 		nanoid: '21 URL-safe characters (A–Z, a–z, 0–9, _ and -), about 126 random bits.',
 	};

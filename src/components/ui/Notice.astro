@@ -28,5 +28,7 @@ const icons = { error: 'circle-alert', info: 'info', success: 'circle-check' };
 	class:list={['flex items-start gap-2 rounded-lg border px-3 py-2 text-sm', styles[variant]]}
 >
 	<Icon name={icons[variant]} class="size-4 mt-0.5 shrink-0" />
-	<span data-notice-body class="min-w-0 break-words">{text}</span>
+	<span data-notice-body class="min-w-0 break-words">
+		{text}
+	</span>
 </div>

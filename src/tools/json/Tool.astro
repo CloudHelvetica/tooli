@@ -21,7 +21,15 @@ import { SAMPLE } from './logic';
 		<Toggle id="sort-keys" label="Sort keys" />
 	</div>
 	<div class="tool-split">
-		<TextArea id="input" label="JSON" placeholder={'{"paste": "your JSON here"}'} value={SAMPLE} rows={16} paste clear />
+		<TextArea
+			id="input"
+			label="JSON"
+			placeholder={'{"paste": "your JSON here"}'}
+			value={SAMPLE}
+			rows={16}
+			paste
+			clear
+		/>
 		<TextArea id="output" label="Formatted" rows={16} readonly copy />
 	</div>
 	<p id="stats" class="text-sm text-muted" aria-live="polite"></p>
@@ -39,7 +47,9 @@ import { SAMPLE } from './logic';
 		['input', 'indent', 'sort-keys'],
 		() => {
 			const input = val('input');
-			const result = attempt(() => formatJson(input, { indent: val('indent') as Indent, sortKeys: checked('sort-keys') }));
+			const result = attempt(() =>
+				formatJson(input, { indent: val('indent') as Indent, sortKeys: checked('sort-keys') }),
+			);
 			setVal('output', result ?? '');
 			if (!result) return setVal('stats', '');
 			const before = new TextEncoder().encode(input).length;

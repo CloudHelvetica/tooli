@@ -18,8 +18,24 @@ const changed = `{
 
 <div class="tool-stack">
 	<div class="tool-split">
-		<TextArea id="original" label="Original" value={original} placeholder="Paste the original text…" rows={9} paste clear />
-		<TextArea id="changed" label="Changed" value={changed} placeholder="Paste the changed text…" rows={9} paste clear />
+		<TextArea
+			id="original"
+			label="Original"
+			value={original}
+			placeholder="Paste the original text…"
+			rows={9}
+			paste
+			clear
+		/>
+		<TextArea
+			id="changed"
+			label="Changed"
+			value={changed}
+			placeholder="Paste the changed text…"
+			rows={9}
+			paste
+			clear
+		/>
 	</div>
 	<div class="tool-row justify-between">
 		<Select
@@ -32,8 +48,12 @@ const changed = `{
 			]}
 		/>
 		<div class="flex items-center gap-2 h-9 mono" aria-live="polite">
-			<span id="summary-added" class="chip bg-success-soft text-success border-success/30">+0</span>
-			<span id="summary-removed" class="chip bg-danger-soft text-danger border-danger/30">−0</span>
+			<span id="summary-added" class="chip bg-success-soft text-success border-success/30">
+				+0
+			</span>
+			<span id="summary-removed" class="chip bg-danger-soft text-danger border-danger/30">
+				−0
+			</span>
 			<span id="summary-note" class="text-sm text-muted font-sans"></span>
 		</div>
 	</div>
@@ -113,7 +133,9 @@ const changed = `{
 				result.identical ? 'The texts are identical.' : `${UNIT[mode]}${total === 1 ? '' : 's'} changed`,
 			);
 			if (result.parts.length === 0) {
-				view.replaceChildren(el('div', 'px-3.5 py-3 text-muted font-sans', 'Enter text on both sides to compare.'));
+				view.replaceChildren(
+					el('div', 'px-3.5 py-3 text-muted font-sans', 'Enter text on both sides to compare.'),
+				);
 			} else {
 				const content = mode === 'lines' ? el('div', 'py-2') : el('div', 'contents');
 				const fragment = document.createDocumentFragment();

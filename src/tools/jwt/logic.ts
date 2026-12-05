@@ -91,7 +91,8 @@ export function summarizeJwt(jwt: DecodedJwt, now: number = Date.now() / 1000): 
 	const expires = numericClaim(jwt.payload, 'exp');
 
 	let status: JwtStatus = 'valid';
-	let statusText = expires === undefined ? 'Valid — no expiry set' : `Valid — expires ${relativeTime(expires, now)}`;
+	let statusText =
+		expires === undefined ? 'Valid — no expiry set' : `Valid — expires ${relativeTime(expires, now)}`;
 	if (expires !== undefined && now >= expires) {
 		status = 'expired';
 		statusText = `Expired ${relativeTime(expires, now)}`;

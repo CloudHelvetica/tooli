@@ -25,8 +25,20 @@ export const ALGORITHMS: readonly Algorithm[] = [
 	{ id: 'sha256', label: 'SHA-256', hmac: true, digest: (d) => sha256(d), mac: (k, d) => hmac(sha256, k, d) },
 	{ id: 'sha384', label: 'SHA-384', hmac: true, digest: (d) => sha384(d), mac: (k, d) => hmac(sha384, k, d) },
 	{ id: 'sha512', label: 'SHA-512', hmac: true, digest: (d) => sha512(d), mac: (k, d) => hmac(sha512, k, d) },
-	{ id: 'sha3-256', label: 'SHA3-256', hmac: true, digest: (d) => sha3_256(d), mac: (k, d) => hmac(sha3_256, k, d) },
-	{ id: 'sha3-512', label: 'SHA3-512', hmac: true, digest: (d) => sha3_512(d), mac: (k, d) => hmac(sha3_512, k, d) },
+	{
+		id: 'sha3-256',
+		label: 'SHA3-256',
+		hmac: true,
+		digest: (d) => sha3_256(d),
+		mac: (k, d) => hmac(sha3_256, k, d),
+	},
+	{
+		id: 'sha3-512',
+		label: 'SHA3-512',
+		hmac: true,
+		digest: (d) => sha3_512(d),
+		mac: (k, d) => hmac(sha3_512, k, d),
+	},
 	{ id: 'blake2b', label: 'BLAKE2b', hmac: false, digest: (d) => blake2b(d) },
 	{ id: 'blake3', label: 'BLAKE3', hmac: false, digest: (d) => blake3(d) },
 ];
@@ -62,7 +74,8 @@ export function digestAll(
 	options: { encoding?: Encoding; hmacKey?: string | Uint8Array } = {},
 ): DigestRow[] {
 	const encoding = options.encoding ?? 'hex';
-	if (encoding !== 'hex' && encoding !== 'base64') throw new Error(`Unknown output encoding "${String(encoding)}".`);
+	if (encoding !== 'hex' && encoding !== 'base64')
+		throw new Error(`Unknown output encoding "${String(encoding)}".`);
 	const bytes = toBytes(data);
 	const key = options.hmacKey === undefined ? undefined : toBytes(options.hmacKey);
 	const keyed = key !== undefined && key.length > 0;

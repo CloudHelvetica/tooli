@@ -16,16 +16,16 @@ npm install
 npm run dev        # http://localhost:4321
 ```
 
-| Command               | What it does                                             |
-| :-------------------- | :------------------------------------------------------- |
-| `npm run dev`         | Dev server with hot reload                               |
-| `npm run new-tool`    | Scaffold a new tool (see below)                          |
-| `npm test`            | Unit tests (Vitest) for every tool's logic               |
-| `npm run check`       | Type-check `.astro` and `.ts` files                      |
-| `npm run build`       | Production build to `dist/`                              |
-| `npm run test:e2e`    | Opens every built page in headless Chromium, offline     |
-| `npm run verify`      | check + test + build — what CI runs                      |
-| `npm run format`      | Prettier                                                 |
+| Command            | What it does                                         |
+| :----------------- | :--------------------------------------------------- |
+| `npm run dev`      | Dev server with hot reload                           |
+| `npm run new-tool` | Scaffold a new tool (see below)                      |
+| `npm test`         | Unit tests (Vitest) for every tool's logic           |
+| `npm run check`    | Type-check `.astro` and `.ts` files                  |
+| `npm run build`    | Production build to `dist/`                          |
+| `npm run test:e2e` | Opens every built page in headless Chromium, offline |
+| `npm run verify`   | check + test + build — what CI runs                  |
+| `npm run format`   | Prettier                                             |
 
 ## Add a tool in two minutes
 

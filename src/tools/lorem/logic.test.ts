@@ -49,7 +49,9 @@ describe('lorem', () => {
 			expect(text.startsWith('Lorem ipsum dolor sit amet')).toBe(true);
 		}
 		expect(generateLorem({ unit: 'words', count: 3, startWithLorem: true })).toBe('Lorem ipsum dolor');
-		expect(generateLorem({ unit: 'words', count: 8, startWithLorem: true, rng: seeded(5) }).split(' ')).toHaveLength(8);
+		expect(
+			generateLorem({ unit: 'words', count: 8, startWithLorem: true, rng: seeded(5) }).split(' '),
+		).toHaveLength(8);
 	});
 
 	it('is deterministic for a given RNG and varies between seeds', () => {

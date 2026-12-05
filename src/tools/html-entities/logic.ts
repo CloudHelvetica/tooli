@@ -78,7 +78,8 @@ export function escapeHtml(text: string, nonAscii = false): string {
 
 function fromCodePoint(code: number): string {
 	// Mirror the HTML parser: NUL, surrogates and out-of-range values become U+FFFD.
-	if (!Number.isFinite(code) || code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return '�';
+	if (!Number.isFinite(code) || code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff))
+		return '�';
 	return String.fromCodePoint(code);
 }
 

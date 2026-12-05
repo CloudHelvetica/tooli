@@ -43,8 +43,9 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
 		<a
 			href="#main"
 			class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 btn btn-primary"
-			>Skip to content</a
 		>
+			Skip to content
+		</a>
 		<Header />
 		<div id="main" class="flex-1">
 			<slot />

@@ -184,7 +184,9 @@ export function jsonToCsv(json: string, options: CsvOptions = {}): string {
 	const seen = new Set<string>();
 	items.forEach((item, index) => {
 		if (item === null || typeof item !== 'object' || Array.isArray(item)) {
-			throw new Error(`Item ${index + 1} is not an object — expected an array of objects (one object per row).`);
+			throw new Error(
+				`Item ${index + 1} is not an object — expected an array of objects (one object per row).`,
+			);
 		}
 		for (const key of Object.keys(item)) {
 			if (!seen.has(key)) {

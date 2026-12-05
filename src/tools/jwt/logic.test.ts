@@ -45,7 +45,8 @@ describe('jwt', () => {
 
 	it('reports valid, expired and not-yet-valid by the time claims', () => {
 		const now = 1_700_000_000;
-		const summary = (payload: Record<string, unknown>) => summarizeJwt(decodeJwt(makeToken({ alg: 'RS256' }, payload)), now);
+		const summary = (payload: Record<string, unknown>) =>
+			summarizeJwt(decodeJwt(makeToken({ alg: 'RS256' }, payload)), now);
 
 		expect(summary({ iat: now - 60, exp: now + 7200 })).toMatchObject({
 			algorithm: 'RS256',
@@ -54,18 +55,30 @@ describe('jwt', () => {
 			status: 'valid',
 			statusText: 'Valid — expires in 2 hours',
 		});
-		expect(summary({ exp: now - 86_400 * 3 })).toMatchObject({ status: 'expired', statusText: 'Expired 3 days ago' });
+		expect(summary({ exp: now - 86_400 * 3 })).toMatchObject({
+			status: 'expired',
+			statusText: 'Expired 3 days ago',
+		});
 		expect(summary({ exp: now })).toMatchObject({ status: 'expired' });
 		expect(summary({ nbf: now + 90, exp: now + 7200 })).toMatchObject({
 			status: 'not-yet-valid',
 			statusText: 'Not yet valid — starts in 1 minute',
 		});
-		expect(summary({})).toMatchObject({ status: 'valid', statusText: 'Valid — no expiry set', expires: undefined });
+		expect(summary({})).toMatchObject({
+			status: 'valid',
+			statusText: 'Valid — no expiry set',
+			expires: undefined,
+		});
 	});
 
 	it('ignores non-numeric time claims and a missing algorithm', () => {
 		const summary = summarizeJwt(decodeJwt(makeToken({}, { exp: 'tomorrow', iat: null })), 0);
-		expect(summary).toMatchObject({ algorithm: '(missing)', expires: undefined, issuedAt: undefined, status: 'valid' });
+		expect(summary).toMatchObject({
+			algorithm: '(missing)',
+			expires: undefined,
+			issuedAt: undefined,
+			status: 'valid',
+		});
 	});
 
 	it('formats relative times', () => {

@@ -27,12 +27,24 @@ import { SAMPLES } from './logic';
 			]}
 		/>
 		<Toggle id="header" label="First row is header" checked />
-		<Button id="swap" icon="arrow-left-right" title="Use the output as the new input and convert it back">Swap</Button>
+		<Button id="swap" icon="arrow-left-right" title="Use the output as the new input and convert it back">
+			Swap
+		</Button>
 	</div>
 	<div class="tool-split">
-		<TextArea id="input" label="Input" placeholder="Paste CSV or JSON here…" value={SAMPLES['csv-json']} rows={16} paste clear />
+		<TextArea
+			id="input"
+			label="Input"
+			placeholder="Paste CSV or JSON here…"
+			value={SAMPLES['csv-json']}
+			rows={16}
+			paste
+			clear
+		/>
 		<TextArea id="output" label="Output" rows={16} readonly copy>
-			<button slot="actions" type="button" id="save" class="btn btn-ghost btn-sm">Download</button>
+			<button slot="actions" type="button" id="save" class="btn btn-ghost btn-sm">
+				Download
+			</button>
 		</TextArea>
 	</div>
 	<p id="summary" class="text-sm text-muted" aria-live="polite"></p>
@@ -74,7 +86,12 @@ import { SAMPLES } from './logic';
 		if (!output) return;
 		if (direction() === 'csv-json') download('data.json', output, 'application/json');
 		// RFC 4180 line endings for the file; spreadsheets expect them.
-		else download(val('delimiter') === 'tab' ? 'data.tsv' : 'data.csv', output.replace(/\r?\n/g, '\r\n') + '\r\n', 'text/csv');
+		else
+			download(
+				val('delimiter') === 'tab' ? 'data.tsv' : 'data.csv',
+				output.replace(/\r?\n/g, '\r\n') + '\r\n',
+				'text/csv',
+			);
 	});
 	live(
 		['input', 'direction', 'delimiter', 'header'],

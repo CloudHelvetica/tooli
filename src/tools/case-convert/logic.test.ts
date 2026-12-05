@@ -39,7 +39,9 @@ describe('case-convert', () => {
 
 	it('keeps punctuation in title and sentence case', () => {
 		expect(titleCase("the QUICK brown fox's den, part-two")).toBe("The Quick Brown Fox's Den, Part-Two");
-		expect(sentenceCase('hello WORLD. how are you? fine!\nnew line')).toBe('Hello world. How are you? Fine!\nNew line');
+		expect(sentenceCase('hello WORLD. how are you? fine!\nnew line')).toBe(
+			'Hello world. How are you? Fine!\nNew line',
+		);
 	});
 
 	it('builds ASCII slugs', () => {

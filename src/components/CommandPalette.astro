@@ -27,29 +27,29 @@ import { url } from '~/lib/url';
 		<kbd class="rounded border border-line bg-surface-2 px-1.5 text-[11px] font-mono text-muted">esc</kbd>
 	</div>
 	<ul id="palette-list" class="max-h-[50vh] overflow-y-auto p-2" role="listbox">
-		{
-			tools.map((tool) => (
-				<li>
-					<a
-						href={url(tool.slug)}
-						role="option"
-						data-search={[tool.title, tool.slug, tool.description, ...(tool.keywords ?? [])]
-							.join(' ')
-							.toLowerCase()}
-						class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm aria-selected:bg-accent-soft"
-					>
-						<Icon name={tool.icon} class="size-4 text-accent shrink-0" />
-						<span class="font-medium">{tool.title}</span>
-						<span class="truncate text-muted">{tool.description}</span>
-						<span class="ml-auto hidden sm:inline text-xs text-muted shrink-0">
-							{CATEGORIES[tool.category].label}
-						</span>
-					</a>
-				</li>
-			))
-		}
+		{tools.map((tool) => (
+			<li>
+				<a
+					href={url(tool.slug)}
+					role="option"
+					data-search={[tool.title, tool.slug, tool.description, ...(tool.keywords ?? [])]
+						.join(' ')
+						.toLowerCase()}
+					class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm aria-selected:bg-accent-soft"
+				>
+					<Icon name={tool.icon} class="size-4 text-accent shrink-0" />
+					<span class="font-medium">{tool.title}</span>
+					<span class="truncate text-muted">{tool.description}</span>
+					<span class="ml-auto hidden sm:inline text-xs text-muted shrink-0">
+						{CATEGORIES[tool.category].label}
+					</span>
+				</a>
+			</li>
+		))}
 	</ul>
-	<p id="palette-empty" hidden class="px-4 py-6 text-center text-sm text-muted">No tools match.</p>
+	<p id="palette-empty" hidden class="px-4 py-6 text-center text-sm text-muted">
+		No tools match.
+	</p>
 </dialog>
 
 <script>

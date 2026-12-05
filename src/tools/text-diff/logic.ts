@@ -36,7 +36,9 @@ export function computeDiff(original: string, changed: string, mode: DiffMode = 
 	else if (mode === 'chars') changes = diffChars(a, b, options);
 	else throw new Error(`Unknown diff mode "${String(mode)}".`);
 	if (!changes) {
-		throw new Error('These texts are too large and too different to compare quickly. Try line mode or smaller inputs.');
+		throw new Error(
+			'These texts are too large and too different to compare quickly. Try line mode or smaller inputs.',
+		);
 	}
 
 	const result: DiffResult = { parts: [], added: 0, removed: 0, identical: true };

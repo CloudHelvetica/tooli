@@ -55,7 +55,8 @@ describe('csv ⇄ json', () => {
 	});
 
 	it('serialises objects, quoting only where needed', () => {
-		const json = '[{"a":1,"b":"x,y"},{"a":"say \\"hi\\"","c":true,"b":null},{"b":"two\\nlines","d":{"k":[1]}}]';
+		const json =
+			'[{"a":1,"b":"x,y"},{"a":"say \\"hi\\"","c":true,"b":null},{"b":"two\\nlines","d":{"k":[1]}}]';
 		expect(jsonToCsv(json)).toBe('a,b,c,d\n1,"x,y",,\n"say ""hi""",,true,\n,"two\nlines",,"{""k"":[1]}"');
 		expect(jsonToCsv('[{"a":"x,y","b":"p;q"}]', { delimiter: ';', header: false })).toBe('x,y;"p;q"');
 	});

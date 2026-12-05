@@ -6,7 +6,9 @@ import Select from '~/components/ui/Select.astro';
 import TextArea from '~/components/ui/TextArea.astro';
 import Toggle from '~/components/ui/Toggle.astro';
 
-const sample = ['banana', 'Apple', '  cherry  ', '', 'item 10', 'item 2', 'banana', 'apple', 'date'].join('\n');
+const sample = ['banana', 'Apple', '  cherry  ', '', 'item 10', 'item 2', 'banana', 'apple', 'date'].join(
+	'\n',
+);
 ---
 
 <div class="tool-stack">
@@ -34,11 +36,21 @@ const sample = ['banana', 'Apple', '  cherry  ', '', 'item 10', 'item 2', 'banan
 			/>
 			<Input id="prefix" label="Prefix" mono placeholder="e.g. - " class="min-w-28 flex-1 sm:max-w-48" />
 			<Input id="suffix" label="Suffix" mono placeholder="e.g. ," class="min-w-28 flex-1 sm:max-w-48" />
-			<Button id="shuffle" icon="shuffle" title="Randomly reorder the input lines">Shuffle</Button>
+			<Button id="shuffle" icon="shuffle" title="Randomly reorder the input lines">
+				Shuffle
+			</Button>
 		</div>
 	</div>
 	<div class="tool-split">
-		<TextArea id="input" label="Input" rows={14} value={sample} placeholder="One item per line…" paste clear />
+		<TextArea
+			id="input"
+			label="Input"
+			rows={14}
+			value={sample}
+			placeholder="One item per line…"
+			paste
+			clear
+		/>
 		<TextArea id="output" label="Output" rows={14} readonly copy>
 			<span id="count" slot="actions" class="chip" aria-live="polite"></span>
 		</TextArea>
@@ -50,7 +62,17 @@ const sample = ['banana', 'Apple', '  cherry  ', '', 'item 10', 'item 2', 'banan
 	import { $, attempt, checked, live, on, persist, setVal, toast, val } from '~/lib/dom';
 	import { processLines, shuffleLines, type SortMode } from './logic';
 
-	const options = ['trim', 'remove-empty', 'dedupe', 'ignore-case', 'reverse', 'numbers', 'sort', 'prefix', 'suffix'];
+	const options = [
+		'trim',
+		'remove-empty',
+		'dedupe',
+		'ignore-case',
+		'reverse',
+		'numbers',
+		'sort',
+		'prefix',
+		'suffix',
+	];
 	const plural = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`;
 
 	persist('lines', options);

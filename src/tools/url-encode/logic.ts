@@ -18,7 +18,9 @@ export function decodeUrl(text: string, component = true): string {
 	try {
 		return component ? decodeURIComponent(text) : decodeURI(text);
 	} catch {
-		throw new Error('Input contains a malformed percent-escape (a "%" not followed by valid UTF-8 hex bytes).');
+		throw new Error(
+			'Input contains a malformed percent-escape (a "%" not followed by valid UTF-8 hex bytes).',
+		);
 	}
 }
 

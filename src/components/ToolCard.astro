@@ -16,9 +16,7 @@ const { tool } = Astro.props;
 	data-search={[tool.title, tool.slug, tool.description, ...(tool.keywords ?? [])].join(' ').toLowerCase()}
 	class="card group flex items-start gap-3 p-4 transition hover:border-accent/60 hover:shadow-lg hover:shadow-accent/5 hover:-translate-y-0.5"
 >
-	<span
-		class="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent transition group-hover:bg-accent group-hover:text-accent-fg"
-	>
+	<span class="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent transition group-hover:bg-accent group-hover:text-accent-fg">
 		<Icon name={tool.icon} class="size-5" />
 	</span>
 	<span class="min-w-0">

@@ -6,20 +6,44 @@ import Toggle from '~/components/ui/Toggle.astro';
 
 <div class="tool-stack">
 	<div class="tool-split">
-		<Input id="dec" label="Decimal (base 10)" value="255" placeholder="e.g. 255" inputmode="numeric" mono copy />
+		<Input
+			id="dec"
+			label="Decimal (base 10)"
+			value="255"
+			placeholder="e.g. 255"
+			inputmode="numeric"
+			mono
+			copy
+		/>
 		<Input id="hex" label="Hexadecimal (base 16)" placeholder="e.g. ff or 0xff" mono copy />
 		<Input id="bin" label="Binary (base 2)" placeholder="e.g. 1111 1111 or 0b11111111" mono copy />
 		<Input id="oct" label="Octal (base 8)" placeholder="e.g. 377 or 0o377" mono copy />
 	</div>
 	<div class="tool-row">
-		<Input id="custom-base" label="Custom base (2–36)" type="number" min="2" max="36" step="1" value="36" class="w-36" />
-		<Input id="custom" label="Base 36" placeholder="Digits 0–9 then a–z" mono copy class="min-w-0 flex-1 basis-56" />
+		<Input
+			id="custom-base"
+			label="Custom base (2–36)"
+			type="number"
+			min="2"
+			max="36"
+			step="1"
+			value="36"
+			class="w-36"
+		/>
+		<Input
+			id="custom"
+			label="Base 36"
+			placeholder="Digits 0–9 then a–z"
+			mono
+			copy
+			class="min-w-0 flex-1 basis-56"
+		/>
 	</div>
 	<div class="tool-row">
 		<Toggle id="upper" label="Uppercase letters" />
 		<p class="text-xs text-muted basis-full sm:basis-auto sm:ml-auto sm:self-center">
-			Edit any field — the others follow. Any size, negatives too; spaces, underscores and 0x / 0b / 0o prefixes are
-			ignored.
+			Edit any field — the others follow. Any size, negatives too; spaces, underscores and 0x / 0b / 0o
+			prefixes are ignored.
 		</p>
 	</div>
 	<Notice />
@@ -38,7 +62,9 @@ import Toggle from '~/components/ui/Toggle.astro';
 	/** The custom base, or `undefined` while the base field holds something invalid. */
 	function customBase(): number | undefined {
 		const base = Number(val('custom-base'));
-		return val('custom-base').trim() !== '' && Number.isInteger(base) && base >= 2 && base <= 36 ? base : undefined;
+		return val('custom-base').trim() !== '' && Number.isInteger(base) && base >= 2 && base <= 36
+			? base
+			: undefined;
 	}
 
 	function baseOf(id: string): number | undefined {

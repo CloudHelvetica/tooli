@@ -31,7 +31,9 @@ describe('yaml ⇄ json', () => {
 
 	it('does not wrap long strings and keeps ambiguous strings quoted', () => {
 		const long = 'word '.repeat(40).trim();
-		expect(jsonToYaml(JSON.stringify({ long, yes: 'true', n: '12' }))).toBe(`long: ${long}\nyes: "true"\nn: "12"\n`);
+		expect(jsonToYaml(JSON.stringify({ long, yes: 'true', n: '12' }))).toBe(
+			`long: ${long}\nyes: "true"\nn: "12"\n`,
+		);
 	});
 
 	it('returns empty output for empty input', () => {

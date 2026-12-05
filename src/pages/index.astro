@@ -37,23 +37,25 @@ import { SITE } from '~/site';
 			<div id="pinned-grid" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
 		</section>
 
-		{
-			toolsByCategory.map((category) => (
-				<section class="mb-10" data-category>
-					<h2 class="label mb-3 uppercase flex items-center gap-1.5">
-						<Icon name={category.icon} class="size-3.5" /> {category.label}
-					</h2>
-					<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-						{category.tools.map((tool) => <ToolCard tool={tool} />)}
-					</div>
-				</section>
-			))
-		}
+		{toolsByCategory.map((category) => (
+			<section class="mb-10" data-category>
+				<h2 class="label mb-3 uppercase flex items-center gap-1.5">
+					<Icon name={category.icon} class="size-3.5" /> {category.label}
+				</h2>
+				<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+					{category.tools.map((tool) => (
+						<ToolCard tool={tool} />
+					))}
+				</div>
+			</section>
+		))}
 
 		<p id="home-empty" hidden class="py-12 text-center text-muted">
-			No tools match. <a class="text-accent underline underline-offset-4" href={`${SITE.repo}/issues/new`}
-				>Request it or contribute it</a
-			>.
+			No tools match.{' '}
+			<a class="text-accent underline underline-offset-4" href={`${SITE.repo}/issues/new`}>
+				Request it or contribute it
+			</a>
+			.
 		</p>
 	</main>
 </Base>

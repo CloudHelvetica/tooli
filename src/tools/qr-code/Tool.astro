@@ -29,7 +29,16 @@ import TextArea from '~/components/ui/TextArea.astro';
 					{ value: 'H', label: 'H — high (30%)' },
 				]}
 			/>
-			<Input id="border" label="Border (modules)" type="number" min="0" max="10" step="1" value="2" class="w-36" />
+			<Input
+				id="border"
+				label="Border (modules)"
+				type="number"
+				min="0"
+				max="10"
+				step="1"
+				value="2"
+				class="w-36"
+			/>
 		</div>
 		<Notice />
 	</div>
@@ -43,11 +52,16 @@ import TextArea from '~/components/ui/TextArea.astro';
 				aria-label="QR code"
 				xmlns="http://www.w3.org/2000/svg"
 				shape-rendering="crispEdges"
-				class="mx-auto block aspect-square w-full max-w-sm"></svg>
+				class="mx-auto block aspect-square w-full max-w-sm"
+			></svg>
 		</div>
 		<div class="tool-row items-center">
-			<Button id="download-svg" icon="download">Download SVG</Button>
-			<Button id="download-png" icon="image">Download PNG</Button>
+			<Button id="download-svg" icon="download">
+				Download SVG
+			</Button>
+			<Button id="download-png" icon="image">
+				Download PNG
+			</Button>
 			<span id="info" class="text-xs text-muted"></span>
 		</div>
 	</div>

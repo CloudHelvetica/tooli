@@ -37,11 +37,15 @@ export function titleCase(text: string): string {
 }
 
 export function sentenceCase(text: string): string {
-	return text.toLowerCase().replace(/(^|[.!?…]\s+|\n\s*)(\p{L})/gu, (_, before: string, c: string) => before + c.toUpperCase());
+	return text
+		.toLowerCase()
+		.replace(/(^|[.!?…]\s+|\n\s*)(\p{L})/gu, (_, before: string, c: string) => before + c.toUpperCase());
 }
 
 export function camelCase(text: string): string {
-	return perLine(text, (words) => words.map((word, i) => (i === 0 ? lower(word) : capitalize(word))).join(''));
+	return perLine(text, (words) =>
+		words.map((word, i) => (i === 0 ? lower(word) : capitalize(word))).join(''),
+	);
 }
 
 export function pascalCase(text: string): string {

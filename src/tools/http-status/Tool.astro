@@ -26,32 +26,36 @@ const groups = (Object.keys(CLASSES) as StatusClass[]).map((id) => ({
 			placeholder="Try 404, 5xx, redirect, rate limit…"
 			class="min-w-0 flex-1"
 		/>
-		<span id="count" class="chip mb-1.5" aria-live="polite">{STATUSES.length} codes</span>
+		<span id="count" class="chip mb-1.5" aria-live="polite">
+			{STATUSES.length} codes
+		</span>
 	</div>
 
-	{
-		groups.map((group) => (
-			<section class="card overflow-hidden" data-group={group.id}>
-				<header class="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-2.5">
-					<span class:list={['chip font-mono font-semibold', chipStyles[group.id]]}>{group.id}</span>
-					<h2 class="text-sm font-semibold">{group.label}</h2>
-				</header>
-				<ul class="status-list">
-					{group.statuses.map((status) => (
-						<li class="flex items-baseline gap-3 px-4 py-2.5" data-code={status.code}>
-							<span class:list={['chip shrink-0 font-mono font-semibold', chipStyles[group.id]]}>{status.code}</span>
-							<div class="min-w-0">
-								<p class="text-sm font-semibold">{status.name}</p>
-								<p class="text-sm text-muted">{status.description}</p>
-							</div>
-						</li>
-					))}
-				</ul>
-			</section>
-		))
-	}
+	{groups.map((group) => (
+		<section class="card overflow-hidden" data-group={group.id}>
+			<header class="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-2.5">
+				<span class:list={['chip font-mono font-semibold', chipStyles[group.id]]}>{group.id}</span>
+				<h2 class="text-sm font-semibold">{group.label}</h2>
+			</header>
+			<ul class="status-list">
+				{group.statuses.map((status) => (
+					<li class="flex items-baseline gap-3 px-4 py-2.5" data-code={status.code}>
+						<span class:list={['chip shrink-0 font-mono font-semibold', chipStyles[group.id]]}>
+							{status.code}
+						</span>
+						<div class="min-w-0">
+							<p class="text-sm font-semibold">{status.name}</p>
+							<p class="text-sm text-muted">{status.description}</p>
+						</div>
+					</li>
+				))}
+			</ul>
+		</section>
+	))}
 
-	<p id="empty" class="card px-4 py-8 text-center text-sm text-muted" hidden>No status codes match that filter.</p>
+	<p id="empty" class="card px-4 py-8 text-center text-sm text-muted" hidden>
+		No status codes match that filter.
+	</p>
 </div>
 
 <script>
@@ -68,7 +72,9 @@ const groups = (Object.keys(CLASSES) as StatusClass[]).map((id) => ({
 		$('empty').hidden = matches.size > 0;
 		setVal(
 			'count',
-			matches.size === STATUSES.length ? `${STATUSES.length} codes` : `${matches.size} of ${STATUSES.length} codes`,
+			matches.size === STATUSES.length
+				? `${STATUSES.length} codes`
+				: `${matches.size} of ${STATUSES.length} codes`,
 		);
 	});
 </script>

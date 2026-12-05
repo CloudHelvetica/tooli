@@ -4,17 +4,19 @@ import { SITE } from '~/site';
 ---
 
 <footer class="border-t border-line mt-16">
-	<div
-		class="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-2 px-4 py-6 text-sm text-muted"
-	>
+	<div class="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-2 px-4 py-6 text-sm text-muted">
 		<p class="flex items-center gap-1.5">
 			<Icon name="lock" class="size-3.5" /> No ads, no trackers. Your data stays in your browser.
 		</p>
 		<p>
-			Open source on <a class="underline underline-offset-4 hover:text-fg" href={SITE.repo}>GitHub</a> ·
-			<a class="underline underline-offset-4 hover:text-fg" href={`${SITE.repo}/issues/new`}
-				>Request a tool</a
-			>
+			Open source on{' '}
+			<a class="underline underline-offset-4 hover:text-fg" href={SITE.repo}>
+				GitHub
+			</a>{' '}
+			·
+			<a class="underline underline-offset-4 hover:text-fg" href={`${SITE.repo}/issues/new`}>
+				Request a tool
+			</a>
 		</p>
 	</div>
 </footer>

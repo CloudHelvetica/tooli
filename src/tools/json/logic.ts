@@ -14,7 +14,8 @@ export interface JsonStats {
 	depth: number;
 }
 
-export const SAMPLE = '{"name":"tooli","tags":["fast","private"],"stars":128,"meta":{"license":"MIT","active":true}}';
+export const SAMPLE =
+	'{"name":"tooli","tags":["fast","private"],"stars":128,"meta":{"license":"MIT","active":true}}';
 
 /** Turn a 0-based character offset into a 1-based line/column pair. */
 function locate(text: string, position: number): { line: number; column: number } {
@@ -55,7 +56,8 @@ function findError(text: string): Located | undefined {
 			if (c === '\\') {
 				const next = text[i + 1];
 				if (next === 'u') {
-					if (!/^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6))) return fail('Invalid \\u escape (needs 4 hex digits)');
+					if (!/^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6)))
+						return fail('Invalid \\u escape (needs 4 hex digits)');
 					i += 6;
 					continue;
 				}

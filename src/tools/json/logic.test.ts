@@ -9,7 +9,9 @@ describe('json formatter', () => {
 	});
 
 	it('minifies', () => {
-		expect(formatJson('{\n  "a" : [ 1, 2 ],\n  "b" : "x y"\n}', { indent: 'min' })).toBe('{"a":[1,2],"b":"x y"}');
+		expect(formatJson('{\n  "a" : [ 1, 2 ],\n  "b" : "x y"\n}', { indent: 'min' })).toBe(
+			'{"a":[1,2],"b":"x y"}',
+		);
 	});
 
 	it('sorts keys recursively without reordering arrays', () => {
@@ -31,7 +33,9 @@ describe('json formatter', () => {
 	});
 
 	it('reports the line and column of a syntax error', () => {
-		expect(() => parseJson('{\n  "a": 1,\n  "b": oops\n}')).toThrow('Invalid JSON: Unexpected "o" (line 3, column 8)');
+		expect(() => parseJson('{\n  "a": 1,\n  "b": oops\n}')).toThrow(
+			'Invalid JSON: Unexpected "o" (line 3, column 8)',
+		);
 		expect(() => formatJson('{"a":1,}')).toThrow('Trailing comma before } (line 1, column 8)');
 		expect(() => formatJson('{"a":')).toThrow('Unexpected end of input (line 1, column 6)');
 		expect(() => formatJson('[1, 2\r\n, 03]')).toThrow('(line 2, column 4)');

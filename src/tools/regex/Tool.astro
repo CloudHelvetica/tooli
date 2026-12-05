@@ -23,11 +23,21 @@ No address on this line.`;
 		<Input id="flags" label="Flags" value="g" placeholder="gimsuy" mono maxlength={8} class="w-24" />
 	</div>
 	<Notice />
-	<TextArea id="text" label="Test text" value={sample} placeholder="Text to test the pattern against…" rows={6} paste clear />
+	<TextArea
+		id="text"
+		label="Test text"
+		value={sample}
+		placeholder="Text to test the pattern against…"
+		rows={6}
+		paste
+		clear
+	/>
 	<div class="flex flex-col gap-1.5">
 		<div class="flex items-center justify-between gap-2 min-h-7">
 			<span class="label">Matches highlighted</span>
-			<span id="count" class="chip" aria-live="polite">0 matches</span>
+			<span id="count" class="chip" aria-live="polite">
+				0 matches
+			</span>
 		</div>
 		<pre id="highlight" class="output max-h-96 overflow-y-auto"></pre>
 	</div>
@@ -63,7 +73,9 @@ No address on this line.`;
 
 	function groupRow(name: string, value: string | undefined): HTMLElement[] {
 		const dd =
-			value === undefined ? el('dd', 'text-muted italic', 'not matched') : el('dd', '', value === '' ? '(empty)' : value);
+			value === undefined
+				? el('dd', 'text-muted italic', 'not matched')
+				: el('dd', '', value === '' ? '(empty)' : value);
 		return [el('dt', 'mono', name), dd];
 	}
 
@@ -74,7 +86,11 @@ No address on this line.`;
 			el('span', 'text-xs font-semibold text-muted', `#${i + 1}`),
 			el('span', 'text-xs text-muted tabular-nums', `index ${match.index}–${match.end}`),
 		);
-		const value = el('code', 'mono whitespace-pre-wrap break-all', match.value === '' ? '(empty match)' : match.value);
+		const value = el(
+			'code',
+			'mono whitespace-pre-wrap break-all',
+			match.value === '' ? '(empty match)' : match.value,
+		);
 		if (match.value === '') value.classList.add('text-muted', 'italic');
 		item.append(head, value);
 
@@ -119,13 +135,18 @@ No address on this line.`;
 			const notes: string[] = [];
 			if (result?.truncated) notes.push(`Stopped after the first ${matches.length} matches.`);
 			if (matches.length > LIST_LIMIT) notes.push(`Details are listed for the first ${LIST_LIMIT} matches.`);
-			if (matches.length > 0 && !flags.includes('g')) notes.push('Without the g flag only the first match is found.');
+			if (matches.length > 0 && !flags.includes('g'))
+				notes.push('Without the g flag only the first match is found.');
 			if (notes.length > 0) showError(notes.join(' '), 'match-note');
 			else clearError('match-note');
 
 			const list = $('match-list');
 			if (matches.length === 0) {
-				const hint = !result ? 'Fix the pattern to see matches.' : pattern === '' ? 'Enter a pattern to see matches.' : 'No matches.';
+				const hint = !result
+					? 'Fix the pattern to see matches.'
+					: pattern === ''
+						? 'Enter a pattern to see matches.'
+						: 'No matches.';
 				list.replaceChildren(el('li', 'text-sm text-muted', hint));
 			} else {
 				list.replaceChildren(...matches.slice(0, LIST_LIMIT).map(matchItem));

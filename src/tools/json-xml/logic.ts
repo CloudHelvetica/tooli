@@ -40,7 +40,8 @@ function withRoot(value: unknown): Record<string, unknown> {
 	if (value === null || typeof value !== 'object') return { root: value ?? '' };
 	const keys = Object.keys(value).filter((key) => !key.startsWith('?'));
 	const only = keys.length === 1 ? (value as Record<string, unknown>)[keys[0] as string] : undefined;
-	const singleRoot = keys.length === 1 && !(keys[0] as string).startsWith(ATTRIBUTE_PREFIX) && !Array.isArray(only);
+	const singleRoot =
+		keys.length === 1 && !(keys[0] as string).startsWith(ATTRIBUTE_PREFIX) && !Array.isArray(only);
 	return singleRoot ? (value as Record<string, unknown>) : { root: value };
 }
 
@@ -64,7 +65,9 @@ export function jsonToXml(json: string, indent = 2): string {
 	const xml = String(builder.build(withRoot(value))).trim();
 	const valid = XMLValidator.validate(xml);
 	if (valid !== true) {
-		throw new Error(`This JSON cannot be written as XML — a key is not a valid element or attribute name (${valid.err.msg})`);
+		throw new Error(
+			`This JSON cannot be written as XML — a key is not a valid element or attribute name (${valid.err.msg})`,
+		);
 	}
 	return xml;
 }
