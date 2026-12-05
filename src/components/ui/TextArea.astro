@@ -1,0 +1,79 @@
+---
+/**
+ * Labelled textarea with optional Copy / Paste / Clear actions.
+ * Use `readonly copy` for outputs.
+ */
+import Icon from '~/components/Icon.astro';
+
+interface Props {
+	id: string;
+	label: string;
+	placeholder?: string;
+	rows?: number;
+	value?: string;
+	readonly?: boolean;
+	/** Show a Copy button. */
+	copy?: boolean;
+	/** Show a Paste button. */
+	paste?: boolean;
+	/** Show a Clear button. */
+	clear?: boolean;
+	/** Monospace font (default true). */
+	mono?: boolean;
+	class?: string;
+}
+
+const {
+	id,
+	label,
+	placeholder,
+	rows = 10,
+	value = '',
+	readonly = false,
+	copy = false,
+	paste = false,
+	clear = false,
+	mono = true,
+	class: className = '',
+} = Astro.props;
+---
+
+<div class:list={['flex flex-col gap-1.5', className]}>
+	<div class="flex items-center justify-between gap-2 min-h-7">
+		<label class="label" for={id}>{label}</label>
+		<div class="flex items-center gap-1">
+			<slot name="actions" />
+			{
+				paste && (
+					<button type="button" class="btn btn-ghost btn-sm" data-paste={id}>
+						<Icon name="clipboard-paste" class="size-3.5" /> Paste
+					</button>
+				)
+			}
+			{
+				clear && (
+					<button type="button" class="btn btn-ghost btn-sm" data-clear={id}>
+						<Icon name="x" class="size-3.5" /> Clear
+					</button>
+				)
+			}
+			{
+				copy && (
+					<button type="button" class="btn btn-ghost btn-sm" data-copy={id}>
+						<Icon name="copy" class="size-3.5" /> Copy
+					</button>
+				)
+			}
+		</div>
+	</div>
+	<textarea
+		id={id}
+		rows={rows}
+		placeholder={placeholder}
+		readonly={readonly}
+		spellcheck="false"
+		autocomplete="off"
+		autocapitalize="off"
+		class:list={['input', mono && 'mono']}>{value}</textarea
+	>
+</div>

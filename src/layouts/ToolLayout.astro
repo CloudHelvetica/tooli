@@ -1,0 +1,105 @@
+---
+import Icon from '~/components/Icon.astro';
+import Base from '~/layouts/Base.astro';
+import { toolsByCategory } from '~/lib/registry';
+import { CATEGORIES, type Tool } from '~/lib/tool';
+import { url } from '~/lib/url';
+
+interface Props {
+	tool: Tool;
+}
+
+const { tool } = Astro.props;
+---
+
+<Base title={tool.title} description={tool.description}>
+	<div class="mx-auto flex max-w-7xl gap-8 px-4">
+		<nav
+			aria-label="All tools"
+			class="hidden lg:block w-56 shrink-0 sticky top-14 h-[calc(100dvh-3.5rem)] overflow-y-auto py-6 pr-2 text-sm"
+		>
+			{
+				toolsByCategory.map((category) => (
+					<div class="mb-5">
+						<p class="label mb-1.5 px-2 uppercase">{category.label}</p>
+						<ul>
+							{category.tools.map((t) => (
+								<li>
+									<a
+										href={url(t.slug)}
+										aria-current={t.slug === tool.slug ? 'page' : undefined}
+										class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-muted hover:bg-surface-2 hover:text-fg aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent aria-[current=page]:font-semibold"
+									>
+										<Icon name={t.icon} class="size-4 shrink-0" />
+										<span class="truncate">{t.title}</span>
+									</a>
+								</li>
+							))}
+						</ul>
+					</div>
+				))
+			}
+		</nav>
+
+		<main class="min-w-0 flex-1 py-8" data-tool={tool.slug} data-tool-title={tool.title}>
+			<header class="mb-6 flex items-start gap-4">
+				<span class="grid size-12 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent">
+					<Icon name={tool.icon} class="size-6" />
+				</span>
+				<div class="min-w-0 flex-1">
+					<p class="text-xs font-semibold uppercase tracking-wide text-muted">
+						<a href={url('/')} class="hover:text-fg">Tools</a> / {CATEGORIES[tool.category].label}
+					</p>
+					<h1 class="text-2xl font-bold tracking-tight">{tool.title}</h1>
+					<p class="mt-1 text-muted">{tool.description}</p>
+				</div>
+				<button
+					type="button"
+					id="favorite"
+					class="btn btn-ghost btn-icon aria-pressed:text-amber-500"
+					aria-pressed="false"
+					aria-label="Toggle favorite"
+				>
+					<Icon name="star" class="size-4" />
+				</button>
+			</header>
+
+			<slot />
+
+			<footer class="mt-8 flex flex-wrap items-center gap-2 text-xs">
+				{
+					tool.network ? (
+						<span class="chip">
+							<Icon name="globe" class="size-3.5" /> {tool.network}
+						</span>
+					) : (
+						<span class="chip">
+							<Icon name="lock" class="size-3.5" /> Runs locally — nothing leaves your browser
+						</span>
+					)
+				}
+				{
+					tool.credits?.map((credit) => (
+						<a class="chip hover:text-fg" href={credit.url} target="_blank" rel="noopener">
+							<Icon name="package" class="size-3.5" /> {credit.name}
+						</a>
+					))
+				}
+			</footer>
+		</main>
+	</div>
+</Base>
+
+<script>
+	import { getList, toggleInList, pushRecent } from '~/lib/prefs';
+
+	const main = document.querySelector<HTMLElement>('main[data-tool]')!;
+	const slug = main.dataset.tool!;
+	const star = document.getElementById('favorite')!;
+
+	pushRecent(slug);
+	star.setAttribute('aria-pressed', String(getList('favorites').includes(slug)));
+	star.addEventListener('click', () => {
+		star.setAttribute('aria-pressed', String(toggleInList('favorites', slug)));
+	});
+</script>

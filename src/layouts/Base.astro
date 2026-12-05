@@ -1,0 +1,89 @@
+---
+import '~/styles/global.css';
+import CommandPalette from '~/components/CommandPalette.astro';
+import Footer from '~/components/Footer.astro';
+import Header from '~/components/Header.astro';
+import { url } from '~/lib/url';
+import { SITE } from '~/site';
+
+interface Props {
+	title?: string;
+	description?: string;
+}
+
+const { title, description = SITE.description } = Astro.props;
+const fullTitle = title ? `${title} — ${SITE.name}` : `${SITE.name} — ${SITE.tagline}`;
+const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : undefined;
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{fullTitle}</title>
+		<meta name="description" content={description} />
+		{canonical && <link rel="canonical" href={canonical} />}
+		<link rel="icon" type="image/svg+xml" href={url('/favicon.svg')} />
+		<meta property="og:title" content={fullTitle} />
+		<meta property="og:description" content={description} />
+		<meta property="og:type" content="website" />
+		<meta name="theme-color" content="#5b5bd6" />
+		<meta name="generator" content={Astro.generator} />
+		<!-- Apply the theme before first paint to avoid a flash. -->
+		<script is:inline>
+			(() => {
+				const stored = localStorage.getItem('tooli:theme');
+				const dark = stored ? stored === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+				document.documentElement.classList.toggle('dark', dark);
+			})();
+		</script>
+	</head>
+	<body class="flex flex-col">
+		<a
+			href="#main"
+			class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 btn btn-primary"
+			>Skip to content</a
+		>
+		<Header />
+		<div id="main" class="flex-1">
+			<slot />
+		</div>
+		<Footer />
+		<CommandPalette />
+		<script>
+			import { $, copyText } from '~/lib/dom';
+
+			// Declarative actions used by the UI kit: data-copy / data-paste / data-clear="<element id>".
+			const read = (el: HTMLElement) => ('value' in el ? String(el.value) : (el.textContent ?? ''));
+			const write = (el: HTMLElement, text: string) => {
+				if ('value' in el) el.value = text;
+				else el.textContent = text;
+				el.dispatchEvent(new Event('input', { bubbles: true }));
+			};
+
+			document.addEventListener('click', async (event) => {
+				const target = (event.target as HTMLElement).closest<HTMLElement>(
+					'[data-copy],[data-paste],[data-clear],[data-theme-toggle]',
+				);
+				if (!target) return;
+				if (target.dataset.copy) {
+					await copyText(read($(target.dataset.copy)));
+				} else if (target.dataset.paste) {
+					try {
+						write($(target.dataset.paste), await navigator.clipboard.readText());
+					} catch {
+						$(target.dataset.paste).focus();
+					}
+				} else if (target.dataset.clear) {
+					write($(target.dataset.clear), '');
+					$(target.dataset.clear).focus();
+				} else if ('themeToggle' in target.dataset) {
+					const dark = !document.documentElement.classList.contains('dark');
+					document.documentElement.classList.toggle('dark', dark);
+					localStorage.setItem('tooli:theme', dark ? 'dark' : 'light');
+				}
+			});
+		</script>
+	</body>
+</html>
