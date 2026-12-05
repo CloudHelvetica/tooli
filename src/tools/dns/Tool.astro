@@ -23,7 +23,9 @@ const resolvers = Object.entries(RESOLVERS).map(([value, r]) => ({ value, label:
 		/>
 		<Select id="type" label="Record type" options={types} class="w-28" />
 		<Select id="resolver" label="Resolver" options={resolvers} class="grow basis-44 sm:grow-0" />
-		<Button id="lookup" variant="primary" icon="search">Lookup</Button>
+		<Button id="lookup" variant="primary" icon="search">
+			Lookup
+		</Button>
 	</div>
 
 	<Notice />
@@ -31,7 +33,9 @@ const resolvers = Object.entries(RESOLVERS).map(([value, r]) => ({ value, label:
 	<div id="result" class="tool-stack" hidden>
 		<div class="flex flex-wrap items-center gap-2 text-sm">
 			<span id="status" class="chip mono"></span>
-			<span id="dnssec" class="chip" hidden>DNSSEC validated</span>
+			<span id="dnssec" class="chip" hidden>
+				DNSSEC validated
+			</span>
 			<span id="summary" class="text-muted min-w-0 break-words"></span>
 		</div>
 		<div id="table-wrap" class="card overflow-x-auto" hidden>
@@ -42,7 +46,9 @@ const resolvers = Object.entries(RESOLVERS).map(([value, r]) => ({ value, label:
 						<th class="px-3 py-2 font-semibold">Type</th>
 						<th class="px-3 py-2 font-semibold">TTL</th>
 						<th class="px-3 py-2 font-semibold">Data</th>
-						<th class="px-3 py-2"><span class="sr-only">Copy</span></th>
+						<th class="px-3 py-2">
+							<span class="sr-only">Copy</span>
+						</th>
 					</tr>
 				</thead>
 				<tbody id="rows"></tbody>
@@ -51,7 +57,8 @@ const resolvers = Object.entries(RESOLVERS).map(([value, r]) => ({ value, label:
 	</div>
 
 	<p id="hint" class="text-sm text-muted">
-		Press <kbd class="chip mono">Enter</kbd> or Lookup to query. For PTR lookups you can enter a plain IP address.
+		Press <kbd class="chip mono">Enter</kbd> or Lookup to query. For PTR lookups you can enter a plain IP
+		address.
 	</p>
 </div>
 
@@ -104,7 +111,9 @@ const resolvers = Object.entries(RESOLVERS).map(([value, r]) => ({ value, label:
 
 	async function lookup(): Promise<void> {
 		const type = val('type');
-		const resolver = (Object.hasOwn(RESOLVERS, val('resolver')) ? val('resolver') : 'cloudflare') as ResolverId;
+		const resolver = (
+			Object.hasOwn(RESOLVERS, val('resolver')) ? val('resolver') : 'cloudflare'
+		) as ResolverId;
 		let name: string;
 		try {
 			if (!isRecordType(type)) throw new Error(`Unsupported record type "${type}".`);

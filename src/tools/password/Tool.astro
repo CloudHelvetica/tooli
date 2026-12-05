@@ -1,0 +1,64 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<Input id="password" label="Password" readonly copy mono class="[&_input]:text-base [&_input]:py-2.5" />
+	<div class="tool-row">
+		<Button id="regenerate" variant="primary" icon="refresh-cw">Regenerate</Button>
+		<span id="strength" class="chip"></span>
+		<span id="entropy" class="text-sm text-muted"></span>
+	</div>
+	<Notice />
+	<div class="card p-4 flex flex-col gap-3">
+		<div class="flex flex-col gap-1.5">
+			<label class="label" for="length">Length: <span id="length-value" class="text-fg">20</span></label>
+			<input id="length" type="range" min="4" max="128" step="1" value="20" class="w-full accent-(--accent) cursor-pointer" />
+		</div>
+		<div class="flex flex-wrap gap-x-6 gap-y-1">
+			<Toggle id="lowercase" label="Lowercase (a–z)" checked />
+			<Toggle id="uppercase" label="Uppercase (A–Z)" checked />
+			<Toggle id="digits" label="Digits (0–9)" checked />
+			<Toggle id="symbols" label="Symbols (!@#…)" checked />
+			<Toggle id="no-lookalikes" label="Exclude look-alikes (O 0 I l 1)" />
+		</div>
+	</div>
+	<p class="text-sm text-muted">
+		Generated in your browser with <code class="mono">crypto.getRandomValues</code>. The password is never stored or
+		sent anywhere; only the options above are remembered.
+	</p>
+</div>
+
+<script>
+	import { attempt, checked, live, on, persist, setVal, val } from '~/lib/dom';
+	import { entropyBits, generatePassword, strengthLabel, type PasswordOptions } from './logic';
+
+	const OPTION_IDS = ['length', 'lowercase', 'uppercase', 'digits', 'symbols', 'no-lookalikes'];
+
+	function generate(): void {
+		const options: PasswordOptions = {
+			length: Number(val('length')),
+			lowercase: checked('lowercase'),
+			uppercase: checked('uppercase'),
+			digits: checked('digits'),
+			symbols: checked('symbols'),
+			excludeLookalikes: checked('no-lookalikes'),
+		};
+		setVal('length-value', val('length'));
+		const result = attempt(() => {
+			const bits = entropyBits(options);
+			return { password: generatePassword(options), bits };
+		});
+		setVal('password', result?.password ?? '');
+		setVal('strength', result ? strengthLabel(result.bits) : '—');
+		setVal('entropy', result ? `≈ ${Math.round(result.bits)} bits of entropy` : '');
+	}
+
+	// Only the options are persisted — never the password itself.
+	persist('password', OPTION_IDS);
+	live(OPTION_IDS, generate);
+	on('regenerate', 'click', generate);
+</script>

@@ -89,7 +89,6 @@ export function normalizeDomain(input: string): string {
 	host = host.replace(/:\d*$/, ''); // port
 	host = host.replace(/\.$/, ''); // trailing root dot
 	if (!host) throw new Error('Enter a domain name, e.g. example.com.');
-	// eslint-disable-next-line no-control-regex
 	if (/[^\x00-\x7f]/.test(host)) {
 		// Internationalised name → punycode, using the URL parser built into every runtime.
 		try {
@@ -111,7 +110,10 @@ export function normalizeDomain(input: string): string {
 
 /** Reverse-lookup name for an IP address (`in-addr.arpa` / `ip6.arpa`), or `null` if `input` is not an IP. */
 export function reverseName(input: string): string | null {
-	const ip = input.trim().toLowerCase().replace(/^\[|\]$/g, '');
+	const ip = input
+		.trim()
+		.toLowerCase()
+		.replace(/^\[|\]$/g, '');
 	const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
 	if (v4) {
 		const octets = v4.slice(1).map(Number);
@@ -184,7 +186,11 @@ function parseRecords(value: unknown): DnsRecord[] {
 
 /** Parse the JSON body returned by a DoH JSON API (same shape for Cloudflare and Google). */
 export function parseResponse(body: unknown): DnsResult {
-	if (typeof body !== 'object' || body === null || typeof (body as { Status?: unknown }).Status !== 'number') {
+	if (
+		typeof body !== 'object' ||
+		body === null ||
+		typeof (body as { Status?: unknown }).Status !== 'number'
+	) {
 		throw new Error('The resolver sent a response that is not a DNS JSON answer.');
 	}
 	const json = body as Record<string, unknown>;
