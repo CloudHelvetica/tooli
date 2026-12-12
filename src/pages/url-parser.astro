@@ -1,0 +1,327 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+
+const parts = [
+	{ id: 'protocol', label: 'Protocol' },
+	{ id: 'username', label: 'Username' },
+	{ id: 'password', label: 'Password' },
+	{ id: 'hostname', label: 'Hostname' },
+	{ id: 'port', label: 'Port' },
+	{ id: 'pathname', label: 'Path' },
+	{ id: 'search', label: 'Query string' },
+	{ id: 'hash', label: 'Fragment' },
+	{ id: 'origin', label: 'Origin' },
+];
+---
+
+<Layout slug="url-parser" header>
+	<div class="tool-panel">
+		<label for="url-input" class="tool-label">URL</label>
+		<input
+			id="url-input"
+			type="text"
+			inputmode="url"
+			class="tool-input tool-mono"
+			spellcheck="false"
+			autocomplete="off"
+			placeholder="https://example.com/path?query=value#section"
+		/>
+		<p id="url-note" class="mt-2 text-xs text-gray-500 dark:text-gray-400 hidden"></p>
+	</div>
+
+	<div id="url-error" class="tool-error hidden" role="alert"></div>
+
+	<div id="url-output">
+		<div class="tool-panel !p-0 overflow-hidden">
+			<table class="w-full text-sm">
+				<tbody class="divide-y divide-gray-200 dark:divide-gray-600">
+					{
+						parts.map(({ id, label }) => (
+							<tr class="align-top">
+								<th scope="row" class="p-3 text-left font-medium whitespace-nowrap w-32">
+									{label}
+								</th>
+								<td class="p-3">
+									<span
+										id={`url-${id}`}
+										class="tool-mono text-gray-900 dark:text-white empty:before:content-['—'] empty:before:text-gray-400"
+									/>
+									<span id={`url-${id}-note`} class="ml-2 text-xs text-gray-500 dark:text-gray-400" />
+								</td>
+								<td class="p-2 w-20 text-right">
+									<CopyButton target={`#url-${id}`} />
+								</td>
+							</tr>
+						))
+					}
+					<tr class="align-top">
+						<th scope="row" class="p-3 text-left font-medium whitespace-nowrap w-32">Path segments</th>
+						<td class="p-3" colspan="2">
+							<ol id="url-segments" class="flex flex-wrap gap-2"></ol>
+						</td>
+					</tr>
+				</tbody>
+			</table>
+		</div>
+
+		<div class="tool-panel">
+			<div class="flex items-center justify-between mb-2">
+				<span class="text-sm font-medium text-gray-900 dark:text-white">Query parameters</span>
+				<button type="button" id="url-add-param" class="tool-btn !py-1.5">Add parameter</button>
+			</div>
+			<p id="url-params-empty" class="text-sm text-gray-500 dark:text-gray-400 hidden">
+				This URL has no query parameters.
+			</p>
+			<div id="url-params" class="space-y-2"></div>
+			<p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+				Values are shown decoded (<code>+</code> and <code>%20</code> become spaces). Edit them to rebuild the URL below.
+			</p>
+		</div>
+
+		<div class="tool-panel">
+			<div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+				<span class="text-sm font-medium text-gray-900 dark:text-white">Rebuilt URL</span>
+				<div class="flex gap-2">
+					<button
+						type="button"
+						id="url-apply"
+						class="inline-flex items-center py-1.5 px-3 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700"
+						>Use as input</button
+					>
+					<CopyButton target="#url-rebuilt" />
+				</div>
+			</div>
+			<div id="url-rebuilt" class="tool-mono text-gray-900 dark:text-white"></div>
+		</div>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			The URL is parsed with your browser's own <code>URL</code> implementation (the WHATWG URL standard), so you see exactly
+			how a browser or <code>fetch()</code> would read it, including normalisation such as lower-casing the host and dropping
+			default ports. Percent-encoded values are decoded for display; malformed sequences are shown as-is.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			Everything runs locally in your browser: URLs often contain tokens, so nothing is sent anywhere.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	const DEFAULT_PORTS = { 'http:': '80', 'https:': '443', 'ftp:': '21', 'ws:': '80', 'wss:': '443' };
+
+	const input = document.getElementById('url-input');
+	const note = document.getElementById('url-note');
+	const errorBox = document.getElementById('url-error');
+	const output = document.getElementById('url-output');
+	const segmentsList = document.getElementById('url-segments');
+	const paramsBox = document.getElementById('url-params');
+	const paramsEmpty = document.getElementById('url-params-empty');
+	const rebuiltOut = document.getElementById('url-rebuilt');
+
+	let current = null; // parsed URL
+	let params = []; // { key, value, raw, hasEq, edited, malformed }
+
+	function safeDecode(text, plusAsSpace) {
+		try {
+			return { text: decodeURIComponent(plusAsSpace ? text.replace(/\+/g, ' ') : text), malformed: false };
+		} catch (e) {
+			return { text, malformed: true };
+		}
+	}
+
+	function parseUrl(raw) {
+		const text = raw.trim();
+		if (!text) throw new Error('Enter a URL to break it down.');
+		const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(text);
+		const looksLikeHostPort = /^[a-z0-9.-]+:\d+([/?#]|$)/i.test(text);
+		if (hasScheme && !looksLikeHostPort) {
+			try {
+				return { url: new URL(text), assumed: false };
+			} catch (e) {
+				throw new Error(`This is not a valid URL: ${e.message}`);
+			}
+		}
+		try {
+			return { url: new URL(`https://${text}`), assumed: true };
+		} catch (e) {
+			throw new Error('This is not a valid URL, even after adding https:// in front of it.');
+		}
+	}
+
+	function parseQuery(search) {
+		const query = search.startsWith('?') ? search.slice(1) : search;
+		if (!query) return [];
+		return query
+			.split('&')
+			.filter((piece) => piece !== '')
+			.map((piece) => {
+				const eq = piece.indexOf('=');
+				const key = safeDecode(eq === -1 ? piece : piece.slice(0, eq), true);
+				const value = safeDecode(eq === -1 ? '' : piece.slice(eq + 1), true);
+				return {
+					key: key.text,
+					value: value.text,
+					raw: piece,
+					hasEq: eq !== -1,
+					edited: false,
+					malformed: key.malformed || value.malformed,
+				};
+			});
+	}
+
+	function buildQuery() {
+		return params
+			.filter((p) => (p.edited ? p.key !== '' || p.value !== '' : true))
+			.map((p) => {
+				if (!p.edited) return p.raw;
+				const key = encodeURIComponent(p.key);
+				return p.hasEq || p.value !== '' ? `${key}=${encodeURIComponent(p.value)}` : key;
+			})
+			.join('&');
+	}
+
+	function updateRebuilt() {
+		if (!current) return;
+		const rebuilt = new URL(current.href);
+		const query = buildQuery();
+		rebuilt.search = query ? `?${query}` : '';
+		rebuiltOut.textContent = rebuilt.href;
+	}
+
+	function textInput(value, label, onInput) {
+		const el = document.createElement('input');
+		el.type = 'text';
+		el.value = value;
+		el.spellcheck = false;
+		el.setAttribute('aria-label', label);
+		el.className = 'tool-input tool-mono !py-1.5';
+		el.addEventListener('input', () => onInput(el.value));
+		return el;
+	}
+
+	function renderParams() {
+		paramsEmpty.classList.toggle('hidden', params.length > 0);
+		paramsBox.replaceChildren(
+			...params.map((param, index) => {
+				const rowEl = document.createElement('div');
+				rowEl.className = 'grid grid-cols-[1fr_2fr_auto] gap-2 items-center';
+				const key = textInput(param.key, `Parameter ${index + 1} name`, (v) => {
+					param.key = v;
+					param.edited = true;
+					updateRebuilt();
+				});
+				const value = textInput(param.value, `Parameter ${index + 1} value`, (v) => {
+					param.value = v;
+					param.edited = true;
+					updateRebuilt();
+				});
+				if (param.malformed) value.title = 'Contains malformed percent-encoding; shown as-is.';
+				const remove = document.createElement('button');
+				remove.type = 'button';
+				remove.textContent = '×';
+				remove.setAttribute('aria-label', `Remove parameter ${index + 1}`);
+				remove.className =
+					'w-8 h-8 text-lg leading-none text-gray-500 rounded-lg hover:bg-gray-200 hover:text-red-600 dark:text-gray-400 dark:hover:bg-gray-600';
+				remove.addEventListener('click', () => {
+					params.splice(params.indexOf(param), 1);
+					renderParams();
+					updateRebuilt();
+				});
+				rowEl.append(key, value, remove);
+				return rowEl;
+			})
+		);
+	}
+
+	function setPart(id, value, noteText = '') {
+		document.getElementById(`url-${id}`).textContent = value;
+		document.getElementById(`url-${id}-note`).textContent = noteText;
+	}
+
+	function update() {
+		let parsed;
+		try {
+			parsed = parseUrl(input.value);
+		} catch (e) {
+			current = null;
+			errorBox.textContent = e.message;
+			errorBox.classList.remove('hidden');
+			output.classList.add('hidden');
+			note.classList.add('hidden');
+			return;
+		}
+		errorBox.classList.add('hidden');
+		output.classList.remove('hidden');
+		note.textContent = parsed.assumed ? 'No scheme was given, so https:// was assumed.' : '';
+		note.classList.toggle('hidden', !parsed.assumed);
+
+		const url = parsed.url;
+		current = url;
+		const user = safeDecode(url.username, false);
+		const pass = safeDecode(url.password, false);
+		setPart('protocol', url.protocol);
+		setPart('username', user.text, user.malformed ? 'malformed encoding' : '');
+		setPart('password', pass.text, pass.malformed ? 'malformed encoding' : '');
+		setPart('hostname', url.hostname);
+		setPart(
+			'port',
+			url.port,
+			!url.port && DEFAULT_PORTS[url.protocol] ? `default port ${DEFAULT_PORTS[url.protocol]}` : ''
+		);
+		setPart('pathname', url.pathname);
+		setPart('search', url.search);
+		const fragment = safeDecode(url.hash, false);
+		setPart(
+			'hash',
+			url.hash,
+			url.hash && fragment.text !== url.hash && !fragment.malformed ? `decoded: ${fragment.text}` : ''
+		);
+		setPart(
+			'origin',
+			url.origin === 'null' ? '' : url.origin,
+			url.origin === 'null' ? 'opaque (no origin for this scheme)' : ''
+		);
+
+		const segments = url.pathname.split('/').filter((s) => s !== '');
+		segmentsList.replaceChildren(
+			...segments.map((segment, i) => {
+				const li = document.createElement('li');
+				li.className =
+					'px-2 py-0.5 rounded bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 tool-mono';
+				const decoded = safeDecode(segment, false);
+				li.textContent = `${i + 1}. ${decoded.text}`;
+				if (decoded.malformed) li.title = 'Malformed percent-encoding; shown as-is.';
+				return li;
+			})
+		);
+		if (!segments.length) {
+			const li = document.createElement('li');
+			li.className = 'text-gray-500 dark:text-gray-400';
+			li.textContent = 'none';
+			segmentsList.append(li);
+		}
+
+		params = parseQuery(url.search);
+		renderParams();
+		updateRebuilt();
+	}
+
+	input.addEventListener('input', update);
+	document.getElementById('url-add-param').addEventListener('click', () => {
+		params.push({ key: '', value: '', raw: '', hasEq: true, edited: true, malformed: false });
+		renderParams();
+		paramsBox.lastElementChild?.querySelector('input')?.focus();
+	});
+	document.getElementById('url-apply').addEventListener('click', () => {
+		if (!rebuiltOut.textContent) return;
+		input.value = rebuiltOut.textContent;
+		update();
+	});
+
+	input.value =
+		'https://user:pa%24%24word@api.example.com:8443/v1/search/caf%C3%A9?q=hello%20world&tags=a&tags=b&debug#results';
+	update();
+</script>

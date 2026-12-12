@@ -1,0 +1,421 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+
+const modes = [
+	{ value: 'json', label: 'JSON string' },
+	{ value: 'js', label: 'JavaScript string' },
+	{ value: 'html', label: 'HTML entities' },
+	{ value: 'xml', label: 'XML' },
+	{ value: 'csv', label: 'CSV field' },
+	{ value: 'sql', label: 'SQL string literal' },
+	{ value: 'regex', label: 'Regular expression' },
+];
+const segment =
+	'py-2 px-4 text-xs font-medium border border-gray-300 dark:border-gray-600 aria-pressed:bg-blue-700 aria-pressed:text-white aria-pressed:border-blue-700 aria-pressed:hover:bg-blue-800 bg-white text-gray-700 hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700';
+---
+
+<Layout slug="string-escape" header>
+	<div class="tool-panel">
+		<div class="flex flex-wrap items-end gap-4 mb-4">
+			<div>
+				<label for="esc-mode" class="tool-label">Format</label>
+				<select id="esc-mode" class="tool-input !w-auto">
+					{modes.map(({ value, label }) => <option value={value}>{label}</option>)}
+				</select>
+			</div>
+			<div class="inline-flex rounded-lg overflow-hidden" role="group" aria-label="Direction">
+				<button type="button" id="esc-dir-escape" class={`${segment} rounded-l-lg`} aria-pressed="true">Escape</button>
+				<button type="button" id="esc-dir-unescape" class={`${segment} rounded-r-lg -ml-px`} aria-pressed="false"
+					>Unescape</button
+				>
+			</div>
+			<button type="button" id="esc-swap" class="tool-btn ml-auto">Use output as input</button>
+		</div>
+		<label for="esc-input" class="tool-label">Input</label>
+		<textarea id="esc-input" rows="8" class="tool-input tool-mono !break-normal" spellcheck="false" autocomplete="off"
+		></textarea>
+		<p id="esc-hint" class="mt-2 text-xs text-gray-500 dark:text-gray-400"></p>
+	</div>
+
+	<div id="esc-error" class="tool-error hidden" role="alert"></div>
+
+	<div class="tool-panel">
+		<div class="flex items-center justify-between mb-2">
+			<label for="esc-output" class="tool-label !mb-0">Output</label>
+			<CopyButton target="#esc-output" />
+		</div>
+		<textarea id="esc-output" rows="8" readonly class="tool-input tool-mono !break-normal" spellcheck="false"
+		></textarea>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			Escaping makes text safe to paste inside a string literal, markup or data file; unescaping turns it back into the
+			original text. HTML entities are decoded with a built-in table of common named entities plus any numeric entity (<code
+				>&amp;#169;</code
+			>, <code>&amp;#x1F600;</code>), without ever rendering your input as HTML.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			Everything runs locally in your browser. Escaping helps with display and data files, but for SQL always prefer
+			parameterised queries over building strings by hand.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	// ---------- Escaping / unescaping ----------
+	class EscapeError extends Error {}
+
+	// Common HTML named entities (decoded with a lookup table: user input never touches innerHTML/DOMParser).
+	const HTML_ENTITIES = {
+		amp: '&',
+		lt: '<',
+		gt: '>',
+		quot: '"',
+		apos: "'",
+		nbsp: '\u00A0',
+		copy: '©',
+		reg: '®',
+		trade: '™',
+		hellip: '…',
+		mdash: '—',
+		ndash: '–',
+		lsquo: '‘',
+		rsquo: '’',
+		ldquo: '“',
+		rdquo: '”',
+		laquo: '«',
+		raquo: '»',
+		bull: '•',
+		middot: '·',
+		para: '¶',
+		sect: '§',
+		deg: '°',
+		plusmn: '±',
+		times: '×',
+		divide: '÷',
+		micro: 'µ',
+		frac12: '½',
+		frac14: '¼',
+		frac34: '¾',
+		sup1: '¹',
+		sup2: '²',
+		sup3: '³',
+		cent: '¢',
+		pound: '£',
+		yen: '¥',
+		euro: '€',
+		curren: '¤',
+		iexcl: '¡',
+		iquest: '¿',
+		shy: '\u00AD',
+		ensp: '\u2002',
+		emsp: '\u2003',
+		thinsp: '\u2009',
+		zwnj: '\u200C',
+		zwj: '\u200D',
+		lrm: '\u200E',
+		rlm: '\u200F',
+		larr: '←',
+		rarr: '→',
+		uarr: '↑',
+		darr: '↓',
+		harr: '↔',
+		lArr: '⇐',
+		rArr: '⇒',
+		hArr: '⇔',
+		le: '≤',
+		ge: '≥',
+		ne: '≠',
+		asymp: '≈',
+		equiv: '≡',
+		infin: '∞',
+		sum: '∑',
+		prod: '∏',
+		radic: '√',
+		part: '∂',
+		nabla: '∇',
+		isin: '∈',
+		notin: '∉',
+		cap: '∩',
+		cup: '∪',
+		and: '∧',
+		or: '∨',
+		not: '¬',
+		forall: '∀',
+		exist: '∃',
+		empty: '∅',
+		minus: '−',
+		lowast: '∗',
+		prime: '′',
+		Prime: '″',
+		dagger: '†',
+		Dagger: '‡',
+		permil: '‰',
+		loz: '◊',
+		spades: '♠',
+		clubs: '♣',
+		hearts: '♥',
+		diams: '♦',
+		alpha: 'α',
+		beta: 'β',
+		gamma: 'γ',
+		delta: 'δ',
+		epsilon: 'ε',
+		lambda: 'λ',
+		mu: 'μ',
+		pi: 'π',
+		sigma: 'σ',
+		tau: 'τ',
+		phi: 'φ',
+		omega: 'ω',
+		Delta: 'Δ',
+		Sigma: 'Σ',
+		Omega: 'Ω',
+		agrave: 'à',
+		aacute: 'á',
+		acirc: 'â',
+		atilde: 'ã',
+		auml: 'ä',
+		aring: 'å',
+		aelig: 'æ',
+		ccedil: 'ç',
+		egrave: 'è',
+		eacute: 'é',
+		ecirc: 'ê',
+		euml: 'ë',
+		igrave: 'ì',
+		iacute: 'í',
+		icirc: 'î',
+		iuml: 'ï',
+		ntilde: 'ñ',
+		ograve: 'ò',
+		oacute: 'ó',
+		ocirc: 'ô',
+		otilde: 'õ',
+		ouml: 'ö',
+		oslash: 'ø',
+		ugrave: 'ù',
+		uacute: 'ú',
+		ucirc: 'û',
+		uuml: 'ü',
+		yacute: 'ý',
+		yuml: 'ÿ',
+		szlig: 'ß',
+		Agrave: 'À',
+		Aacute: 'Á',
+		Acirc: 'Â',
+		Auml: 'Ä',
+		Aring: 'Å',
+		AElig: 'Æ',
+		Ccedil: 'Ç',
+		Egrave: 'È',
+		Eacute: 'É',
+		Ntilde: 'Ñ',
+		Ouml: 'Ö',
+		Oslash: 'Ø',
+		Uuml: 'Ü',
+	};
+
+	function codePointToString(cp, entity) {
+		if (!Number.isFinite(cp) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) || cp === 0) return '�';
+		return String.fromCodePoint(cp);
+	}
+
+	function decodeEntities(text, { xml }) {
+		return text.replace(/&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g, (match, body) => {
+			if (body[0] === '#') {
+				const cp = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+				return codePointToString(cp, match);
+			}
+			if (xml) {
+				const map = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+				if (!(body in map))
+					throw new EscapeError(
+						`Unknown XML entity "${match}". XML only predefines &amp; &lt; &gt; &quot; and &apos;.`
+					);
+				return map[body];
+			}
+			return Object.prototype.hasOwnProperty.call(HTML_ENTITIES, body) ? HTML_ENTITIES[body] : match;
+		});
+	}
+
+	function hex(n, width) {
+		return n.toString(16).toUpperCase().padStart(width, '0');
+	}
+
+	function unescapeJs(text) {
+		let out = '';
+		for (let i = 0; i < text.length; i++) {
+			const ch = text[i];
+			if (ch !== '\\') {
+				out += ch;
+				continue;
+			}
+			const next = text[++i];
+			if (next === undefined) throw new EscapeError('The input ends with a lone backslash.');
+			const simple = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v' };
+			if (next in simple) out += simple[next];
+			else if (next === '0' && !/[0-9]/.test(text[i + 1] || '')) out += '\0';
+			else if (/[1-9]/.test(next) || (next === '0' && /[0-9]/.test(text[i + 1] || '')))
+				throw new EscapeError(`Legacy octal escape "\\${next}" at position ${i - 1} is not supported.`);
+			else if (next === 'x') {
+				const h = text.slice(i + 1, i + 3);
+				if (!/^[0-9a-fA-F]{2}$/.test(h))
+					throw new EscapeError(`Invalid \\x escape at position ${i - 1}: expected 2 hex digits.`);
+				out += String.fromCharCode(parseInt(h, 16));
+				i += 2;
+			} else if (next === 'u') {
+				if (text[i + 1] === '{') {
+					const close = text.indexOf('}', i + 2);
+					const h = close === -1 ? '' : text.slice(i + 2, close);
+					if (!/^[0-9a-fA-F]{1,6}$/.test(h) || parseInt(h, 16) > 0x10ffff)
+						throw new EscapeError(`Invalid \\u{…} escape at position ${i - 1}.`);
+					out += String.fromCodePoint(parseInt(h, 16));
+					i = close;
+				} else {
+					const h = text.slice(i + 1, i + 5);
+					if (!/^[0-9a-fA-F]{4}$/.test(h))
+						throw new EscapeError(`Invalid \\u escape at position ${i - 1}: expected 4 hex digits.`);
+					out += String.fromCharCode(parseInt(h, 16));
+					i += 4;
+				}
+			} else if (next === '\r' && text[i + 1] === '\n') i++; // line continuation
+			else if (next === '\n' || next === '\r' || next === '\u2028' || next === '\u2029') {
+				// line continuation: produces nothing
+			} else out += next; // identity escape: \' \" \\ \` \$ etc.
+		}
+		return out;
+	}
+
+	const MODES = {
+		json: {
+			escape: (s) => JSON.stringify(s).slice(1, -1),
+			unescape: (s) => {
+				const hasQuotes = s.length >= 2 && s[0] === '"' && s[s.length - 1] === '"';
+				try {
+					return JSON.parse(hasQuotes ? s : `"${s}"`);
+				} catch (e) {
+					// Report positions relative to what the user typed (we may have added the surrounding quotes).
+					const match = /position (\d+)/.exec(e.message);
+					const where = match ? ` at position ${Math.max(0, Number(match[1]) - (hasQuotes ? 0 : 1))}` : '';
+					throw new EscapeError(
+						`Not a valid JSON string: ${e.message.replace(/ in JSON at position.*$/s, '')}${where}.`
+					);
+				}
+			},
+		},
+		js: {
+			escape: (s) =>
+				s.replace(/[\\'"`\n\r\t\b\f\v\0\u2028\u2029]|\$\{|[\x00-\x1F\x7F]/g, (c) => {
+					const map = {
+						'\\': '\\\\',
+						"'": "\\'",
+						'"': '\\"',
+						'`': '\\`',
+						'\n': '\\n',
+						'\r': '\\r',
+						'\t': '\\t',
+						'\b': '\\b',
+						'\f': '\\f',
+						'\v': '\\v',
+						'${': '\\${',
+						'\u2028': '\\u2028',
+						'\u2029': '\\u2029',
+					};
+					return map[c] || `\\x${hex(c.charCodeAt(0), 2)}`;
+				}),
+			unescape: unescapeJs,
+		},
+		html: {
+			escape: (s) =>
+				s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+			unescape: (s) => decodeEntities(s, { xml: false }),
+		},
+		xml: {
+			escape: (s) =>
+				s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c])),
+			unescape: (s) => decodeEntities(s, { xml: true }),
+		},
+		csv: {
+			escape: (s) => (/[",\r\n]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s),
+			unescape: (s) => {
+				if (!s.startsWith('"')) return s;
+				if (s.length < 2 || !s.endsWith('"'))
+					throw new EscapeError('A quoted CSV field must end with a closing double quote.');
+				const inner = s.slice(1, -1);
+				const lone = inner.replace(/""/g, '').indexOf('"');
+				if (lone !== -1) throw new EscapeError('Quotes inside a quoted CSV field must be doubled ("").');
+				return inner.replace(/""/g, '"');
+			},
+		},
+		sql: {
+			escape: (s) => s.replace(/'/g, "''"),
+			unescape: (s) => {
+				const inner = s.length >= 2 && s[0] === "'" && s[s.length - 1] === "'" ? s.slice(1, -1) : s;
+				if (inner.replace(/''/g, '').includes("'"))
+					throw new EscapeError("Single quotes inside a SQL string must be doubled ('').");
+				return inner.replace(/''/g, "'");
+			},
+		},
+		regex: {
+			escape: (s) => s.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&'),
+			unescape: (s) => s.replace(/\\([.*+?^${}()|[\]\\/-])/g, '$1'),
+		},
+	};
+
+	// ---------- UI ----------
+	const HINTS = {
+		json: 'Escapes quotes, backslashes and control characters for use inside a JSON "string". Unescape accepts the text with or without its surrounding quotes.',
+		js: 'Escapes for any JavaScript quote style (\'…\', "…" or `…`), including ${ in template literals. Unescape understands \\n, \\xHH, \\uHHHH and \\u{…}.',
+		html: 'Escapes & < > " and \' so text is safe inside HTML. Unescape decodes common named entities and all numeric ones.',
+		xml: 'Escapes the five XML special characters. Unescape only accepts the five predefined entities plus numeric ones.',
+		csv: 'Treats the whole input as one field: quotes it when it contains a comma, quote, line break or edge spaces, and doubles inner quotes (RFC 4180).',
+		sql: "Doubles single quotes for a standard SQL '…' literal. Backslashes are left alone (MySQL treats them specially unless NO_BACKSLASH_ESCAPES is set).",
+		regex: 'Escapes characters that have a special meaning in regular expressions so the text matches literally.',
+	};
+
+	const modeSelect = document.getElementById('esc-mode');
+	const escapeBtn = document.getElementById('esc-dir-escape');
+	const unescapeBtn = document.getElementById('esc-dir-unescape');
+	const input = document.getElementById('esc-input');
+	const output = document.getElementById('esc-output');
+	const errorBox = document.getElementById('esc-error');
+	const hint = document.getElementById('esc-hint');
+	let direction = 'escape';
+
+	function setDirection(next) {
+		direction = next;
+		escapeBtn.setAttribute('aria-pressed', String(next === 'escape'));
+		unescapeBtn.setAttribute('aria-pressed', String(next === 'unescape'));
+		update();
+	}
+
+	function update() {
+		const mode = MODES[modeSelect.value];
+		hint.textContent = HINTS[modeSelect.value];
+		errorBox.classList.add('hidden');
+		try {
+			output.value = mode[direction](input.value);
+		} catch (e) {
+			if (!(e instanceof EscapeError)) throw e;
+			output.value = '';
+			errorBox.textContent = e.message;
+			errorBox.classList.remove('hidden');
+		}
+	}
+
+	input.addEventListener('input', update);
+	modeSelect.addEventListener('change', update);
+	escapeBtn.addEventListener('click', () => setDirection('escape'));
+	unescapeBtn.addEventListener('click', () => setDirection('unescape'));
+	document.getElementById('esc-swap').addEventListener('click', () => {
+		input.value = output.value;
+		setDirection(direction === 'escape' ? 'unescape' : 'escape');
+	});
+
+	input.value = 'He said "Hello, world!"\nPath: C:\\temp\\new <b>bold</b> & \'quotes\' 😀';
+	update();
+</script>

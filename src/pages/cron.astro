@@ -1,0 +1,480 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+
+const presets = [
+	{ label: 'Every minute', cron: '* * * * *' },
+	{ label: 'Every 5 minutes', cron: '*/5 * * * *' },
+	{ label: 'Hourly', cron: '0 * * * *' },
+	{ label: 'Daily at midnight', cron: '0 0 * * *' },
+	{ label: 'Weekdays at 09:00', cron: '0 9 * * 1-5' },
+	{ label: 'Sundays at 03:00', cron: '0 3 * * 0' },
+	{ label: '1st of the month', cron: '0 0 1 * *' },
+	{ label: 'Quarterly', cron: '0 0 1 */3 *' },
+];
+const legend = ['minute', 'hour', 'day (month)', 'month', 'day (week)'];
+---
+
+<Layout slug="cron" header>
+	<div class="tool-panel">
+		<label for="cron-input" class="tool-label">Cron expression</label>
+		<input
+			id="cron-input"
+			type="text"
+			class="tool-input tool-mono !text-lg"
+			spellcheck="false"
+			autocomplete="off"
+			placeholder="*/15 * * * *"
+		/>
+		<div class="grid grid-cols-5 gap-1 mt-2 text-center text-xs text-gray-500 dark:text-gray-400" aria-hidden="true">
+			{legend.map((name) => <span>{name}</span>)}
+		</div>
+		<div class="flex flex-wrap gap-2 mt-4">
+			{
+				presets.map(({ label, cron }) => (
+					<button
+						type="button"
+						data-cron={cron}
+						title={cron}
+						class="py-1 px-2.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-100 dark:bg-gray-800 dark:text-gray-200 dark:border-gray-600 dark:hover:bg-gray-700"
+					>
+						{label}
+					</button>
+				))
+			}
+		</div>
+	</div>
+
+	<div id="cron-error" class="tool-error hidden" role="alert"></div>
+
+	<div id="cron-output">
+		<div class="tool-panel">
+			<div class="flex items-start justify-between gap-3">
+				<p id="cron-description" class="text-xl font-semibold text-gray-900 dark:text-white"></p>
+				<CopyButton target="#cron-description" />
+			</div>
+			<p id="cron-expanded" class="mt-1 text-sm text-gray-500 dark:text-gray-400 hidden"></p>
+		</div>
+
+		<div class="tool-panel !p-0 overflow-hidden">
+			<table class="w-full text-sm">
+				<thead
+					class="bg-gray-100 dark:bg-gray-800 text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400"
+				>
+					<tr>
+						<th scope="col" class="p-3">Field</th>
+						<th scope="col" class="p-3">Expression</th>
+						<th scope="col" class="p-3">Matches</th>
+					</tr>
+				</thead>
+				<tbody id="cron-fields" class="divide-y divide-gray-200 dark:divide-gray-600"></tbody>
+			</table>
+		</div>
+
+		<div class="tool-panel">
+			<div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+				<span class="text-sm font-medium text-gray-900 dark:text-white">Next 10 runs</span>
+				<label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+					<input id="cron-utc" type="checkbox" class="rounded" /> Evaluate in UTC (most servers run cron in UTC)
+				</label>
+			</div>
+			<ol id="cron-next" class="space-y-1 text-sm"></ol>
+			<p id="cron-next-note" class="mt-2 text-sm text-gray-500 dark:text-gray-400"></p>
+		</div>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			Supports the standard five-field crontab syntax: <code>*</code>, lists (<code>1,15</code>), ranges (<code
+				>1-5</code
+			>), steps (<code>*/15</code>, <code>8-18/2</code>), month and weekday names (<code>JAN</code>,
+			<code>MON-FRI</code>), Sunday as 0 or 7, and the <code>@daily</code>-style macros. As in Vixie cron, when both the
+			day-of-month and day-of-week fields are restricted, a day matches if <em>either</em> one matches.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			Everything is calculated locally in your browser. Upcoming runs are searched up to five years ahead.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	// ---------- Cron parsing, description and scheduling ----------
+	const MONTH_NAMES = [
+		'January',
+		'February',
+		'March',
+		'April',
+		'May',
+		'June',
+		'July',
+		'August',
+		'September',
+		'October',
+		'November',
+		'December',
+	];
+	const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+	const FIELDS = [
+		{ key: 'minute', label: 'Minute', min: 0, max: 59 },
+		{ key: 'hour', label: 'Hour', min: 0, max: 23 },
+		{ key: 'dom', label: 'Day of month', min: 1, max: 31 },
+		{
+			key: 'month',
+			label: 'Month',
+			min: 1,
+			max: 12,
+			names: ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'],
+			nameBase: 1,
+		},
+		{
+			key: 'dow',
+			label: 'Day of week',
+			min: 0,
+			max: 7,
+			names: ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
+			nameBase: 0,
+		},
+	];
+	const MACROS = {
+		'@yearly': '0 0 1 1 *',
+		'@annually': '0 0 1 1 *',
+		'@monthly': '0 0 1 * *',
+		'@weekly': '0 0 * * 0',
+		'@daily': '0 0 * * *',
+		'@midnight': '0 0 * * *',
+		'@hourly': '0 * * * *',
+	};
+
+	class CronError extends Error {}
+
+	function parseValue(token, field) {
+		const upper = token.toUpperCase();
+		if (field.names) {
+			const idx = field.names.indexOf(upper);
+			if (idx !== -1) return idx + field.nameBase;
+		}
+		if (!/^\d+$/.test(token)) throw new CronError(`${field.label}: "${token}" is not a valid value.`);
+		const value = Number(token);
+		if (value < field.min || value > field.max)
+			throw new CronError(`${field.label}: ${value} is out of range (${field.min}–${field.max}).`);
+		return value;
+	}
+
+	// Returns { raw, any, items: [{ start, end, step, kind }], values: Set }
+	function parseField(raw, field) {
+		if (raw === '') throw new CronError(`${field.label}: value is missing.`);
+		const values = new Set();
+		const items = [];
+		for (const part of raw.split(',')) {
+			if (part === '') throw new CronError(`${field.label}: empty item in list "${raw}".`);
+			const [base, stepText, extra] = part.split('/');
+			if (extra !== undefined) throw new CronError(`${field.label}: "${part}" has more than one "/".`);
+			let step = 1;
+			if (stepText !== undefined) {
+				if (!/^\d+$/.test(stepText) || Number(stepText) === 0)
+					throw new CronError(`${field.label}: step "${stepText}" must be a positive whole number.`);
+				step = Number(stepText);
+			}
+			let start;
+			let end;
+			let kind;
+			if (base === '*' || base === '?') {
+				start = field.min;
+				end = field.key === 'dow' ? 6 : field.max;
+				kind = 'any';
+			} else if (base.includes('-')) {
+				const [a, b, more] = base.split('-');
+				if (more !== undefined || a === '' || b === '')
+					throw new CronError(`${field.label}: "${base}" is not a valid range.`);
+				start = parseValue(a, field);
+				end = parseValue(b, field);
+				if (start > end) throw new CronError(`${field.label}: range "${base}" starts after it ends.`);
+				kind = 'range';
+			} else {
+				start = parseValue(base, field);
+				// "5/15" means "from 5 through the maximum, every 15"
+				end = stepText !== undefined ? (field.key === 'dow' ? 6 : field.max) : start;
+				kind = stepText !== undefined ? 'range' : 'single';
+			}
+			for (let v = start; v <= end; v += step) values.add(field.key === 'dow' && v === 7 ? 0 : v);
+			items.push({ start, end, step, kind });
+		}
+		const any = raw === '*' || raw === '?';
+		return { raw, any, star: raw[0] === '*' || raw[0] === '?', items, values };
+	}
+
+	function parseCron(expression) {
+		let text = expression.trim().replace(/\s+/g, ' ');
+		if (text === '') throw new CronError('Enter a cron expression, e.g. "*/15 * * * *".');
+		const lower = text.toLowerCase();
+		if (lower === '@reboot') throw new CronError('@reboot runs once at startup; it is not a time schedule.');
+		if (lower.startsWith('@')) {
+			if (!MACROS[lower]) throw new CronError(`Unknown macro "${text}". Supported: ${Object.keys(MACROS).join(', ')}.`);
+			text = MACROS[lower];
+		}
+		const parts = text.split(' ');
+		if (parts.length !== 5) {
+			const hint =
+				parts.length === 6 || parts.length === 7
+					? ' Seconds and year fields (Quartz/Spring style) are not supported.'
+					: '';
+			throw new CronError(
+				`Expected 5 fields (minute hour day-of-month month day-of-week) but found ${parts.length}.${hint}`
+			);
+		}
+		const fields = {};
+		FIELDS.forEach((field, i) => (fields[field.key] = parseField(parts[i], field)));
+		return { expanded: text, fields };
+	}
+
+	// ----- Description -----
+	const ordinal = (n) => {
+		const s = ['th', 'st', 'nd', 'rd'];
+		const v = n % 100;
+		return n + (s[(v - 20) % 10] || s[v] || s[0]);
+	};
+	const joinList = (list) =>
+		list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+	const pad = (n) => String(n).padStart(2, '0');
+
+	function describeItems(parsed, unit, format) {
+		// Generic phrase for one field, e.g. "every 2nd hour from 8 through 18", "minute 0, 15 and 30"
+		const singles = [];
+		const phrases = [];
+		for (const it of parsed.items) {
+			if (it.kind === 'single') singles.push(format(it.start));
+			else if (it.kind === 'any' && it.step === 1) phrases.push(`every ${unit}`);
+			else if (it.kind === 'any') phrases.push(`every ${ordinal(it.step)} ${unit}`);
+			else if (it.step === 1) phrases.push(`every ${unit} from ${format(it.start)} through ${format(it.end)}`);
+			else phrases.push(`every ${ordinal(it.step)} ${unit} from ${format(it.start)} through ${format(it.end)}`);
+		}
+		if (singles.length) phrases.unshift(`${unit} ${joinList(singles)}`);
+		return joinList(phrases);
+	}
+
+	function describeCron(cron) {
+		const { minute, hour, dom, month, dow } = cron.fields;
+		const onlySingles = (f) => f.items.every((it) => it.kind === 'single');
+		let time;
+		if (onlySingles(minute) && onlySingles(hour) && minute.values.size * hour.values.size <= 6) {
+			const times = [];
+			[...hour.values]
+				.sort((a, b) => a - b)
+				.forEach((h) => [...minute.values].sort((a, b) => a - b).forEach((m) => times.push(`${pad(h)}:${pad(m)}`)));
+			time = `At ${joinList(times)}`;
+		} else {
+			let minutePart;
+			if (minute.any) minutePart = 'every minute';
+			else if (minute.items.length === 1 && minute.items[0].kind === 'any')
+				minutePart = `every ${minute.items[0].step} minutes`;
+			else minutePart = describeItems(minute, 'minute', String);
+			let hourPart = '';
+			if (!hour.any) hourPart = `past ${describeItems(hour, 'hour', String)}`;
+			time =
+				(minutePart.startsWith('every') ? 'Every' + minutePart.slice(5) : `At ${minutePart}`) +
+				(hourPart ? ` ${hourPart}` : '');
+		}
+
+		const parts = [time];
+		const monthName = (v) => MONTH_NAMES[v - 1];
+		const dayName = (v) => DAY_NAMES[v % 7];
+		const domPhrase = dom.any ? '' : `on ${describeItems(dom, 'day-of-month', String)}`;
+		let dowPhrase = '';
+		if (!dow.any) {
+			const it = dow.items[0];
+			if (dow.items.length === 1 && it.kind === 'range' && it.step === 1)
+				dowPhrase = `${dayName(it.start)} through ${dayName(it.end)}`;
+			else if (onlySingles(dow)) dowPhrase = `on ${joinList(dow.items.map((i) => dayName(i.start)))}`;
+			else dowPhrase = `on ${describeItems(dow, 'day-of-week', dayName)}`;
+		}
+		if (domPhrase && dowPhrase) {
+			parts.push(
+				dom.star || dow.star
+					? `${domPhrase} if it's ${dowPhrase.replace(/^on /, '')}`
+					: `${domPhrase} or ${dowPhrase.replace(/^on /, 'on ')}`
+			);
+		} else if (domPhrase || dowPhrase) parts.push(domPhrase || dowPhrase);
+		if (!month.any) {
+			const it = month.items[0];
+			if (month.items.length === 1 && it.kind === 'range' && it.step === 1)
+				parts.push(`${monthName(it.start)} through ${monthName(it.end)}`);
+			else if (onlySingles(month)) parts.push(`in ${joinList(month.items.map((i) => monthName(i.start)))}`);
+			else parts.push(`in ${describeItems(month, 'month', monthName)}`);
+		}
+		return parts.join(', ') + '.';
+	}
+
+	// ----- Scheduling -----
+	function dayMatches(cron, date, utc) {
+		const { dom, dow } = cron.fields;
+		const d = utc ? date.getUTCDate() : date.getDate();
+		const w = utc ? date.getUTCDay() : date.getDay();
+		const domOk = dom.values.has(d);
+		const dowOk = dow.values.has(w);
+		// Vixie cron: when both fields are restricted (neither starts with "*"), either may match.
+		if (!dom.star && !dow.star) return domOk || dowOk;
+		return domOk && dowOk;
+	}
+
+	function nextRuns(cron, from, count, utc, years = 5) {
+		const get = (d, part) => d[`get${utc ? 'UTC' : ''}${part}`]();
+		const set = (d, part, ...args) => d[`set${utc ? 'UTC' : ''}${part}`](...args);
+		const { minute, hour, month } = cron.fields;
+		const d = new Date(from.getTime());
+		set(d, 'Seconds', 0, 0);
+		set(d, 'Minutes', get(d, 'Minutes') + 1);
+		const limit = get(d, 'FullYear') + years;
+		const runs = [];
+		let guard = 0;
+		while (runs.length < count && get(d, 'FullYear') <= limit && guard++ < 200000) {
+			if (!month.values.has(get(d, 'Month') + 1)) {
+				set(d, 'Date', 1);
+				set(d, 'Hours', 0, 0, 0, 0);
+				set(d, 'Month', get(d, 'Month') + 1);
+				continue;
+			}
+			if (!dayMatches(cron, d, utc)) {
+				set(d, 'Hours', 0, 0, 0, 0);
+				set(d, 'Date', get(d, 'Date') + 1);
+				continue;
+			}
+			if (!hour.values.has(get(d, 'Hours'))) {
+				set(d, 'Minutes', 0, 0, 0);
+				set(d, 'Hours', get(d, 'Hours') + 1);
+				continue;
+			}
+			if (!minute.values.has(get(d, 'Minutes'))) {
+				set(d, 'Minutes', get(d, 'Minutes') + 1);
+				continue;
+			}
+			runs.push(new Date(d.getTime()));
+			set(d, 'Minutes', get(d, 'Minutes') + 1);
+		}
+		return runs;
+	}
+
+	// ---------- UI ----------
+	const input = document.getElementById('cron-input');
+	const errorBox = document.getElementById('cron-error');
+	const output = document.getElementById('cron-output');
+	const description = document.getElementById('cron-description');
+	const expanded = document.getElementById('cron-expanded');
+	const fieldsBody = document.getElementById('cron-fields');
+	const nextList = document.getElementById('cron-next');
+	const nextNote = document.getElementById('cron-next-note');
+	const utcToggle = document.getElementById('cron-utc');
+
+	function matchesText(parsed, field) {
+		if (parsed.any) return `every value (${field.min}–${field.key === 'dow' ? 6 : field.max})`;
+		const values = [...parsed.values].sort((a, b) => a - b);
+		const label = (v) =>
+			field.key === 'month'
+				? `${v} (${MONTH_NAMES[v - 1].slice(0, 3)})`
+				: field.key === 'dow'
+				? `${v} (${DAY_NAMES[v].slice(0, 3)})`
+				: String(v);
+		const shown = values.slice(0, 24).map(label).join(', ');
+		return values.length > 24 ? `${shown}, … (${values.length} values)` : shown;
+	}
+
+	function formatRun(date, utc) {
+		return new Intl.DateTimeFormat(undefined, {
+			weekday: 'short',
+			year: 'numeric',
+			month: 'short',
+			day: 'numeric',
+			hour: '2-digit',
+			minute: '2-digit',
+			timeZone: utc ? 'UTC' : undefined,
+			timeZoneName: 'short',
+		}).format(date);
+	}
+
+	function relative(date) {
+		const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+		const minutes = Math.round((date.getTime() - Date.now()) / 60000);
+		if (Math.abs(minutes) < 60) return rtf.format(minutes, 'minute');
+		const hours = Math.round(minutes / 60);
+		if (Math.abs(hours) < 48) return rtf.format(hours, 'hour');
+		const days = Math.round(hours / 24);
+		if (Math.abs(days) < 60) return rtf.format(days, 'day');
+		return rtf.format(Math.round(days / 30), 'month');
+	}
+
+	function update() {
+		let cron;
+		try {
+			cron = parseCron(input.value);
+		} catch (e) {
+			if (!(e instanceof CronError)) throw e;
+			errorBox.textContent = e.message;
+			errorBox.classList.remove('hidden');
+			output.classList.add('hidden');
+			return;
+		}
+		errorBox.classList.add('hidden');
+		output.classList.remove('hidden');
+
+		description.textContent = describeCron(cron);
+		const isMacro = input.value.trim().startsWith('@');
+		expanded.textContent = isMacro ? `Equivalent to ${cron.expanded}` : '';
+		expanded.classList.toggle('hidden', !isMacro);
+
+		const rows = FIELDS.map((field) => {
+			const parsed = cron.fields[field.key];
+			const tr = document.createElement('tr');
+			const th = document.createElement('th');
+			th.scope = 'row';
+			th.className = 'p-3 text-left font-medium whitespace-nowrap';
+			th.textContent = field.label;
+			const expr = document.createElement('td');
+			expr.className = 'p-3 tool-mono';
+			expr.textContent = parsed.raw;
+			const matches = document.createElement('td');
+			matches.className = 'p-3 text-gray-600 dark:text-gray-300';
+			matches.textContent = matchesText(parsed, field);
+			tr.append(th, expr, matches);
+			return tr;
+		});
+		fieldsBody.replaceChildren(...rows);
+
+		const utc = utcToggle.checked;
+		const runs = nextRuns(cron, new Date(), 10, utc);
+		nextList.replaceChildren(
+			...runs.map((date, i) => {
+				const li = document.createElement('li');
+				li.className = 'flex flex-wrap gap-x-3 tool-mono';
+				const index = document.createElement('span');
+				index.className = 'w-6 text-right text-gray-400 select-none';
+				index.textContent = `${i + 1}.`;
+				const when = document.createElement('span');
+				when.className = 'text-gray-900 dark:text-white';
+				when.textContent = formatRun(date, utc);
+				const rel = document.createElement('span');
+				rel.className = 'text-gray-500 dark:text-gray-400 font-sans';
+				rel.textContent = relative(date);
+				li.append(index, when, rel);
+				return li;
+			})
+		);
+		nextNote.textContent = !runs.length
+			? 'No upcoming runs in the next 5 years: this schedule can never match (for example 30 February).'
+			: runs.length < 10
+			? `Only ${runs.length} run${runs.length === 1 ? '' : 's'} in the next 5 years.`
+			: '';
+	}
+
+	input.addEventListener('input', update);
+	utcToggle.addEventListener('change', update);
+	document.querySelectorAll('[data-cron]').forEach((button) =>
+		button.addEventListener('click', () => {
+			input.value = button.getAttribute('data-cron');
+			update();
+			input.focus();
+		})
+	);
+
+	input.value = '30 9 * * MON-FRI';
+	update();
+</script>

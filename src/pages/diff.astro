@@ -1,0 +1,483 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+---
+
+<Layout slug="diff" header>
+	<div class="grid gap-4 md:grid-cols-2">
+		<div class="tool-panel !mb-0">
+			<label for="diff-old" class="tool-label">Original</label>
+			<textarea id="diff-old" rows="12" class="tool-input tool-mono !break-normal" spellcheck="false" autocomplete="off"
+			></textarea>
+		</div>
+		<div class="tool-panel !mb-0">
+			<label for="diff-new" class="tool-label">Changed</label>
+			<textarea id="diff-new" rows="12" class="tool-input tool-mono !break-normal" spellcheck="false" autocomplete="off"
+			></textarea>
+		</div>
+	</div>
+
+	<div class="flex flex-wrap items-center gap-x-5 gap-y-2 my-4 text-sm text-gray-700 dark:text-gray-300">
+		<label class="inline-flex items-center gap-2"
+			><input id="diff-ignore-ws" type="checkbox" class="rounded" /> Ignore whitespace changes</label
+		>
+		<label class="inline-flex items-center gap-2"
+			><input id="diff-ignore-case" type="checkbox" class="rounded" /> Ignore case</label
+		>
+		<label class="inline-flex items-center gap-2"
+			><input id="diff-collapse" type="checkbox" class="rounded" checked /> Hide unchanged lines</label
+		>
+		<button type="button" id="diff-swap" class="tool-btn ml-auto">Swap sides</button>
+	</div>
+
+	<div id="diff-error" class="tool-error hidden" role="alert"></div>
+
+	<div class="tool-panel">
+		<div class="flex flex-wrap items-center gap-2 mb-3">
+			<span class="text-sm font-medium text-gray-900 dark:text-white mr-auto">Differences</span>
+			<span
+				id="diff-added"
+				class="px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
+			></span>
+			<span
+				id="diff-removed"
+				class="px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
+			></span>
+			<span
+				id="diff-unchanged"
+				class="px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-200 text-gray-700 dark:bg-gray-600 dark:text-gray-200"
+			></span>
+		</div>
+		<div
+			id="diff-output"
+			class="font-mono text-xs sm:text-sm overflow-x-auto rounded border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100"
+			aria-live="polite"
+		>
+		</div>
+	</div>
+
+	<div class="tool-panel">
+		<div class="flex items-center justify-between mb-2">
+			<label for="diff-patch" class="tool-label !mb-0">Unified diff (patch)</label>
+			<CopyButton target="#diff-patch" label="Copy as unified diff" />
+		</div>
+		<textarea id="diff-patch" rows="8" readonly class="tool-input tool-mono !break-normal" spellcheck="false"
+		></textarea>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			Lines are compared with the Myers difference algorithm (the one behind <code>diff</code> and <code>git diff</code
+			>), so the result is the smallest set of added and removed lines. When a removed line is directly replaced by an
+			added one, the words that changed inside it are highlighted. The patch box gives the same result in standard
+			unified format with three lines of context.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			Both texts are compared entirely in your browser; nothing is uploaded anywhere.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	// ---------- Diff engine (linear-space Myers "middle snake", as used by diff-match-patch) ----------
+	const MAX_LINES = 10000;
+	const TIME_BUDGET_MS = 1500;
+	const CONTEXT = 3;
+
+	function splitLines(text) {
+		if (text === '') return [];
+		const lines = text.split(/\r\n|\r|\n/);
+		if (lines[lines.length - 1] === '') lines.pop();
+		return lines;
+	}
+
+	// Find the split point of the shortest edit path. Returns [x, y] or null when out of time.
+	function bisect(a, aLo, aHi, b, bLo, bHi, deadline) {
+		const n = aHi - aLo;
+		const m = bHi - bLo;
+		const maxD = Math.ceil((n + m) / 2);
+		const offset = maxD;
+		const size = 2 * maxD + 2;
+		const v1 = new Int32Array(size).fill(-1);
+		const v2 = new Int32Array(size).fill(-1);
+		v1[offset + 1] = 0;
+		v2[offset + 1] = 0;
+		const delta = n - m;
+		const front = delta % 2 !== 0;
+		let k1start = 0;
+		let k1end = 0;
+		let k2start = 0;
+		let k2end = 0;
+		for (let d = 0; d < maxD; d++) {
+			if ((d & 63) === 0 && Date.now() > deadline) return null;
+			for (let k1 = -d + k1start; k1 <= d - k1end; k1 += 2) {
+				const k1o = offset + k1;
+				let x1 = k1 === -d || (k1 !== d && v1[k1o - 1] < v1[k1o + 1]) ? v1[k1o + 1] : v1[k1o - 1] + 1;
+				let y1 = x1 - k1;
+				while (x1 < n && y1 < m && a[aLo + x1] === b[bLo + y1]) {
+					x1++;
+					y1++;
+				}
+				v1[k1o] = x1;
+				if (x1 > n) k1end += 2;
+				else if (y1 > m) k1start += 2;
+				else if (front) {
+					const k2o = offset + delta - k1;
+					if (k2o >= 0 && k2o < size && v2[k2o] !== -1 && x1 >= n - v2[k2o]) return [aLo + x1, bLo + y1];
+				}
+			}
+			for (let k2 = -d + k2start; k2 <= d - k2end; k2 += 2) {
+				const k2o = offset + k2;
+				let x2 = k2 === -d || (k2 !== d && v2[k2o - 1] < v2[k2o + 1]) ? v2[k2o + 1] : v2[k2o - 1] + 1;
+				let y2 = x2 - k2;
+				while (x2 < n && y2 < m && a[aHi - x2 - 1] === b[bHi - y2 - 1]) {
+					x2++;
+					y2++;
+				}
+				v2[k2o] = x2;
+				if (x2 > n) k2end += 2;
+				else if (y2 > m) k2start += 2;
+				else if (!front) {
+					const k1o = offset + delta - k2;
+					if (k1o >= 0 && k1o < size && v1[k1o] !== -1) {
+						const x1 = v1[k1o];
+						const y1 = offset + x1 - k1o;
+						if (x1 >= n - x2) return [aLo + x1, bLo + y1];
+					}
+				}
+			}
+		}
+		return null;
+	}
+
+	// Appends ops to `out`: ['=', ai, bi] | ['-', ai, bi] | ['+', ai, bi] where ai/bi are positions in a/b.
+	function diffRange(a, aLo, aHi, b, bLo, bHi, deadline, out) {
+		while (aLo < aHi && bLo < bHi && a[aLo] === b[bLo]) out.push(['=', aLo++, bLo++]);
+		let suffix = 0;
+		while (aLo < aHi && bLo < bHi && a[aHi - 1] === b[bHi - 1]) {
+			aHi--;
+			bHi--;
+			suffix++;
+		}
+		if (aLo === aHi) {
+			for (let j = bLo; j < bHi; j++) out.push(['+', aLo, j]);
+		} else if (bLo === bHi) {
+			for (let i = aLo; i < aHi; i++) out.push(['-', i, bLo]);
+		} else {
+			const split = bisect(a, aLo, aHi, b, bLo, bHi, deadline);
+			if (split) {
+				diffRange(a, aLo, split[0], b, bLo, split[1], deadline, out);
+				diffRange(a, split[0], aHi, b, split[1], bHi, deadline, out);
+			} else {
+				// Out of time (or nothing in common): report the block as replaced.
+				for (let i = aLo; i < aHi; i++) out.push(['-', i, bLo]);
+				for (let j = bLo; j < bHi; j++) out.push(['+', aHi, j]);
+			}
+		}
+		for (let k = 0; k < suffix; k++) out.push(['=', aHi + k, bHi + k]);
+	}
+
+	// Diff two arrays of strings via integer ids (fast equality).
+	function diffSequences(aItems, bItems, deadline) {
+		const ids = new Map();
+		const toId = (s) => {
+			let id = ids.get(s);
+			if (id === undefined) {
+				id = ids.size;
+				ids.set(s, id);
+			}
+			return id;
+		};
+		const a = Int32Array.from(aItems, toId);
+		const b = Int32Array.from(bItems, toId);
+		const out = [];
+		diffRange(a, 0, a.length, b, 0, b.length, deadline, out);
+		return out;
+	}
+
+	function normalizeLine(line, opts) {
+		let s = line;
+		if (opts.ignoreWhitespace) s = s.trim().replace(/\s+/g, ' ');
+		if (opts.ignoreCase) s = s.toLowerCase();
+		return s;
+	}
+
+	function diffLines(oldText, newText, opts = {}) {
+		const oldLines = splitLines(oldText);
+		const newLines = splitLines(newText);
+		if (oldLines.length > MAX_LINES || newLines.length > MAX_LINES) {
+			return { tooLarge: true, oldCount: oldLines.length, newCount: newLines.length };
+		}
+		const deadline = Date.now() + TIME_BUDGET_MS;
+		const ops = diffSequences(
+			oldLines.map((l) => normalizeLine(l, opts)),
+			newLines.map((l) => normalizeLine(l, opts)),
+			deadline
+		);
+		const stats = { added: 0, removed: 0, unchanged: 0 };
+		for (const op of ops) {
+			if (op[0] === '+') stats.added++;
+			else if (op[0] === '-') stats.removed++;
+			else stats.unchanged++;
+		}
+		return { oldLines, newLines, ops, stats, timedOut: Date.now() > deadline };
+	}
+
+	// Hunks: groups of op indices [start, end) that contain changes plus CONTEXT lines around them.
+	function buildHunks(ops, context = CONTEXT) {
+		const hunks = [];
+		let i = 0;
+		while (i < ops.length) {
+			while (i < ops.length && ops[i][0] === '=') i++;
+			if (i >= ops.length) break;
+			let start = Math.max(0, i - context);
+			if (hunks.length && start <= hunks[hunks.length - 1][1]) start = hunks.pop()[0];
+			let end = i;
+			// extend through changes separated by at most 2*context unchanged lines
+			while (end < ops.length) {
+				if (ops[end][0] !== '=') {
+					end++;
+					continue;
+				}
+				let run = 0;
+				while (end + run < ops.length && ops[end + run][0] === '=') run++;
+				if (end + run >= ops.length || run > 2 * context) {
+					end = Math.min(ops.length, end + context);
+					break;
+				}
+				end += run;
+			}
+			hunks.push([start, end]);
+			i = end;
+		}
+		return hunks;
+	}
+
+	function unifiedPatch(result, oldName = 'a/original', newName = 'b/changed') {
+		const { ops, oldLines, newLines } = result;
+		const hunks = buildHunks(ops);
+		if (!hunks.length) return '';
+		const range = (start0, len) => {
+			const start = len === 0 ? start0 : start0 + 1;
+			return len === 1 ? `${start}` : `${start},${len}`;
+		};
+		const out = [`--- ${oldName}`, `+++ ${newName}`];
+		for (const [s, e] of hunks) {
+			let oldLen = 0;
+			let newLen = 0;
+			const body = [];
+			for (let k = s; k < e; k++) {
+				const [type, ai, bi] = ops[k];
+				if (type === '=') {
+					oldLen++;
+					newLen++;
+					body.push(' ' + oldLines[ai]);
+				} else if (type === '-') {
+					oldLen++;
+					body.push('-' + oldLines[ai]);
+				} else {
+					newLen++;
+					body.push('+' + newLines[bi]);
+				}
+			}
+			out.push(`@@ -${range(ops[s][1], oldLen)} +${range(ops[s][2], newLen)} @@`);
+			out.push(...body);
+		}
+		return out.join('\n') + '\n';
+	}
+
+	// Word-level diff of a changed line pair: returns { removed: [[text, changed]], added: [[text, changed]] }.
+	function diffWords(oldLine, newLine) {
+		const tokenize = (s) => s.match(/[\p{L}\p{M}\p{N}_]+|\s+|[^\p{L}\p{M}\p{N}_\s]/gu) || [];
+		const a = tokenize(oldLine);
+		const b = tokenize(newLine);
+		const ops = diffSequences(a, b, Date.now() + 50);
+		const removed = [];
+		const added = [];
+		const push = (list, text, changed) => {
+			const last = list[list.length - 1];
+			if (last && last[1] === changed) last[0] += text;
+			else list.push([text, changed]);
+		};
+		for (const [type, ai, bi] of ops) {
+			if (type === '=') {
+				push(removed, a[ai], false);
+				push(added, b[bi], false);
+			} else if (type === '-') push(removed, a[ai], true);
+			else push(added, b[bi], true);
+		}
+		return { removed, added };
+	}
+
+	// ---------- UI ----------
+	const oldInput = document.getElementById('diff-old');
+	const newInput = document.getElementById('diff-new');
+	const ignoreWs = document.getElementById('diff-ignore-ws');
+	const ignoreCase = document.getElementById('diff-ignore-case');
+	const collapse = document.getElementById('diff-collapse');
+	const errorBox = document.getElementById('diff-error');
+	const output = document.getElementById('diff-output');
+	const patchOut = document.getElementById('diff-patch');
+	const addedBadge = document.getElementById('diff-added');
+	const removedBadge = document.getElementById('diff-removed');
+	const unchangedBadge = document.getElementById('diff-unchanged');
+
+	const ROW_STYLES = {
+		'=': '',
+		'-': 'bg-red-50 dark:bg-red-900/30',
+		'+': 'bg-green-50 dark:bg-green-900/30',
+	};
+	const MARK_STYLES = {
+		'-': 'bg-red-200 dark:bg-red-700/70 rounded-sm',
+		'+': 'bg-green-200 dark:bg-green-700/70 rounded-sm',
+	};
+
+	function cell(text, className) {
+		const span = document.createElement('span');
+		span.className = className;
+		span.textContent = text;
+		return span;
+	}
+
+	function row(type, oldNo, newNo, content) {
+		const div = document.createElement('div');
+		div.className = `flex min-w-max sm:min-w-0 ${ROW_STYLES[type]}`;
+		const gutter = 'w-12 shrink-0 px-2 text-right select-none text-gray-400 dark:text-gray-500';
+		div.append(cell(oldNo === null ? '' : String(oldNo), gutter), cell(newNo === null ? '' : String(newNo), gutter));
+		div.append(cell(type === '=' ? ' ' : type === '-' ? '−' : '+', 'w-5 shrink-0 select-none text-center font-bold'));
+		const text = document.createElement('span');
+		text.className = 'flex-1 pr-2 whitespace-pre-wrap break-all';
+		if (typeof content === 'string') text.textContent = content === '' ? '\u200B' : content;
+		else {
+			// word-level segments: [[text, changed]]
+			for (const [segment, changed] of content) {
+				if (changed) text.append(cell(segment, MARK_STYLES[type]));
+				else text.append(document.createTextNode(segment));
+			}
+		}
+		div.append(text);
+		return div;
+	}
+
+	function separator(count) {
+		const div = document.createElement('div');
+		div.className =
+			'px-3 py-1 text-xs text-center text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 border-y border-gray-200 dark:border-gray-600 select-none';
+		div.textContent = `⋯ ${count.toLocaleString()} unchanged line${count === 1 ? '' : 's'}`;
+		return div;
+	}
+
+	function renderRange(result, start, end, frag) {
+		const { ops, oldLines, newLines } = result;
+		let k = start;
+		while (k < end) {
+			const [type, ai, bi] = ops[k];
+			if (type === '=') {
+				frag.append(row('=', ai + 1, bi + 1, oldLines[ai]));
+				k++;
+				continue;
+			}
+			// Gather a block of removals followed by additions so replaced lines can be compared word by word.
+			const removed = [];
+			const added = [];
+			while (k < end && ops[k][0] === '-') removed.push(ops[k++]);
+			while (k < end && ops[k][0] === '+') added.push(ops[k++]);
+			const pairs = Math.min(removed.length, added.length);
+			const words = [];
+			for (let p = 0; p < pairs; p++) {
+				const a = oldLines[removed[p][1]];
+				const b = newLines[added[p][2]];
+				words.push(a.length + b.length <= 2000 ? diffWords(a, b) : null);
+			}
+			removed.forEach((op, p) => frag.append(row('-', op[1] + 1, null, words[p] ? words[p].removed : oldLines[op[1]])));
+			added.forEach((op, p) => frag.append(row('+', null, op[2] + 1, words[p] ? words[p].added : newLines[op[2]])));
+		}
+	}
+
+	function showMessage(text) {
+		const div = document.createElement('div');
+		div.className = 'px-3 py-4 text-sm text-center text-gray-500 dark:text-gray-400 font-sans';
+		div.textContent = text;
+		output.replaceChildren(div);
+	}
+
+	function update() {
+		errorBox.classList.add('hidden');
+		const result = diffLines(oldInput.value, newInput.value, {
+			ignoreWhitespace: ignoreWs.checked,
+			ignoreCase: ignoreCase.checked,
+		});
+		if (result.tooLarge) {
+			errorBox.textContent = `Each side is limited to ${MAX_LINES.toLocaleString()} lines (original: ${result.oldCount.toLocaleString()}, changed: ${result.newCount.toLocaleString()}).`;
+			errorBox.classList.remove('hidden');
+			[addedBadge, removedBadge, unchangedBadge].forEach((b) => (b.textContent = ''));
+			showMessage('Too large to compare.');
+			patchOut.value = '';
+			return;
+		}
+		if (result.timedOut) {
+			errorBox.textContent =
+				'These texts are very different, so the comparison was cut short: some blocks are shown as whole replacements.';
+			errorBox.classList.remove('hidden');
+		}
+		const { stats, ops } = result;
+		addedBadge.textContent = `+${stats.added.toLocaleString()} added`;
+		removedBadge.textContent = `−${stats.removed.toLocaleString()} removed`;
+		unchangedBadge.textContent = `${stats.unchanged.toLocaleString()} unchanged`;
+		patchOut.value = unifiedPatch(result);
+
+		if (!ops.length) return showMessage('Both texts are empty.');
+		if (!stats.added && !stats.removed && collapse.checked) {
+			return showMessage(
+				ignoreWs.checked || ignoreCase.checked
+					? 'No differences (with the selected options).'
+					: 'The texts are identical.'
+			);
+		}
+		const frag = document.createDocumentFragment();
+		const ranges = collapse.checked ? buildHunks(ops) : [[0, ops.length]];
+		let previousEnd = 0;
+		for (const [start, end] of ranges) {
+			if (start > previousEnd) frag.append(separator(start - previousEnd));
+			renderRange(result, start, end, frag);
+			previousEnd = end;
+		}
+		if (previousEnd < ops.length) frag.append(separator(ops.length - previousEnd));
+		output.replaceChildren(frag);
+	}
+
+	let timer;
+	const scheduleUpdate = () => {
+		clearTimeout(timer);
+		timer = setTimeout(update, 200);
+	};
+	oldInput.addEventListener('input', scheduleUpdate);
+	newInput.addEventListener('input', scheduleUpdate);
+	[ignoreWs, ignoreCase, collapse].forEach((el) => el.addEventListener('change', update));
+	document.getElementById('diff-swap').addEventListener('click', () => {
+		[oldInput.value, newInput.value] = [newInput.value, oldInput.value];
+		update();
+	});
+
+	oldInput.value = [
+		'function greet(name) {',
+		"  const greeting = 'Hello, ' + name;",
+		'  console.log(greeting);',
+		'  return greeting;',
+		'}',
+		'',
+		"greet('world');",
+	].join('\n');
+	newInput.value = [
+		'function greet(name, punctuation = "!") {',
+		'  const greeting = `Hello, ${name}${punctuation}`;',
+		'  console.log(greeting);',
+		'  return greeting;',
+		'}',
+		'',
+		"greet('world');",
+		"greet('Tooli', '?');",
+	].join('\n');
+	update();
+</script>
