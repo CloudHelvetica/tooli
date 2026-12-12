@@ -34,14 +34,18 @@ const stats = [
 	function computeStringStats() {
 		const input = trimToggle.checked ? inputField.value.trim() : inputField.value;
 		// Count user-perceived characters (grapheme clusters) where supported, so emoji count as one.
-		const graphemes =
+		const countGraphemes = (text) =>
 			typeof Intl !== 'undefined' && Intl.Segmenter
-				? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(input)).length
-				: Array.from(input).length;
-		const words = (input.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu) || []).length;
+				? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)).length
+				: Array.from(text).length;
+		// A word is letters/digits plus combining marks (e.g. Devanagari, Thai), joined by apostrophes, hyphens,
+		// underscores, or a decimal point/comma between digits (3.14, 1,000).
+		const words = (
+			input.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:(?:['’_-]|(?<=\p{N})[.,](?=\p{N}))[\p{L}\p{M}\p{N}]+)*/gu) || []
+		).length;
 
-		set('chars', graphemes.toLocaleString());
-		set('chars-no-space', Array.from(input.replace(/\s/g, '')).length.toLocaleString());
+		set('chars', countGraphemes(input).toLocaleString());
+		set('chars-no-space', countGraphemes(input.replace(/\s/g, '')).toLocaleString());
 		set('words', words.toLocaleString());
 		set('sentences', (input.match(/[^.!?\s][^.!?]*(?:[.!?]+|$)/g) || []).length.toLocaleString());
 		set(

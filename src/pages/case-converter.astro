@@ -65,9 +65,10 @@ const cases = [
 	// Split a single line into words, honouring separators and camel/Pascal boundaries (incl. acronyms).
 	function splitWords(line) {
 		return line
-			.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2') // fooBar -> foo Bar, utf8String -> utf8 String
+			.replace(/([\p{L}\p{M}])['’](?=\p{L})/gu, '$1') // don't -> dont, John's -> Johns
+			.replace(/([\p{Ll}\p{N}]\p{M}*)(\p{Lu})/gu, '$1 $2') // fooBar -> foo Bar, utf8String -> utf8 String
 			.replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, '$1 $2') // XMLHttp -> XML Http
-			.split(/[^\p{L}\p{N}]+/u)
+			.split(/[^\p{L}\p{M}\p{N}]+/u) // \p{M}: keep combining marks (Devanagari vowel signs, decomposed accents)
 			.filter(Boolean);
 	}
 

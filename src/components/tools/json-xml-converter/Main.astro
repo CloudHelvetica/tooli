@@ -42,6 +42,10 @@ import CopyButton from '~/components/atoms/CopyButton.astro';
 			showError(`The input is not valid JSON: ${e.message}`);
 			return;
 		}
+		if (parsed === null || typeof parsed !== 'object') {
+			showError('The top-level JSON value must be an object or an array to convert it to XML.');
+			return;
+		}
 		try {
 			// Accept both the verbose ("elements") and compact JSON shapes.
 			const compact = !Object.prototype.hasOwnProperty.call(parsed, 'elements');

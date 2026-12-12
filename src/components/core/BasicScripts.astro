@@ -33,12 +33,13 @@
 		if (!target) return;
 		const text = 'value' in target && target.tagName !== 'BUTTON' ? target.value : target.innerText;
 		const label = button.querySelector('[data-copy-label]');
-		const original = label ? label.textContent : '';
+		if (label && !label.dataset.original) label.dataset.original = label.textContent;
 		const done = function (message) {
 			if (!label) return;
 			label.textContent = message;
-			setTimeout(function () {
-				label.textContent = original;
+			clearTimeout(button._copyReset);
+			button._copyReset = setTimeout(function () {
+				label.textContent = label.dataset.original;
 			}, 1500);
 		};
 		if (!text) return done('Nothing to copy');
