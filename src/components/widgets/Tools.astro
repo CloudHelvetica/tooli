@@ -8,6 +8,7 @@ const items = TOOLS.map((tool) => ({
 	href: withBase(tool.slug),
 	search: [tool.title, tool.description, tool.category, ...(tool.keywords || [])].join(' ').toLowerCase(),
 }));
+const categories = [...new Set(TOOLS.map((t) => t.category))];
 ---
 
 <script>
@@ -16,6 +17,8 @@ const items = TOOLS.map((tool) => ({
 	const counter = document.getElementById('tool-count');
 	const searchForm = document.getElementById('search-form');
 	const searchInput = document.getElementById('search');
+	const chips = Array.from(document.querySelectorAll('[data-category-chip]'));
+	let activeCategory = '';
 
 	function filterTools() {
 		// Every word typed must appear somewhere in the tool's title, description, category or keywords.
@@ -23,13 +26,23 @@ const items = TOOLS.map((tool) => ({
 		let visible = 0;
 		cards.forEach((card) => {
 			const haystack = card.getAttribute('data-search');
-			const match = terms.every((term) => haystack.includes(term));
+			const inCategory = !activeCategory || card.getAttribute('data-category') === activeCategory;
+			const match = inCategory && terms.every((term) => haystack.includes(term));
 			card.classList.toggle('hidden', !match);
 			if (match) visible++;
 		});
 		noResults.classList.toggle('hidden', visible !== 0);
-		counter.textContent = terms.length ? `${visible} of ${cards.length} tools` : `${cards.length} tools`;
+		const filtered = terms.length || activeCategory;
+		counter.textContent = filtered ? `${visible} of ${cards.length} tools` : `${cards.length} tools`;
 	}
+
+	chips.forEach((chip) =>
+		chip.addEventListener('click', () => {
+			activeCategory = chip.getAttribute('data-category-chip');
+			chips.forEach((c) => c.setAttribute('aria-pressed', String(c === chip)));
+			filterTools();
+		})
+	);
 
 	searchForm.addEventListener('submit', (event) => {
 		event.preventDefault();
@@ -55,7 +68,7 @@ const items = TOOLS.map((tool) => ({
 	filterTools();
 </script>
 
-<div class="mb-12 max-w-xs sm:max-w-md m-auto flex flex-nowrap flex-col sm:flex-row sm:justify-center gap-4">
+<div class="mb-6 max-w-xs sm:max-w-md m-auto flex flex-nowrap flex-col sm:flex-row sm:justify-center gap-4">
 	<div class="w-full sm:w-full">
 		<form id="search-form" role="search">
 			<label for="search" class="mb-2 text-sm font-medium text-gray-900 sr-only dark:text-white">Search tools</label>
@@ -92,6 +105,25 @@ const items = TOOLS.map((tool) => ({
 	</div>
 </div>
 
+<div
+	class="max-w-4xl mx-auto px-4 mb-8 flex flex-wrap justify-center gap-2"
+	role="group"
+	aria-label="Filter by category"
+>
+	{
+		['', ...categories].map((category) => (
+			<button
+				type="button"
+				data-category-chip={category}
+				aria-pressed={category === '' ? 'true' : 'false'}
+				class="px-3 py-1.5 text-sm rounded-full border border-gray-300 text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700 aria-pressed:bg-primary-600 aria-pressed:border-primary-600 aria-pressed:text-white dark:aria-pressed:bg-primary-600"
+			>
+				{category || 'All'}
+			</button>
+		))
+	}
+</div>
+
 <section class="relative">
 	<div class="absolute inset-0 bg-primary-50 dark:bg-slate-800 pointer-events-none" aria-hidden="true"></div>
 	<div class="relative max-w-6xl mx-auto px-4 sm:px-6">
@@ -117,7 +149,7 @@ const items = TOOLS.map((tool) => ({
 			<div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3 items-stretch my-12 dark:text-white text-left">
 				{
 					items.map(({ title, description, icon, href, category, search }) => (
-						<a class="group block h-full" href={href} data-tool-card data-search={search}>
+						<a class="group block h-full" href={href} data-tool-card data-search={search} data-category={category}>
 							<div class="relative flex flex-col h-full p-6 bg-white dark:bg-slate-900 rounded shadow-xl group-hover:shadow-lg group-hover:-translate-y-0.5 group-focus:ring-4 group-focus:ring-primary-300 transition dark:border dark:border-slate-800">
 								<div class="flex items-center mb-4">
 									<Icon name={icon} class="w-12 h-12 shrink-0 text-primary-600 dark:text-primary-400" />

@@ -1,20 +1,14 @@
 ---
-import { getImage } from '@astrojs/image';
 import { AstroSeo } from '@astrolib/seo';
 import { getRelativeUrlByFilePath } from '~/utils/directories';
-
-import defaultImageSrc from '~/assets/images/default.png';
+import { withBase } from '~/utils/permalinks';
 
 import { SITE } from '~/config.mjs';
 import ExtraMetaTags from '../atoms/ExtraMetaTags.astro';
 import Fonts from '../atoms/Fonts.astro';
 
-const { src: defaultImage } = await getImage({
-	src: defaultImageSrc,
-	alt: 'Default image',
-	width: 1200,
-	height: 628,
-});
+// Social preview image, served as a static file from /public (1200x630).
+const defaultImage = withBase('og-image.jpg');
 
 const {
 	title = SITE.name,

@@ -3,7 +3,6 @@ import { SITE } from '~/config.mjs';
 import Layout from '~/layouts/PageLayout.astro';
 import { getCanonical, withBase } from '~/utils/permalinks';
 
-import { Picture } from '@astrojs/image/components';
 import CallToAction from '~/components/widgets/CallToAction.astro';
 import Hero from '~/components/widgets/Hero.astro';
 
@@ -45,6 +44,13 @@ const meta = {
 				<h2 class="text-xl font-bold tracking-tight dark:text-white sm:text-xl mb-2">Recently shipped:</h2>
 				<ul class="roadmap-ul mb-8">
 					<li>
+						New tools: Text diff, Cron explainer, String escaper, URL parser, QR code generator, YAML ⇄ JSON, Subnet
+						calculator
+					</li>
+					<li>Hash tool: HMAC, file hashing and checksum verification</li>
+					<li>Category filters on the home page and "More tools" links on every tool page</li>
+					<li>New favicon and social preview image; unused template files removed</li>
+					<li>
 						New tools: Timestamp converter, UUID generator, JWT decoder, Password generator, Case converter, Number base
 						converter, Regex tester, Color converter
 					</li>
@@ -59,13 +65,10 @@ const meta = {
 				<h2 class="text-xl font-bold tracking-tight dark:text-white sm:text-xl mb-2">Tools:</h2>
 				<ul class="roadmap-ul">
 					<li>Document converters</li>
-					<li>Formatters (SQL, YAML, HTML, CSS)</li>
-					<li>Text diff checker</li>
-					<li>Cron expression explainer</li>
-					<li>HMAC generator</li>
+					<li>Formatters (SQL, HTML, CSS)</li>
+					<li>Lorem ipsum / fake data generator</li>
+					<li>IPv6 support in the subnet calculator</li>
 					<li>Code minify / beautify</li>
-					<li>String escaper</li>
-					<li>QR generator</li>
 					<li>QR reader</li>
 				</ul>
 			</div>
@@ -80,9 +83,7 @@ const meta = {
 				<h3 class="text-xl font-bold tracking-tight dark:text-white sm:text-xl mb-2">House-keeping:</h3>
 
 				<ul class="roadmap-ul">
-					<li>Create Favicon</li>
 					<li>Make it easier to self-host (e.g. by adding clear documentation)</li>
-					<li>Cleanup unused Astrowind artefacts</li>
 					<li>A transparent way to verify that the content tooli.tools website is not altered</li>
 				</ul>
 			</div>
@@ -99,17 +100,4 @@ const meta = {
 			Be the change you want to see. <br class="hidden md:inline" />Submit your improvements via our Github repository.
 		</Fragment>
 	</CallToAction>
-
-	<section class="relative">
-		<Picture
-			class="mx-auto rounded-md w-full"
-			widths={[400, 768, 1024, 2040]}
-			sizes="(max-width: 767px) 400px, (max-width: 1023px) 768px, (max-width: 2039px) 1024px, 2040px"
-			aspectRatio={1024 / 576}
-			loading="eager"
-			width={1024}
-			height={576}
-			src={import('~/assets/images/hero.png')}
-		/>
-	</section>
 </Layout>

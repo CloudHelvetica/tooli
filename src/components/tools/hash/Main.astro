@@ -23,6 +23,8 @@ const algorithms = [
 	// https://github.com/paulmillr/noble-hashes  &  https://github.com/h2non/jshashes
 	import Hashes from 'jshashes';
 	import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
+	import { hmac } from '@noble/hashes/hmac';
+	import { sha1 } from '@noble/hashes/sha1';
 	import { sha224, sha256 } from '@noble/hashes/sha256';
 	import { sha384, sha512 } from '@noble/hashes/sha512';
 	import { sha3_224, sha3_256, sha3_384, sha3_512, keccak_256 } from '@noble/hashes/sha3';
@@ -30,11 +32,19 @@ const algorithms = [
 	import { blake3 } from '@noble/hashes/blake3';
 	import { ripemd160 } from '@noble/hashes/ripemd160';
 
+	const MAX_FILE_BYTES = 256 * 1024 * 1024;
 	const hexToBytes = (hex) => Uint8Array.from(hex.match(/../g) || [], (b) => parseInt(b, 16));
+	// jshashes works on strings: pass bytes as a "binary string" (one char per byte) with utf8 disabled.
+	const toBinaryString = (bytes) => {
+		let out = '';
+		for (let i = 0; i < bytes.length; i += 0x8000)
+			out += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+		return out;
+	};
+	const md5 = new Hashes.MD5({ utf8: false });
 
-	const FUNCTIONS = {
-		MD5: (bytes, text) => hexToBytes(new Hashes.MD5({ utf8: true }).hex(text)),
-		SHA1: (bytes, text) => hexToBytes(new Hashes.SHA1({ utf8: true }).hex(text)),
+	const NOBLE = {
+		SHA1: sha1,
 		SHA224: sha224,
 		SHA256: sha256,
 		SHA384: sha384,
@@ -48,28 +58,109 @@ const algorithms = [
 		BLAKE3: blake3,
 		RIPEMD160: ripemd160,
 	};
+	const ALL_IDS = ['MD5', ...Object.keys(NOBLE)];
+
+	function digest(id, message, key) {
+		if (id === 'MD5') {
+			const hex = key ? md5.hex_hmac(toBinaryString(key), toBinaryString(message)) : md5.hex(toBinaryString(message));
+			return hexToBytes(hex);
+		}
+		return key ? hmac(NOBLE[id], key, message) : NOBLE[id](message);
+	}
 
 	const input = document.getElementById('input');
+	const fileInput = document.getElementById('file');
+	const fileInfo = document.getElementById('file-info');
+	const clearFile = document.getElementById('clear-file');
 	const outputMode = document.getElementById('outputmode');
 	const uppercase = document.getElementById('uppercase');
 	const trim = document.getElementById('trim');
+	const useHmac = document.getElementById('use-hmac');
+	const hmacKey = document.getElementById('hmac-key');
+	const hmacRow = document.getElementById('hmac-row');
+	const expected = document.getElementById('expected');
+	const verifyResult = document.getElementById('verify-result');
+	const byteCount = document.getElementById('byte-count');
+
+	let fileBytes = null; // when set, hash the file instead of the text
 
 	function encode(bytes) {
-		if (outputMode.value === 'BASE64') return btoa(String.fromCharCode(...bytes));
+		if (outputMode.value === 'BASE64') return btoa(toBinaryString(bytes));
 		const hex = bytesToHex(bytes);
 		return uppercase.checked ? hex.toUpperCase() : hex;
 	}
 
-	function hashAll() {
-		const text = trim.checked ? input.value.trim() : input.value;
-		const bytes = utf8ToBytes(text);
-		Object.entries(FUNCTIONS).forEach(([id, fn]) => {
-			document.getElementById(`hash-${id}`).textContent = encode(fn(bytes, text));
+	function verify() {
+		const want = expected.value.trim().replace(/^0x/i, '');
+		document
+			.querySelectorAll('[data-hash-row]')
+			.forEach((row) => row.classList.remove('bg-green-100', 'dark:bg-green-900'));
+		verifyResult.className = 'text-sm';
+		if (!want) return (verifyResult.textContent = '');
+		const match = ALL_IDS.find((id) => {
+			const got = document.getElementById(`hash-${id}`).textContent;
+			return got && (got.toLowerCase() === want.toLowerCase() || got === want);
 		});
-		document.getElementById('byte-count').textContent = `${bytes.length} bytes (UTF-8)`;
+		if (match) {
+			document.getElementById(`row-${match}`).classList.add('bg-green-100', 'dark:bg-green-900');
+			verifyResult.textContent = `✓ Matches ${document.getElementById(`row-${match}`).dataset.label}`;
+			verifyResult.classList.add('text-green-700', 'dark:text-green-400');
+		} else {
+			verifyResult.textContent = '✗ No algorithm produced this hash';
+			verifyResult.classList.add('text-red-700', 'dark:text-red-400');
+		}
 	}
 
-	[input, outputMode, uppercase, trim].forEach((el) => el.addEventListener('input', hashAll));
+	function hashAll() {
+		const text = trim.checked ? input.value.trim() : input.value;
+		const message = fileBytes || utf8ToBytes(text);
+		const key = useHmac.checked ? utf8ToBytes(hmacKey.value) : null;
+		ALL_IDS.forEach((id) => {
+			document.getElementById(`hash-${id}`).textContent = encode(digest(id, message, key));
+		});
+		byteCount.textContent = `${message.length.toLocaleString()} bytes${fileBytes ? ' (file)' : ' (UTF-8)'}${
+			key ? ' · HMAC' : ''
+		}`;
+		verify();
+	}
+
+	fileInput.addEventListener('change', async () => {
+		const file = fileInput.files && fileInput.files[0];
+		if (!file) return;
+		if (file.size > MAX_FILE_BYTES) {
+			fileInfo.textContent = `${file.name} is too large (limit ${MAX_FILE_BYTES / 1024 / 1024} MB).`;
+			fileInput.value = '';
+			return;
+		}
+		fileInfo.textContent = `Hashing ${file.name}…`;
+		fileBytes = new Uint8Array(await file.arrayBuffer());
+		input.disabled = true;
+		clearFile.classList.remove('hidden');
+		// Let the "Hashing…" message paint before the synchronous work starts.
+		setTimeout(() => {
+			hashAll();
+			fileInfo.textContent = `File: ${
+				file.name
+			} (${file.size.toLocaleString()} bytes). The text box is ignored while a file is selected.`;
+		}, 20);
+	});
+
+	clearFile.addEventListener('click', () => {
+		fileBytes = null;
+		fileInput.value = '';
+		fileInfo.textContent = '';
+		input.disabled = false;
+		clearFile.classList.add('hidden');
+		hashAll();
+	});
+
+	useHmac.addEventListener('change', () => {
+		hmacRow.classList.toggle('hidden', !useHmac.checked);
+		hashAll();
+	});
+
+	[input, outputMode, uppercase, trim, hmacKey].forEach((el) => el.addEventListener('input', hashAll));
+	expected.addEventListener('input', verify);
 	document.getElementById('hash-form').addEventListener('submit', (e) => {
 		e.preventDefault();
 		hashAll();
@@ -86,7 +177,8 @@ const algorithms = [
 				</h1>
 				<div class="max-w-3xl mx-auto">
 					<p class="text-xl text-gray-600 mb-8 dark:text-slate-400">
-						Create hash digests of your payload with {algorithms.length} algorithms at once. Results update as you type.
+						Create hash digests and HMACs of text or files with {algorithms.length} algorithms at once. Results update as
+						you type.
 					</p>
 
 					<form id="hash-form" class="w-full text-left">
@@ -113,17 +205,59 @@ const algorithms = [
 								<label class="inline-flex items-center gap-2 text-gray-700 dark:text-gray-300">
 									<input id="trim" type="checkbox" class="rounded" /> Trim surrounding whitespace
 								</label>
+								<label class="inline-flex items-center gap-2 text-gray-700 dark:text-gray-300">
+									<input id="use-hmac" type="checkbox" class="rounded" /> HMAC
+								</label>
 								<span id="byte-count" class="ml-auto text-gray-500 dark:text-gray-400"></span>
+							</div>
+							<div id="hmac-row" class="hidden px-3 py-2 border-t dark:border-gray-600">
+								<label for="hmac-key" class="tool-label">Secret key (UTF-8)</label>
+								<input
+									id="hmac-key"
+									type="text"
+									class="tool-input tool-mono"
+									placeholder="HMAC secret key"
+									autocomplete="off"
+								/>
+							</div>
+							<div class="flex flex-wrap items-center gap-3 px-3 py-2 border-t dark:border-gray-600 text-sm">
+								<label for="file" class="text-gray-900 dark:text-white">Or hash a file:</label>
+								<input
+									id="file"
+									type="file"
+									class="text-sm text-gray-700 dark:text-gray-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-blue-700 file:text-white hover:file:bg-blue-800"
+								/>
+								<button id="clear-file" type="button" class="hidden text-xs underline text-gray-600 dark:text-gray-300">
+									Clear file
+								</button>
+								<span id="file-info" class="w-full text-gray-500 dark:text-gray-400" aria-live="polite"></span>
 							</div>
 						</div>
 					</form>
+
+					<div class="tool-panel text-left">
+						<label for="expected" class="tool-label">Verify: paste an expected hash</label>
+						<input
+							id="expected"
+							type="text"
+							class="tool-input tool-mono"
+							placeholder="e.g. a checksum from a download page"
+							autocomplete="off"
+						/>
+						<p id="verify-result" class="text-sm mt-2" aria-live="polite"></p>
+					</div>
 
 					<div class="tool-panel text-left !p-0 overflow-hidden">
 						<table class="w-full text-sm">
 							<tbody>
 								{
 									algorithms.map(({ id, label, insecure }) => (
-										<tr class="border-b last:border-b-0 border-gray-200 dark:border-gray-600 align-top">
+										<tr
+											id={`row-${id}`}
+											data-hash-row
+											data-label={label}
+											class="border-b last:border-b-0 border-gray-200 dark:border-gray-600 align-top transition-colors"
+										>
 											<th scope="row" class="p-3 font-semibold whitespace-nowrap w-32">
 												{label}
 												{insecure && (
@@ -149,7 +283,7 @@ const algorithms = [
 					<div style="margin-top: 75px;" class="mb-8">
 						<h3 class="font-bold leading-tighter tracking-tighter mb-4 mt-4 font-heading">Acknowledgements</h3>
 						<p class="text-gray-600 dark:text-slate-400">
-							MD5 and SHA-1 implemented by the <well>jshashes</well> library: <a
+							MD5 implemented by the <well>jshashes</well> library: <a
 								class="hover:text-primary-600 underline underline-offset-4 decoration-1 decoration-dotted transition ease-in duration-200"
 								href="https://github.com/h2non/jshashes">Github</a
 							>.
@@ -165,8 +299,6 @@ const algorithms = [
 						<h3 class="font-bold leading-tighter tracking-tighter mb-4 mt-4 font-heading">Roadmap</h3>
 						<ul>
 							<li class="text-gray-600 dark:text-slate-400">Add an option to perform the hash for N rounds</li>
-							<li class="text-gray-600 dark:text-slate-400">Allow file upload to generate hashes</li>
-							<li class="text-gray-600 dark:text-slate-400">HMAC support</li>
 						</ul>
 					</div>
 				</div>

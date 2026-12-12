@@ -55,8 +55,10 @@
     "http-browserify": "^1.7.0",
     "https-browserify": "^1.0.0",
     "int64-buffer": "^1.0.1",
+    "js-yaml": "^5.6.0",
     "jshashes": "^1.0.8",
     "jsnview": "^2.0.4",
+    "qrcode-generator": "^2.0.4",
     "stream-browserify": "^3.0.0",
     "xml-js": "^1.6.11"
   }

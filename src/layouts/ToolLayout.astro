@@ -1,5 +1,6 @@
 ---
 import Layout from '~/layouts/PageLayout.astro';
+import RelatedTools from '~/components/widgets/RelatedTools.astro';
 import { SITE } from '~/config.mjs';
 import { getTool } from '~/data/tools.mjs';
 import { getCanonical, withBase } from '~/utils/permalinks';
@@ -39,4 +40,5 @@ const meta = {
 			<slot />
 		)
 	}
+	<RelatedTools slug={slug} />
 </Layout>

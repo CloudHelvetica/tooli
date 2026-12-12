@@ -17,19 +17,26 @@ A free and open-source set of developer tools built on the shoulders of giants. 
 | :--- | :--- |
 | JSON Formatter | Validate, pretty-print and minify JSON with a collapsible tree view |
 | JSON-XML Converter | Convert data between JSON and XML |
+| YAML ⇄ JSON | Convert between YAML and JSON with line-numbered errors |
 | Base64 | UTF-8 safe Base64 encode/decode, with a URL-safe option |
 | URL Encoding | Percent-encode and decode text |
 | JWT Decoder | Inspect a JSON Web Token's header, claims and expiry |
-| Hashing | MD5, SHA-1, SHA-2, SHA-3, Keccak, BLAKE2b, BLAKE3 and RIPEMD-160, live |
+| String Escaper | Escape/unescape for JSON, JavaScript, HTML, XML, CSV, SQL and regex |
+| Hashing | MD5, SHA-1, SHA-2, SHA-3, Keccak, BLAKE2b, BLAKE3 and RIPEMD-160 for text or files, with HMAC and checksum verification |
 | Password Generator | Cryptographically random passwords with entropy estimates |
 | UUID Generator | Bulk v4 UUIDs plus a UUID validator |
+| QR Code Generator | QR codes for text, URLs, Wi-Fi, email and phone; PNG/SVG download |
 | Timestamp Converter | Unix epoch (s/ms/µs) to and from human-readable dates |
+| Cron Explainer | Cron expressions in plain English, with the next run times |
 | Number Base Converter | Binary, octal, decimal, hex and any base 2–36 (arbitrary size) |
 | Color Converter | HEX, RGB, HSL and HSV with WCAG contrast checks |
 | Case Converter | camelCase, snake_case, kebab-case, Title Case and more |
 | Character Counter | Characters, words, sentences, character types and reading time |
 | Regex Tester | Live match highlighting, capture groups and replacement preview |
+| Text Diff | Line and word-level differences, exportable as a unified diff |
 | DNS Query | Look up DNS records over DNS-over-HTTPS |
+| URL Parser | Split a URL into parts and edit its query parameters |
+| Subnet Calculator | IPv4 CIDR ranges, masks, host counts and subnet splitting |
 
 ### Adding a tool
 

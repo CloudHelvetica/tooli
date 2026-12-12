@@ -1,7 +1,8 @@
 ---
+import { withBase } from '~/utils/permalinks';
 ---
 
-<script is:inline src="/doh.js"></script>
+<script is:inline src={withBase('doh.js')}></script>
 <script>
 	import jsnview from 'jsnview';
 	import 'jsnview/build/index.css';
