@@ -135,12 +135,12 @@ const linkClass =
 	function sortDeep(value) {
 		if (Array.isArray(value)) return value.map(sortDeep);
 		if (value && typeof value === 'object') {
-			return Object.keys(value)
-				.sort()
-				.reduce((acc, key) => {
-					acc[key] = sortDeep(value[key]);
-					return acc;
-				}, {});
+			// fromEntries defines own properties, so a "__proto__" key survives sorting.
+			return Object.fromEntries(
+				Object.keys(value)
+					.sort()
+					.map((key) => [key, sortDeep(value[key])])
+			);
 		}
 		return value;
 	}

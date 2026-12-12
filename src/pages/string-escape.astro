@@ -219,7 +219,7 @@ const segment =
 		Uuml: 'Ü',
 	};
 
-	function codePointToString(cp, entity) {
+	function codePointToString(cp) {
 		if (!Number.isFinite(cp) || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) || cp === 0) return '�';
 		return String.fromCodePoint(cp);
 	}
@@ -228,7 +228,7 @@ const segment =
 		return text.replace(/&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);/g, (match, body) => {
 			if (body[0] === '#') {
 				const cp = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
-				return codePointToString(cp, match);
+				return codePointToString(cp);
 			}
 			if (xml) {
 				const map = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -309,6 +309,8 @@ const segment =
 		},
 		js: {
 			escape: (s) =>
+				// Control characters are matched on purpose: they must be escaped.
+				// eslint-disable-next-line no-control-regex
 				s.replace(/[\\'"`\n\r\t\b\f\v\0\u2028\u2029]|\$\{|[\x00-\x1F\x7F]/g, (c) => {
 					const map = {
 						'\\': '\\\\',
@@ -361,8 +363,11 @@ const segment =
 			},
 		},
 		regex: {
-			escape: (s) => s.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&'),
-			unescape: (s) => s.replace(/\\([.*+?^${}()|[\]\\/-])/g, '$1'),
+			// "-" is written as \x2d rather than \- because the u and v flags reject \- outside a class.
+			escape: (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/-/g, '\\x2d'),
+			// One left-to-right pass, so an escaped backslash followed by "x2d" stays literal text.
+			unescape: (s) =>
+				s.replace(/\\(x2d|[.*+?^${}()|[\]\\/-])/gi, (m, c) => (c.toLowerCase() === 'x2d' ? '-' : c)),
 		},
 	};
 

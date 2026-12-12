@@ -83,6 +83,7 @@ const algorithms = [
 	const byteCount = document.getElementById('byte-count');
 
 	let fileBytes = null; // when set, hash the file instead of the text
+	let lastDigests = {}; // id -> raw digest bytes, so verify works whatever the output format
 
 	function encode(bytes) {
 		if (outputMode.value === 'BASE64') return btoa(toBinaryString(bytes));
@@ -98,8 +99,10 @@ const algorithms = [
 		verifyResult.className = 'text-sm';
 		if (!want) return (verifyResult.textContent = '');
 		const match = ALL_IDS.find((id) => {
-			const got = document.getElementById(`hash-${id}`).textContent;
-			return got && (got.toLowerCase() === want.toLowerCase() || got === want);
+			const bytes = lastDigests[id];
+			if (!bytes) return false;
+			// Accept the checksum in hex (any case) or Base64, whichever output format is selected.
+			return bytesToHex(bytes) === want.toLowerCase() || btoa(toBinaryString(bytes)) === want;
 		});
 		if (match) {
 			document.getElementById(`row-${match}`).classList.add('bg-green-100', 'dark:bg-green-900');
@@ -116,7 +119,8 @@ const algorithms = [
 		const message = fileBytes || utf8ToBytes(text);
 		const key = useHmac.checked ? utf8ToBytes(hmacKey.value) : null;
 		ALL_IDS.forEach((id) => {
-			document.getElementById(`hash-${id}`).textContent = encode(digest(id, message, key));
+			lastDigests[id] = digest(id, message, key);
+			document.getElementById(`hash-${id}`).textContent = encode(lastDigests[id]);
 		});
 		byteCount.textContent = `${message.length.toLocaleString()} bytes${fileBytes ? ' (file)' : ' (UTF-8)'}${
 			key ? ' · HMAC' : ''
@@ -128,6 +132,11 @@ const algorithms = [
 		const file = fileInput.files && fileInput.files[0];
 		if (!file) return;
 		if (file.size > MAX_FILE_BYTES) {
+			// Drop any earlier file so the table doesn't keep showing its digests.
+			fileBytes = null;
+			input.disabled = false;
+			clearFile.classList.add('hidden');
+			hashAll();
 			fileInfo.textContent = `${file.name} is too large (limit ${MAX_FILE_BYTES / 1024 / 1024} MB).`;
 			fileInput.value = '';
 			return;
@@ -165,7 +174,14 @@ const algorithms = [
 		e.preventDefault();
 		hashAll();
 	});
-	hashAll();
+	// The browser can restore the HMAC checkbox (and the text) when you come back with Back;
+	// sync the key field and the digests with whatever it restored.
+	function syncRestored() {
+		hmacRow.classList.toggle('hidden', !useHmac.checked);
+		hashAll();
+	}
+	window.addEventListener('pageshow', syncRestored);
+	syncRestored();
 </script>
 
 <section>

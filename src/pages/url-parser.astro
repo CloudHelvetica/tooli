@@ -136,7 +136,8 @@ const parts = [
 		const text = raw.trim();
 		if (!text) throw new Error('Enter a URL to break it down.');
 		const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(text);
-		const looksLikeHostPort = /^[a-z0-9.-]+:\d+([/?#]|$)/i.test(text);
+		// "localhost:3000" or "example.com:8080" are hosts; "tel:911" is a scheme with a path.
+		const looksLikeHostPort = /^(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+):\d+([/?#]|$)/i.test(text);
 		if (hasScheme && !looksLikeHostPort) {
 			try {
 				return { url: new URL(text), assumed: false };

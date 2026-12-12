@@ -329,14 +329,16 @@ const legend = ['minute', 'hour', 'day (month)', 'month', 'day (week)'];
 		let guard = 0;
 		while (runs.length < count && get(d, 'FullYear') <= limit && guard++ < 200000) {
 			if (!month.values.has(get(d, 'Month') + 1)) {
+				// Move the date first, then reset the time: where midnight doesn't exist (DST starting
+				// at 00:00) setting the hour first would land on 01:00 and skip that day's runs.
 				set(d, 'Date', 1);
-				set(d, 'Hours', 0, 0, 0, 0);
 				set(d, 'Month', get(d, 'Month') + 1);
+				set(d, 'Hours', 0, 0, 0, 0);
 				continue;
 			}
 			if (!dayMatches(cron, d, utc)) {
-				set(d, 'Hours', 0, 0, 0, 0);
 				set(d, 'Date', get(d, 'Date') + 1);
+				set(d, 'Hours', 0, 0, 0, 0);
 				continue;
 			}
 			if (!hour.values.has(get(d, 'Hours'))) {
