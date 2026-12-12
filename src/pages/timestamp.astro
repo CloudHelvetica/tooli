@@ -1,0 +1,187 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+
+const rows = [
+	{ id: 'ts-iso', label: 'UTC (ISO 8601)' },
+	{ id: 'ts-local', label: 'Local time' },
+	{ id: 'ts-rfc', label: 'RFC 2822 / HTTP date' },
+	{ id: 'ts-relative', label: 'Relative' },
+	{ id: 'ts-seconds', label: 'Epoch seconds' },
+	{ id: 'ts-millis', label: 'Epoch milliseconds' },
+];
+---
+
+<Layout slug="timestamp" header>
+	<div class="tool-panel">
+		<div class="text-sm font-medium text-gray-900 dark:text-white mb-2">Current Unix time</div>
+		<div class="grid gap-3 sm:grid-cols-2">
+			<div class="flex items-center justify-between gap-2">
+				<div>
+					<div class="text-xs text-gray-500 dark:text-gray-400">Seconds</div>
+					<div id="now-seconds" class="tool-mono text-lg">-</div>
+				</div>
+				<CopyButton target="#now-seconds" />
+			</div>
+			<div class="flex items-center justify-between gap-2">
+				<div>
+					<div class="text-xs text-gray-500 dark:text-gray-400">Milliseconds</div>
+					<div id="now-millis" class="tool-mono text-lg">-</div>
+				</div>
+				<CopyButton target="#now-millis" />
+			</div>
+		</div>
+	</div>
+
+	<div class="tool-panel">
+		<label for="ts-input" class="tool-label">Timestamp or date</label>
+		<div class="flex flex-col sm:flex-row gap-2">
+			<input
+				id="ts-input"
+				type="text"
+				class="tool-input tool-mono"
+				placeholder="e.g. 1700000000, 1700000000000 or 2024-01-31T12:00:00Z"
+				autocomplete="off"
+				spellcheck="false"
+			/>
+			<button type="button" id="ts-now" class="tool-btn justify-center whitespace-nowrap">Use now</button>
+		</div>
+		<p id="ts-detected" class="mt-2 text-xs text-gray-500 dark:text-gray-400"></p>
+	</div>
+
+	<div id="ts-error" class="tool-error hidden" role="alert"></div>
+
+	<div id="ts-results" class="tool-panel">
+		<dl class="divide-y divide-gray-200 dark:divide-gray-600">
+			{
+				rows.map(({ id, label }) => (
+					<div class="py-2 grid grid-cols-1 sm:grid-cols-[12rem_1fr_auto] gap-1 sm:gap-3 items-center">
+						<dt class="text-sm text-gray-500 dark:text-gray-400">{label}</dt>
+						<dd id={id} class="tool-mono text-gray-900 dark:text-white">
+							-
+						</dd>
+						<div>
+							<CopyButton target={`#${id}`} />
+						</div>
+					</div>
+				))
+			}
+		</dl>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			Paste a Unix epoch timestamp and the unit is detected from its length: up to 11 digits is read as seconds, 12 to
+			14 digits as milliseconds and 15 or more as microseconds. You can also enter any date string your browser
+			understands, such as an ISO 8601 date.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			All conversions happen locally in your browser; nothing you enter leaves your machine.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	const input = document.getElementById('ts-input');
+	const detected = document.getElementById('ts-detected');
+	const errorBox = document.getElementById('ts-error');
+	const results = document.getElementById('ts-results');
+	const nowSeconds = document.getElementById('now-seconds');
+	const nowMillis = document.getElementById('now-millis');
+	const out = {
+		iso: document.getElementById('ts-iso'),
+		local: document.getElementById('ts-local'),
+		rfc: document.getElementById('ts-rfc'),
+		relative: document.getElementById('ts-relative'),
+		seconds: document.getElementById('ts-seconds'),
+		millis: document.getElementById('ts-millis'),
+	};
+
+	const relativeFormat = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+	const UNITS = [
+		['year', 365 * 24 * 3600 * 1000],
+		['month', 30 * 24 * 3600 * 1000],
+		['week', 7 * 24 * 3600 * 1000],
+		['day', 24 * 3600 * 1000],
+		['hour', 3600 * 1000],
+		['minute', 60 * 1000],
+		['second', 1000],
+	];
+
+	function relativeTime(ms, now) {
+		const diff = ms - now;
+		for (const [unit, size] of UNITS) {
+			if (Math.abs(diff) >= size || unit === 'second') {
+				return relativeFormat.format(Math.round(diff / size), unit);
+			}
+		}
+		return '';
+	}
+
+	// Returns { ms, label } or throws an Error with a user-facing message.
+	function parseInput(raw) {
+		const value = raw.trim();
+		if (!value) throw new Error('Enter a timestamp or a date.');
+
+		if (/^[-+]?\d+(\.\d+)?$/.test(value)) {
+			const negative = value.startsWith('-');
+			const digits = value
+				.replace(/^[-+]/, '')
+				.split('.')[0]
+				.replace(/^0+(?=\d)/, '').length;
+			const number = Number(value);
+			if (digits <= 11) return { ms: number * 1000, label: 'Detected: seconds' + (negative ? ' (before 1970)' : '') };
+			if (digits <= 14) return { ms: number, label: 'Detected: milliseconds' };
+			if (digits <= 17) return { ms: number / 1000, label: 'Detected: microseconds' };
+			return { ms: number / 1e6, label: 'Detected: nanoseconds' };
+		}
+
+		const parsed = Date.parse(value);
+		if (Number.isNaN(parsed)) throw new Error(`"${value}" is not a recognised timestamp or date.`);
+		return { ms: parsed, label: 'Detected: date string' };
+	}
+
+	function convert() {
+		errorBox.classList.add('hidden');
+		results.classList.remove('opacity-50');
+		try {
+			const { ms, label } = parseInput(input.value);
+			const date = new Date(ms);
+			if (Number.isNaN(date.getTime()))
+				throw new Error('That timestamp is outside the range JavaScript dates support.');
+			detected.textContent = label;
+			out.iso.textContent = date.toISOString();
+			out.local.textContent = date.toLocaleString(undefined, {
+				dateStyle: 'full',
+				timeStyle: 'long',
+			});
+			out.rfc.textContent = date.toUTCString();
+			out.relative.textContent = relativeTime(date.getTime(), Date.now());
+			out.seconds.textContent = String(Math.floor(date.getTime() / 1000));
+			out.millis.textContent = String(Math.floor(date.getTime()));
+		} catch (error) {
+			detected.textContent = '';
+			errorBox.textContent = error.message;
+			errorBox.classList.remove('hidden');
+			results.classList.add('opacity-50');
+		}
+	}
+
+	function tick() {
+		const now = Date.now();
+		nowSeconds.textContent = String(Math.floor(now / 1000));
+		nowMillis.textContent = String(now);
+	}
+
+	input.addEventListener('input', convert);
+	document.getElementById('ts-now').addEventListener('click', () => {
+		input.value = String(Math.floor(Date.now() / 1000));
+		convert();
+	});
+
+	tick();
+	setInterval(tick, 1000);
+	input.value = String(Math.floor(Date.now() / 1000));
+	convert();
+</script>

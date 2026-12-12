@@ -1,0 +1,140 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+---
+
+<Layout slug="uuid" header>
+	<div class="tool-panel">
+		<div class="flex flex-wrap items-end gap-4 mb-4">
+			<div>
+				<label for="uuid-count" class="tool-label">How many</label>
+				<input id="uuid-count" type="number" min="1" max="1000" value="5" class="tool-input w-28" />
+			</div>
+			<label class="inline-flex items-center gap-2 text-sm text-gray-900 dark:text-white">
+				<input id="uuid-upper" type="checkbox" class="rounded" /> Uppercase
+			</label>
+			<label class="inline-flex items-center gap-2 text-sm text-gray-900 dark:text-white">
+				<input id="uuid-nohyphen" type="checkbox" class="rounded" /> No hyphens
+			</label>
+			<label class="inline-flex items-center gap-2 text-sm text-gray-900 dark:text-white">
+				<input id="uuid-braces" type="checkbox" class="rounded" /> Wrap in {'{ }'}
+			</label>
+			<button type="button" id="uuid-generate" class="tool-btn">Generate</button>
+		</div>
+		<div id="uuid-error" class="tool-error hidden" role="alert"></div>
+		<label for="uuid-output" class="sr-only">Generated UUIDs</label>
+		<textarea id="uuid-output" rows="8" readonly class="tool-input tool-mono"></textarea>
+		<div class="flex justify-end mt-2">
+			<CopyButton target="#uuid-output" label="Copy all" />
+		</div>
+	</div>
+
+	<div class="tool-panel">
+		<label for="uuid-validate" class="tool-label">Validate a UUID</label>
+		<input
+			id="uuid-validate"
+			type="text"
+			class="tool-input tool-mono"
+			placeholder="e.g. 123e4567-e89b-12d3-a456-426614174000"
+			autocomplete="off"
+			spellcheck="false"
+		/>
+		<p id="uuid-validate-result" class="mt-2 text-sm text-gray-600 dark:text-slate-400"></p>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			Version 4 UUIDs are 122 bits of randomness formatted as 32 hexadecimal digits. They are generated with your
+			browser's cryptographically secure random number generator (<code>crypto.randomUUID</code>), so collisions are
+			practically impossible.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			UUIDs are generated locally in your browser; nothing is sent to a server.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	const countInput = document.getElementById('uuid-count');
+	const upperInput = document.getElementById('uuid-upper');
+	const noHyphenInput = document.getElementById('uuid-nohyphen');
+	const bracesInput = document.getElementById('uuid-braces');
+	const output = document.getElementById('uuid-output');
+	const errorBox = document.getElementById('uuid-error');
+	const validateInput = document.getElementById('uuid-validate');
+	const validateResult = document.getElementById('uuid-validate-result');
+
+	function uuidv4() {
+		if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+		const bytes = crypto.getRandomValues(new Uint8Array(16));
+		bytes[6] = (bytes[6] & 0x0f) | 0x40; // version 4
+		bytes[8] = (bytes[8] & 0x3f) | 0x80; // RFC 4122 variant
+		const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+		return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+	}
+
+	function format(uuid) {
+		let value = uuid;
+		if (noHyphenInput.checked) value = value.replace(/-/g, '');
+		if (upperInput.checked) value = value.toUpperCase();
+		if (bracesInput.checked) value = `{${value}}`;
+		return value;
+	}
+
+	function generate() {
+		const count = Number(countInput.value);
+		if (!Number.isInteger(count) || count < 1 || count > 1000) {
+			errorBox.textContent = 'Choose a whole number between 1 and 1000.';
+			errorBox.classList.remove('hidden');
+			return;
+		}
+		errorBox.classList.add('hidden');
+		const list = [];
+		for (let i = 0; i < count; i++) list.push(format(uuidv4()));
+		output.value = list.join('\n');
+	}
+
+	const VARIANTS = [
+		[/^[0-7]$/, 'NCS (reserved, backward compatibility)'],
+		[/^[89ab]$/, 'RFC 4122 / RFC 9562'],
+		[/^[cd]$/, 'Microsoft (reserved)'],
+		[/^[ef]$/, 'Reserved for future definition'],
+	];
+
+	function validate() {
+		const raw = validateInput.value.trim();
+		validateResult.classList.remove('text-green-700', 'dark:text-green-400', 'text-red-700', 'dark:text-red-400');
+		if (!raw) {
+			validateResult.textContent = 'Paste a UUID to check its format, version and variant.';
+			return;
+		}
+		const cleaned = raw.replace(/^(urn:uuid:)/i, '').replace(/^\{(.*)\}$/, '$1');
+		const match = /^([0-9a-f]{8})-?([0-9a-f]{4})-?([0-9a-f]{4})-?([0-9a-f]{4})-?([0-9a-f]{12})$/i.exec(cleaned);
+		const hyphenCount = (cleaned.match(/-/g) || []).length;
+		if (!match || (hyphenCount !== 0 && hyphenCount !== 4)) {
+			validateResult.textContent = 'Not a valid UUID: expected 32 hexadecimal digits, optionally in 8-4-4-4-12 groups.';
+			validateResult.classList.add('text-red-700', 'dark:text-red-400');
+			return;
+		}
+		const hex = match.slice(1).join('').toLowerCase();
+		if (/^0+$/.test(hex)) {
+			validateResult.textContent = 'Valid: this is the special "nil" UUID (all zeros).';
+		} else if (/^f+$/.test(hex)) {
+			validateResult.textContent = 'Valid: this is the special "max" UUID (all ones).';
+		} else {
+			const version = parseInt(hex[12], 16);
+			const variantChar = hex[16];
+			const variant = VARIANTS.find(([re]) => re.test(variantChar))[1];
+			validateResult.textContent = `Valid UUID, version ${version}, variant: ${variant}.`;
+		}
+		validateResult.classList.add('text-green-700', 'dark:text-green-400');
+	}
+
+	document.getElementById('uuid-generate').addEventListener('click', generate);
+	[upperInput, noHyphenInput, bracesInput, countInput].forEach((el) => el.addEventListener('change', generate));
+	validateInput.addEventListener('input', validate);
+
+	generate();
+	validate();
+</script>

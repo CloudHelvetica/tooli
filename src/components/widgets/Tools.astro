@@ -1,92 +1,64 @@
 ---
 import { Icon } from 'astro-icon';
+import { TOOLS } from '~/data/tools.mjs';
+import { withBase } from '~/utils/permalinks';
 
-// search icons: https://icon-sets.iconify.design/
-const items = [
-	{
-		title: 'JSON Formater',
-		description: 'Validate and format JSON data with a click of a button',
-		icon: 'mdi:code-json',
-		slug: 'json',
-	},
-	{
-		title: 'DNS Query',
-		description: 'Find DNS queries for a public fully-qualified domain name',
-		icon: 'eos-icons:dns',
-		slug: 'dns',
-	},
-	{
-		title: 'Base64',
-		description: 'Encode and decode between Base64 and plain-text',
-		icon: 'ri:a-b',
-		slug: 'base64',
-	},
-	{
-		title: 'URL-coding',
-		description: 'Encode and decode between URL encoded and plain-text',
-		icon: 'mdi:file-percent-outline',
-		slug: 'url-percent-encoding',
-	},
-	{
-		title: 'JSON-XML Converter',
-		description: 'Encode and decode JSON and XML formats',
-		icon: 'carbon:xml',
-		slug: 'json-xml-converter',
-	},
-	{
-		title: 'Hashing',
-		description: 'Hash your payload using many different algorithms',
-		icon: 'mdi:function-variant',
-		slug: 'hash',
-	},
-	{
-		title: 'Character Counter',
-		description: 'Simple string statistics calculator',
-		icon: 'carbon:string-text',
-		slug: 'character_counter',
-	},
-];
+const items = TOOLS.map((tool) => ({
+	...tool,
+	href: withBase(tool.slug),
+	search: [tool.title, tool.description, tool.category, ...(tool.keywords || [])].join(' ').toLowerCase(),
+}));
 ---
 
 <script>
-	let cards = document.querySelectorAll('.box');
-	const alert = document.getElementById('no-results');
+	const cards = Array.from(document.querySelectorAll('[data-tool-card]'));
+	const noResults = document.getElementById('no-results');
+	const counter = document.getElementById('tool-count');
+	const searchForm = document.getElementById('search-form');
+	const searchInput = document.getElementById('search');
 
-	function processSearchQuery(event) {
-		event.preventDefault();
-
-		alert.classList.remove('inline-block');
-		alert.classList.add('hidden');
-
-		var numHiddenCards = 0;
-		let search_query = document.getElementById('search').value;
-		for (var i = 0; i < cards.length; i++) {
-			if (cards[i].textContent.toLowerCase().includes(search_query.toLowerCase())) {
-				cards[i].classList.add('inline-block');
-				cards[i].classList.remove('hidden');
-			} else {
-				cards[i].classList.remove('inline-block');
-				cards[i].classList.add('hidden');
-				numHiddenCards++;
-			}
-		}
-
-		if (numHiddenCards == cards.length) {
-			alert.classList.remove('hidden');
-			alert.classList.add('inline-block');
-		}
+	function filterTools() {
+		// Every word typed must appear somewhere in the tool's title, description, category or keywords.
+		const terms = searchInput.value.toLowerCase().split(/\s+/).filter(Boolean);
+		let visible = 0;
+		cards.forEach((card) => {
+			const haystack = card.getAttribute('data-search');
+			const match = terms.every((term) => haystack.includes(term));
+			card.classList.toggle('hidden', !match);
+			if (match) visible++;
+		});
+		noResults.classList.toggle('hidden', visible !== 0);
+		counter.textContent = terms.length ? `${visible} of ${cards.length} tools` : `${cards.length} tools`;
 	}
 
-	let searchForm = document.getElementById('search-form');
-	let searchInput = document.getElementById('search');
-	searchForm.addEventListener('submit', processSearchQuery);
-	searchInput.addEventListener('keyup', processSearchQuery);
+	searchForm.addEventListener('submit', (event) => {
+		event.preventDefault();
+		// Enter jumps straight to the first matching tool.
+		const first = cards.find((card) => !card.classList.contains('hidden'));
+		if (first && searchInput.value.trim()) window.location.href = first.getAttribute('href');
+	});
+	searchInput.addEventListener('input', filterTools);
+	searchInput.addEventListener('keydown', (event) => {
+		if (event.key === 'Escape') {
+			searchInput.value = '';
+			filterTools();
+		}
+	});
+	// Press "/" anywhere to focus the search box.
+	document.addEventListener('keydown', (event) => {
+		const tag = (document.activeElement && document.activeElement.tagName) || '';
+		if (event.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) {
+			event.preventDefault();
+			searchInput.focus();
+		}
+	});
+	filterTools();
 </script>
 
-<div class="mb-20 max-w-xs sm:max-w-md m-auto flex flex-nowrap flex-col sm:flex-row sm:justify-center gap-4">
+<div class="mb-12 max-w-xs sm:max-w-md m-auto flex flex-nowrap flex-col sm:flex-row sm:justify-center gap-4">
 	<div class="w-full sm:w-full">
-		<form id="search-form">
-			<label for="default-search" class="mb-2 text-sm font-medium text-gray-900 sr-only dark:text-white">Search</label>
+		<form id="search-form" role="search">
+			<label for="search" class="mb-2 text-sm font-medium text-gray-900 sr-only dark:text-white">Search tools</label>
 			<div class="relative">
 				<div class="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
 					<svg
@@ -106,12 +78,17 @@ const items = [
 				<input
 					type="search"
 					id="search"
-					class="block w-full p-4 pl-10 text-sm text-gray-900 border border-gray-300 rounded-lg bg-gray-50 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500"
-					placeholder="Search..."
-					required
+					autocomplete="off"
+					class="block w-full p-4 pl-10 pr-12 text-sm text-gray-900 border border-gray-300 rounded-lg bg-gray-50 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500"
+					placeholder="Search tools (e.g. hash, base64, uuid)..."
 				/>
+				<kbd
+					class="hidden sm:inline-block absolute right-3 top-1/2 -translate-y-1/2 px-2 py-0.5 text-xs font-semibold text-gray-500 bg-white border border-gray-300 rounded dark:bg-gray-800 dark:text-gray-400 dark:border-gray-600"
+					aria-hidden="true">/</kbd
+				>
 			</div>
 		</form>
+		<p id="tool-count" class="mt-2 text-sm text-center text-gray-500 dark:text-gray-400" aria-live="polite"></p>
 	</div>
 </div>
 
@@ -119,17 +96,8 @@ const items = [
 	<div class="absolute inset-0 bg-primary-50 dark:bg-slate-800 pointer-events-none" aria-hidden="true"></div>
 	<div class="relative max-w-6xl mx-auto px-4 sm:px-6">
 		<div class="py-4 pt-8 sm:py-6 lg:py-8 lg:pt-12 text-center">
-			<!-- <div class="mb-8 text-center">
-				<p class="text-base text-primary-600 dark:text-primary-200 font-semibold tracking-wide uppercase">Components</p>
-				<h2 class="text-4xl md:text-5xl font-bold leading-tighter tracking-tighter mb-4 font-heading">
-					Most used widgets
-				</h2>
-				<p class="max-w-3xl mx-auto text-center text-xl text-gray-600 dark:text-slate-400">
-					Provides frequently used components for building websites using Tailwind CSS
-				</p>
-			</div> -->
 			<div id="no-results" class="hidden text-center py-4 lg:px-4">
-				<a href="https://github.com/cloudhelvetica/tooli" target="_blank">
+				<a href="https://github.com/cloudhelvetica/tooli/issues" target="_blank" rel="noopener">
 					<div
 						class="p-2 bg-indigo-800 items-center text-indigo-100 leading-none lg:rounded-full flex lg:inline-flex"
 						role="alert"
@@ -138,7 +106,7 @@ const items = [
 							<Icon name="subway:missing" style="width: 18px; height:18px" />
 						</span>
 						<span class="font-semibold mr-2 text-left flex-auto"
-							>No tools match your search query, consider contributing it?</span
+							>No tools match your search query, consider suggesting or contributing it?</span
 						>
 						<svg class="fill-current opacity-75 h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"
 							><path d="M12.95 10.707l.707-.707L8 4.343 6.586 5.757 10.828 10l-4.242 4.243L8 15.657l4.95-4.95z"></path>
@@ -146,14 +114,17 @@ const items = [
 					</div>
 				</a>
 			</div>
-			<div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3 items-start my-12 dark:text-white">
+			<div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3 items-stretch my-12 dark:text-white text-left">
 				{
-					items.map(({ title, description, icon, slug }) => (
-						<a class="box" href={slug}>
-							<div class="relative flex flex-col p-6 bg-white dark:bg-slate-900 rounded shadow-xl hover:shadow-lg transition dark:border dark:border-slate-800">
+					items.map(({ title, description, icon, href, category, search }) => (
+						<a class="group block h-full" href={href} data-tool-card data-search={search}>
+							<div class="relative flex flex-col h-full p-6 bg-white dark:bg-slate-900 rounded shadow-xl group-hover:shadow-lg group-hover:-translate-y-0.5 group-focus:ring-4 group-focus:ring-primary-300 transition dark:border dark:border-slate-800">
 								<div class="flex items-center mb-4">
-									<Icon name={icon} class="w-12 h-12" />
-									<div class="ml-4 text-xl font-bold">{title}</div>
+									<Icon name={icon} class="w-12 h-12 shrink-0 text-primary-600 dark:text-primary-400" />
+									<div class="ml-4">
+										<div class="text-xl font-bold">{title}</div>
+										<div class="text-xs uppercase tracking-wide text-gray-400 dark:text-gray-500">{category}</div>
+									</div>
 								</div>
 								<p class="text-gray-500 dark:text-gray-400 text-md">{description}</p>
 							</div>

@@ -1,5 +1,5 @@
 ---
-import Error from '~/components/atoms/Error.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
 ---
 
 <script>
@@ -14,26 +14,41 @@ import Error from '~/components/atoms/Error.astro';
 		resultContainer.innerHTML = '';
 	}
 
+	function showError(message) {
+		errorAlert.querySelector('[data-error-body]').textContent = message;
+		errorAlert.style.display = 'block';
+	}
+
 	function xmlToJson(event) {
 		event.preventDefault();
 		resetPage();
 
-		var input = document.getElementById('input').value.trim();
-		const xmlData = convert.xml2json(input, { compact: false, spaces: 4 });
-
-		resultContainer.appendChild(document.createTextNode(xmlData));
+		const input = document.getElementById('input').value.trim();
+		try {
+			resultContainer.textContent = convert.xml2json(input, { compact: false, spaces: 4 });
+		} catch (e) {
+			showError(`The input is not valid XML: ${e.message}`);
+		}
 	}
 
 	function jsonToXml(event) {
 		event.preventDefault();
 		resetPage();
 
-		var input = document.getElementById('input').value.trim();
-		input = JSON.parse(input);
-		console.log(input);
-		const xmlData = convert.js2xml(input); //, { compact: false, spaces: 4 }); TODO make this a config option
-		console.log(xmlData);
-		resultContainer.appendChild(document.createTextNode(xmlData));
+		let parsed;
+		try {
+			parsed = JSON.parse(document.getElementById('input').value.trim());
+		} catch (e) {
+			showError(`The input is not valid JSON: ${e.message}`);
+			return;
+		}
+		try {
+			// Accept both the verbose ("elements") and compact JSON shapes.
+			const compact = !Object.prototype.hasOwnProperty.call(parsed, 'elements');
+			resultContainer.textContent = convert.js2xml(parsed, { compact, spaces: 4 });
+		} catch (e) {
+			showError(`Could not convert to XML: ${e.message}`);
+		}
 	}
 
 	submitToJsonButton.addEventListener('click', xmlToJson);
@@ -78,9 +93,7 @@ import Error from '~/components/atoms/Error.astro';
 											rows="10"
 											class="w-full px-0 text-sm text-gray-900 bg-white border-0 dark:bg-gray-800 focus:ring-0 dark:text-white dark:placeholder-gray-400"
 											placeholder="Paste your JSON or XML data here.."
-											required
-										>
-										</textarea>
+											required></textarea>
 									</div>
 									<div class="flex items-center justify-between px-3 py-2 border-t dark:border-gray-600">
 										<button
@@ -96,74 +109,29 @@ import Error from '~/components/atoms/Error.astro';
 										>
 											Convert to JSON
 										</button>
-										<!-- <div class="flex pl-0 space-x-1 sm:pl-2">
-											<button
-												type="button"
-												class="inline-flex justify-center p-2 text-gray-500 rounded cursor-pointer hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-600"
-											>
-												<svg
-													aria-hidden="true"
-													class="w-5 h-5"
-													fill="currentColor"
-													viewBox="0 0 20 20"
-													xmlns="http://www.w3.org/2000/svg"
-													><path
-														fill-rule="evenodd"
-														d="M8 4a3 3 0 00-3 3v4a5 5 0 0010 0V7a1 1 0 112 0v4a7 7 0 11-14 0V7a5 5 0 0110 0v4a3 3 0 11-6 0V7a1 1 0 012 0v4a1 1 0 102 0V7a3 3 0 00-3-3z"
-														clip-rule="evenodd"></path>
-												</svg>
-												<span class="sr-only">Attach file</span>
-											</button>
-											<button
-												type="button"
-												class="inline-flex justify-center p-2 text-gray-500 rounded cursor-pointer hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-600"
-											>
-												<svg
-													aria-hidden="true"
-													class="w-5 h-5"
-													fill="currentColor"
-													viewBox="0 0 20 20"
-													xmlns="http://www.w3.org/2000/svg"
-													><path
-														fill-rule="evenodd"
-														d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z"
-														clip-rule="evenodd"></path>
-												</svg>
-												<span class="sr-only">Set location</span>
-											</button>
-											<button
-												type="button"
-												class="inline-flex justify-center p-2 text-gray-500 rounded cursor-pointer hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-white dark:hover:bg-gray-600"
-											>
-												<svg
-													aria-hidden="true"
-													class="w-5 h-5"
-													fill="currentColor"
-													viewBox="0 0 20 20"
-													xmlns="http://www.w3.org/2000/svg"
-													><path
-														fill-rule="evenodd"
-														d="M4 3a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V5a2 2 0 00-2-2H4zm12 12H4l4-8 3 6 2-4 3 6z"
-														clip-rule="evenodd"></path>
-												</svg>
-												<span class="sr-only">Upload image</span>
-											</button>
-										</div> -->
 									</div>
 								</div>
 							</form>
 						</div>
 					</div>
 
-					<Error>
-						<p slot="header">Invalid Input</p>
-						<p slot="body">The string you have input is not valid Json.</p>
-					</Error>
+					<div
+						id="error"
+						class="bg-orange-100 border-t border-b border-orange-500 text-orange-700 px-4 py-3 mb-4 text-left"
+						role="alert"
+					>
+						<p class="font-bold">Invalid Input</p>
+						<p class="text-sm" data-error-body></p>
+					</div>
 
 					<div
 						class="p-4 w-full mb-4 border border-gray-200 rounded-lg bg-gray-50 dark:bg-gray-700 dark:border-gray-600"
 					>
-						<div id="result" class="w-full text-left"></div>
+						<div class="flex justify-between items-center mb-2">
+							<span class="tool-label">Output</span>
+							<CopyButton target="#result" />
+						</div>
+						<pre id="result" class="w-full text-left tool-mono whitespace-pre-wrap"></pre>
 					</div>
 
 					<div style="margin-top: 75px;">
@@ -174,15 +142,6 @@ import Error from '~/components/atoms/Error.astro';
 								href="https://github.com/nashwaan/xml-js">Github</a
 							>.
 						</p>
-					</div>
-
-					<div style="margin-top: 75px;">
-						<h3 class="font-bold leading-tighter tracking-tighter mb-4 mt-4 font-heading">Roadmap</h3>
-						<ul>
-							<li class="text-gray-600 mb-8 dark:text-slate-400">
-								Implement formatting when displaying the Json and XML conversion outputs.
-							</li>
-						</ul>
 					</div>
 				</div>
 			</div>

@@ -11,6 +11,34 @@ A free and open-source set of developer tools built on the shoulders of giants. 
 
 <br>
 
+## Tools
+
+| Tool | What it does |
+| :--- | :--- |
+| JSON Formatter | Validate, pretty-print and minify JSON with a collapsible tree view |
+| JSON-XML Converter | Convert data between JSON and XML |
+| Base64 | UTF-8 safe Base64 encode/decode, with a URL-safe option |
+| URL Encoding | Percent-encode and decode text |
+| JWT Decoder | Inspect a JSON Web Token's header, claims and expiry |
+| Hashing | MD5, SHA-1, SHA-2, SHA-3, Keccak, BLAKE2b, BLAKE3 and RIPEMD-160, live |
+| Password Generator | Cryptographically random passwords with entropy estimates |
+| UUID Generator | Bulk v4 UUIDs plus a UUID validator |
+| Timestamp Converter | Unix epoch (s/ms/µs) to and from human-readable dates |
+| Number Base Converter | Binary, octal, decimal, hex and any base 2–36 (arbitrary size) |
+| Color Converter | HEX, RGB, HSL and HSV with WCAG contrast checks |
+| Case Converter | camelCase, snake_case, kebab-case, Title Case and more |
+| Character Counter | Characters, words, sentences, character types and reading time |
+| Regex Tester | Live match highlighting, capture groups and replacement preview |
+| DNS Query | Look up DNS records over DNS-over-HTTPS |
+
+### Adding a tool
+
+1. Add an entry to [`src/data/tools.mjs`](src/data/tools.mjs) (slug, title, description, icon, category, keywords). The home page and page metadata are generated from it.
+2. Create `src/pages/<slug>.astro` wrapped in `<Layout slug="<slug>" header>` from `~/layouts/ToolLayout.astro`.
+3. Use the shared `tool-*` classes from `src/assets/styles/base.css` and `<CopyButton target="#output-id" />` for outputs.
+
+<br>
+
 <details open>
 <summary>Table of Contents</summary>
 

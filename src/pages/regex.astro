@@ -1,0 +1,288 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+
+const flags = [
+	{ flag: 'g', title: 'global — find all matches' },
+	{ flag: 'i', title: 'ignore case' },
+	{ flag: 'm', title: 'multiline — ^ and $ match at line breaks' },
+	{ flag: 's', title: 'dotAll — . matches newlines' },
+	{ flag: 'u', title: 'unicode' },
+	{ flag: 'y', title: 'sticky — match only at lastIndex' },
+];
+---
+
+<Layout slug="regex" header>
+	<div class="tool-panel">
+		<label for="re-pattern" class="tool-label">Regular expression</label>
+		<div class="flex items-center gap-1 tool-mono">
+			<span class="text-gray-500 dark:text-gray-400">/</span>
+			<input
+				id="re-pattern"
+				type="text"
+				class="tool-input tool-mono"
+				placeholder="e.g. \d+"
+				spellcheck="false"
+				autocomplete="off"
+			/>
+			<span class="text-gray-500 dark:text-gray-400">/</span>
+			<span id="re-flags-display" class="text-gray-500 dark:text-gray-400 min-w-[3rem]"></span>
+		</div>
+		<div class="flex flex-wrap gap-4 mt-3">
+			{
+				flags.map(({ flag, title }) => (
+					<label class="inline-flex items-center gap-1.5 text-sm text-gray-700 dark:text-gray-300" title={title}>
+						<input
+							type="checkbox"
+							data-flag={flag}
+							checked={flag === 'g'}
+							class="rounded border-gray-300 dark:border-gray-600"
+						/>
+						<code>{flag}</code>
+					</label>
+				))
+			}
+		</div>
+		<p id="re-error" class="tool-error hidden mt-3 mb-0" role="alert"></p>
+	</div>
+
+	<div class="tool-panel">
+		<label for="re-text" class="tool-label">Test string</label>
+		<textarea id="re-text" rows="6" class="tool-input tool-mono" spellcheck="false"></textarea>
+	</div>
+
+	<div class="tool-panel">
+		<div class="flex items-center justify-between mb-2">
+			<span class="tool-label mb-0">Matches</span>
+			<span id="re-count" class="text-sm font-medium text-gray-700 dark:text-gray-300"></span>
+		</div>
+		<div
+			id="re-highlight"
+			class="tool-mono whitespace-pre-wrap p-3 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-600 min-h-[3rem] text-gray-900 dark:text-gray-100"
+		>
+		</div>
+		<div class="overflow-x-auto mt-4">
+			<table class="w-full text-sm text-left">
+				<thead class="text-xs uppercase text-gray-600 dark:text-gray-400">
+					<tr>
+						<th class="py-2 pr-4">#</th>
+						<th class="py-2 pr-4">Index</th>
+						<th class="py-2 pr-4">Match</th>
+						<th class="py-2">Groups</th>
+					</tr>
+				</thead>
+				<tbody id="re-matches" class="divide-y divide-gray-200 dark:divide-gray-600"></tbody>
+			</table>
+		</div>
+		<p id="re-cap-note" class="hidden mt-2 text-xs text-gray-500 dark:text-gray-400"></p>
+	</div>
+
+	<div class="tool-panel">
+		<label for="re-replacement" class="tool-label">Replacement (optional)</label>
+		<input
+			id="re-replacement"
+			type="text"
+			class="tool-input tool-mono"
+			placeholder={'e.g. $1 or $<name>'}
+			spellcheck="false"
+			autocomplete="off"
+		/>
+		<div class="flex items-center justify-between mt-4 mb-2">
+			<span class="tool-label mb-0">Result of <code>text.replace(regex, replacement)</code></span>
+			<CopyButton target="#re-replaced" />
+		</div>
+		<div
+			id="re-replaced"
+			class="tool-mono whitespace-pre-wrap p-3 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-600 min-h-[3rem] text-gray-900 dark:text-gray-100"
+		>
+		</div>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			Test JavaScript regular expressions against sample text. Matches are highlighted live, with each match's position
+			and its numbered and named capture groups listed below. The replacement field supports the usual
+			<code>$1</code>, <code>$&amp;</code> and <code>$&lt;name&gt;</code> patterns.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			The expressions run with your browser's own regex engine, entirely locally; nothing is sent anywhere.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	const MAX_MATCHES = 1000;
+
+	const patternInput = document.getElementById('re-pattern');
+	const flagInputs = Array.from(document.querySelectorAll('input[data-flag]'));
+	const flagsDisplay = document.getElementById('re-flags-display');
+	const textInput = document.getElementById('re-text');
+	const replacementInput = document.getElementById('re-replacement');
+	const errorEl = document.getElementById('re-error');
+	const countEl = document.getElementById('re-count');
+	const highlightEl = document.getElementById('re-highlight');
+	const matchesEl = document.getElementById('re-matches');
+	const capNoteEl = document.getElementById('re-cap-note');
+	const replacedEl = document.getElementById('re-replaced');
+
+	const getFlags = () =>
+		flagInputs
+			.filter((i) => i.checked)
+			.map((i) => i.dataset.flag)
+			.join('');
+
+	// Move past a zero-length match, stepping over a whole surrogate pair in unicode mode.
+	function advanceIndex(text, index, unicode) {
+		if (unicode && index < text.length) {
+			const code = text.charCodeAt(index);
+			if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) return index + 2;
+		}
+		return index + 1;
+	}
+
+	function findMatches(re, text) {
+		const matches = [];
+		const global = re.flags.includes('g');
+		re.lastIndex = 0;
+		while (matches.length < MAX_MATCHES) {
+			const m = re.exec(text);
+			if (!m) break;
+			matches.push(m);
+			if (!global) break;
+			if (m[0].length === 0) re.lastIndex = advanceIndex(text, re.lastIndex, re.unicode);
+		}
+		return matches;
+	}
+
+	function cell(content, className = '') {
+		const td = document.createElement('td');
+		td.className = className;
+		if (content instanceof Node) td.appendChild(content);
+		else td.textContent = content;
+		return td;
+	}
+
+	function valueNode(value) {
+		const span = document.createElement('span');
+		if (value === undefined) {
+			span.textContent = 'undefined';
+			span.className = 'italic text-gray-400';
+		} else {
+			span.textContent = JSON.stringify(value);
+		}
+		return span;
+	}
+
+	function groupsNode(m) {
+		const frag = document.createDocumentFragment();
+		const named = m.groups ? Object.entries(m.groups) : [];
+		const add = (label, value) => {
+			const line = document.createElement('div');
+			const key = document.createElement('span');
+			key.className = 'text-gray-500 dark:text-gray-400';
+			key.textContent = `${label}: `;
+			line.append(key, valueNode(value));
+			frag.appendChild(line);
+		};
+		for (let i = 1; i < m.length; i++) add(`$${i}`, m[i]);
+		for (const [name, value] of named) add(`<${name}>`, value);
+		if (!frag.childNodes.length) frag.appendChild(document.createTextNode('—'));
+		return frag;
+	}
+
+	function renderHighlight(text, matches) {
+		const frag = document.createDocumentFragment();
+		let pos = 0;
+		matches.forEach((m, i) => {
+			if (m[0].length === 0 || m.index < pos) return;
+			if (m.index > pos) frag.appendChild(document.createTextNode(text.slice(pos, m.index)));
+			const mark = document.createElement('mark');
+			mark.className =
+				(i % 2 ? 'bg-amber-300 dark:bg-amber-500' : 'bg-yellow-200 dark:bg-yellow-600') +
+				' text-gray-900 dark:text-white rounded-sm';
+			mark.textContent = m[0];
+			frag.appendChild(mark);
+			pos = m.index + m[0].length;
+		});
+		if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+		highlightEl.replaceChildren(frag);
+	}
+
+	function renderMatchTable(matches) {
+		const frag = document.createDocumentFragment();
+		matches.forEach((m, i) => {
+			const tr = document.createElement('tr');
+			tr.className = 'align-top text-gray-900 dark:text-gray-100';
+			tr.append(
+				cell(String(i + 1), 'py-2 pr-4'),
+				cell(String(m.index), 'py-2 pr-4 tool-mono'),
+				cell(valueNode(m[0]), 'py-2 pr-4 tool-mono'),
+				cell(groupsNode(m), 'py-2 tool-mono')
+			);
+			frag.appendChild(tr);
+		});
+		matchesEl.replaceChildren(frag);
+	}
+
+	function update() {
+		const flags = getFlags();
+		flagsDisplay.textContent = flags;
+		const pattern = patternInput.value;
+		const text = textInput.value;
+
+		errorEl.classList.add('hidden');
+		capNoteEl.classList.add('hidden');
+
+		let re = null;
+		if (pattern) {
+			try {
+				re = new RegExp(pattern, flags);
+			} catch (e) {
+				errorEl.textContent = e.message;
+				errorEl.classList.remove('hidden');
+			}
+		}
+
+		if (!re) {
+			countEl.textContent = pattern ? '' : 'Enter a pattern';
+			highlightEl.textContent = text;
+			matchesEl.replaceChildren();
+			replacedEl.textContent = text;
+			return;
+		}
+
+		const matches = findMatches(re, text);
+		countEl.textContent = `${matches.length}${matches.length >= MAX_MATCHES ? '+' : ''} match${
+			matches.length === 1 ? '' : 'es'
+		}`;
+		if (matches.length >= MAX_MATCHES) {
+			capNoteEl.textContent = `Showing the first ${MAX_MATCHES} matches.`;
+			capNoteEl.classList.remove('hidden');
+		}
+		renderHighlight(text, matches);
+		renderMatchTable(matches);
+
+		re.lastIndex = 0;
+		try {
+			replacedEl.textContent = text.replace(re, replacementInput.value);
+		} catch (e) {
+			replacedEl.textContent = '';
+		}
+	}
+
+	let timer;
+	function scheduleUpdate() {
+		clearTimeout(timer);
+		timer = setTimeout(update, 120);
+	}
+
+	[patternInput, textInput, replacementInput].forEach((el) => el.addEventListener('input', scheduleUpdate));
+	flagInputs.forEach((el) => el.addEventListener('change', update));
+
+	patternInput.value = '(?<user>[\\w.+-]+)@(?<domain>[\\w-]+(?:\\.[\\w-]+)+)';
+	textInput.value =
+		'Contact alice@example.com or bob.smith+dev@mail.example.org.\nInvalid: carol@localhost, @nobody.com';
+	replacementInput.value = '$<user> [at] $<domain>';
+	update();
+</script>

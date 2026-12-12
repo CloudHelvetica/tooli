@@ -1,0 +1,195 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+---
+
+<Layout slug="jwt" header>
+	<div class="tool-panel">
+		<label for="jwt-input" class="tool-label">JSON Web Token</label>
+		<textarea
+			id="jwt-input"
+			rows="5"
+			class="tool-input tool-mono"
+			placeholder="Paste a token: xxxxx.yyyyy.zzzzz"
+			spellcheck="false"
+			autocomplete="off"></textarea>
+		<p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+			The signature is <strong>not verified</strong>. This tool only decodes the token so you can read it; never trust
+			its contents without verifying the signature on your server.
+		</p>
+	</div>
+
+	<div id="jwt-error" class="tool-error hidden" role="alert"></div>
+
+	<div id="jwt-output">
+		<div class="tool-panel">
+			<div class="flex flex-wrap items-center gap-2 mb-2">
+				<span class="text-sm font-medium text-gray-900 dark:text-white">Status</span>
+				<span id="jwt-badge" class="px-2 py-0.5 rounded-full text-xs font-semibold"></span>
+			</div>
+			<dl id="jwt-claims" class="divide-y divide-gray-200 dark:divide-gray-600 text-sm"></dl>
+		</div>
+
+		<div class="grid gap-4 md:grid-cols-2">
+			<div class="tool-panel">
+				<div class="flex items-center justify-between mb-2">
+					<span class="text-sm font-medium text-red-600 dark:text-red-400">Header</span>
+					<CopyButton target="#jwt-header" />
+				</div>
+				<pre id="jwt-header" class="tool-mono whitespace-pre-wrap text-gray-900 dark:text-white"></pre>
+			</div>
+			<div class="tool-panel">
+				<div class="flex items-center justify-between mb-2">
+					<span class="text-sm font-medium text-purple-600 dark:text-purple-400">Payload</span>
+					<CopyButton target="#jwt-payload" />
+				</div>
+				<pre id="jwt-payload" class="tool-mono whitespace-pre-wrap text-gray-900 dark:text-white"></pre>
+			</div>
+		</div>
+
+		<div class="tool-panel">
+			<div class="flex items-center justify-between mb-2">
+				<span class="text-sm font-medium text-blue-600 dark:text-blue-400">Signature (base64url, unverified)</span>
+				<CopyButton target="#jwt-signature" />
+			</div>
+			<div id="jwt-signature" class="tool-mono text-gray-900 dark:text-white"></div>
+		</div>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			A JWT is three base64url-encoded parts separated by dots: a header describing the algorithm, a payload of claims
+			and a signature. This tool decodes the first two and turns the standard time claims (<code>exp</code>,
+			<code>iat</code>, <code>nbf</code>) into readable dates.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			Tokens often grant access to systems, so decoding happens entirely in your browser and nothing is sent anywhere.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	const EXAMPLE =
+		'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkphbmUgRG9lIiwiaWF0IjoxNTE2MjM5MDIyLCJleHAiOjQxMDI0NDQ4MDB9.cPhQ-l9P01aDTrRzkafHQtxMDiLPexAoHHJyZClZABY';
+
+	const input = document.getElementById('jwt-input');
+	const errorBox = document.getElementById('jwt-error');
+	const output = document.getElementById('jwt-output');
+	const headerOut = document.getElementById('jwt-header');
+	const payloadOut = document.getElementById('jwt-payload');
+	const signatureOut = document.getElementById('jwt-signature');
+	const claimsOut = document.getElementById('jwt-claims');
+	const badge = document.getElementById('jwt-badge');
+
+	const BADGE_STYLES = {
+		valid: ['Valid (not expired)', 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'],
+		expired: ['Expired', 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'],
+		notyet: ['Not yet valid', 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200'],
+		noexp: ['No expiry (exp) claim', 'bg-gray-200 text-gray-800 dark:bg-gray-800 dark:text-gray-200'],
+	};
+	const ALL_BADGE_CLASSES = Object.values(BADGE_STYLES)
+		.map(([, classes]) => classes)
+		.join(' ')
+		.split(' ');
+
+	function base64UrlDecode(part, name) {
+		if (!/^[A-Za-z0-9_-]*$/.test(part))
+			throw new Error(`The ${name} contains characters that are not valid base64url.`);
+		let base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+		if (base64.length % 4 === 1) throw new Error(`The ${name} has an invalid base64url length.`);
+		base64 += '='.repeat((4 - (base64.length % 4)) % 4);
+		const binary = atob(base64);
+		const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+		return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+	}
+
+	function decodeJsonPart(part, name) {
+		let text;
+		try {
+			text = base64UrlDecode(part, name);
+		} catch (error) {
+			throw new Error(error.message.startsWith('The ') ? error.message : `The ${name} is not valid UTF-8 text.`);
+		}
+		try {
+			return JSON.parse(text);
+		} catch (error) {
+			throw new Error(`The ${name} does not decode to valid JSON.`);
+		}
+	}
+
+	function formatDate(seconds) {
+		const date = new Date(seconds * 1000);
+		if (Number.isNaN(date.getTime())) return 'invalid date';
+		return `${date.toISOString()} (${date.toLocaleString()})`;
+	}
+
+	function addClaim(label, value) {
+		const row = document.createElement('div');
+		row.className = 'py-1.5 grid grid-cols-1 sm:grid-cols-[10rem_1fr] gap-1';
+		const dt = document.createElement('dt');
+		dt.className = 'text-gray-500 dark:text-gray-400';
+		dt.textContent = label;
+		const dd = document.createElement('dd');
+		dd.className = 'tool-mono text-gray-900 dark:text-white';
+		dd.textContent = value;
+		row.append(dt, dd);
+		claimsOut.append(row);
+	}
+
+	function setBadge(kind) {
+		const [text, classes] = BADGE_STYLES[kind];
+		badge.classList.remove(...ALL_BADGE_CLASSES);
+		badge.classList.add(...classes.split(' '));
+		badge.textContent = text;
+	}
+
+	function decode() {
+		const token = input.value.trim().replace(/^Bearer\s+/i, '');
+		errorBox.classList.add('hidden');
+		if (!token) {
+			output.classList.add('hidden');
+			return;
+		}
+		try {
+			const parts = token.split('.');
+			if (parts.length !== 3) {
+				throw new Error(
+					`A JWT has 3 dot-separated parts, this has ${parts.length}.` +
+						(parts.length === 5 ? ' It looks like an encrypted JWE, which cannot be decoded without the key.' : '')
+				);
+			}
+			const header = decodeJsonPart(parts[0], 'header');
+			const payload = decodeJsonPart(parts[1], 'payload');
+
+			headerOut.textContent = JSON.stringify(header, null, 2);
+			payloadOut.textContent = JSON.stringify(payload, null, 2);
+			signatureOut.textContent = parts[2] || '(empty: unsigned token, alg "none")';
+
+			claimsOut.replaceChildren();
+			if (header && header.alg) addClaim('Algorithm (alg)', String(header.alg));
+			const now = Date.now() / 1000;
+			const claims = payload && typeof payload === 'object' ? payload : {};
+			if (typeof claims.iat === 'number') addClaim('Issued at (iat)', formatDate(claims.iat));
+			if (typeof claims.nbf === 'number') addClaim('Not before (nbf)', formatDate(claims.nbf));
+			if (typeof claims.exp === 'number') addClaim('Expires (exp)', formatDate(claims.exp));
+			if (claims.iss !== undefined) addClaim('Issuer (iss)', String(claims.iss));
+			if (claims.sub !== undefined) addClaim('Subject (sub)', String(claims.sub));
+			if (claims.aud !== undefined) addClaim('Audience (aud)', [].concat(claims.aud).join(', '));
+
+			if (typeof claims.nbf === 'number' && now < claims.nbf) setBadge('notyet');
+			else if (typeof claims.exp === 'number') setBadge(now >= claims.exp ? 'expired' : 'valid');
+			else setBadge('noexp');
+
+			output.classList.remove('hidden');
+		} catch (error) {
+			errorBox.textContent = error.message;
+			errorBox.classList.remove('hidden');
+			output.classList.add('hidden');
+		}
+	}
+
+	input.addEventListener('input', decode);
+	input.value = EXAMPLE;
+	decode();
+</script>

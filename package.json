@@ -50,7 +50,6 @@
   "dependencies": {
     "@noble/hashes": "^1.3.0",
     "buffer": "^6.0.3",
-    "bytebuffer": "^5.0.1",
     "dgram-browserify": "^0.0.13",
     "dohjs": "^0.3.3",
     "http-browserify": "^1.7.0",

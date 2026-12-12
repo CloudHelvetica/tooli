@@ -11,15 +11,34 @@
 		@apply border-none shadow-none text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white;
 	}
 
+	/* Shared building blocks for tool pages */
+	.tool-panel {
+		@apply w-full p-4 mb-4 border border-gray-200 rounded-lg bg-gray-50 dark:bg-gray-700 dark:border-gray-600;
+	}
+	.tool-label {
+		@apply block mb-1 text-sm font-medium text-gray-900 dark:text-white;
+	}
+	.tool-input {
+		@apply block w-full p-2.5 text-sm text-gray-900 bg-white border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-800 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500;
+	}
+	.tool-mono {
+		@apply font-mono text-sm break-all;
+	}
+	.tool-btn {
+		@apply inline-flex items-center py-2.5 px-4 text-xs font-medium text-center text-white bg-blue-700 rounded-lg focus:ring-4 focus:ring-blue-200 dark:focus:ring-blue-900 hover:bg-blue-800;
+	}
+	.tool-error {
+		@apply bg-orange-100 border-t border-b border-orange-500 text-orange-700 px-4 py-3 mb-4 text-sm;
+	}
+
 	.btn-primary {
 		@apply font-semibold bg-primary-600 text-white border-primary-600 hover:bg-primary-800 hover:border-primary-800 hover:text-white dark:text-white dark:bg-primary-700 dark:border-primary-700 dark:hover:border-primary-900 dark:hover:bg-primary-900;
 	}
 }
 
 .dropdown:hover .dropdown-menu {
-  display: block;
+	display: block;
 }
-
 
 [astro-icon].icon-light > * {
 	stroke-width: 1.2;

@@ -1,0 +1,42 @@
+---
+import Layout from '~/layouts/PageLayout.astro';
+import { SITE } from '~/config.mjs';
+import { getTool } from '~/data/tools.mjs';
+import { getCanonical, withBase } from '~/utils/permalinks';
+
+// Wraps every tool page: sets a per-tool <title>/description and, with `header`, renders the standard heading.
+const { slug, header = false } = Astro.props;
+const tool = getTool(slug);
+
+const meta = {
+	title: `${tool.title} — ${SITE.name}`,
+	description: `${tool.description}. Free, open-source and runs entirely in your browser.`,
+	canonical: getCanonical(withBase(slug)),
+};
+---
+
+<Layout {meta}>
+	{
+		header ? (
+			<section>
+				<div class="max-w-6xl mx-auto px-4 sm:px-6">
+					<div class="py-12 md:py-20">
+						<div class="text-center pb-10 md:pb-16 max-w-5xl mx-auto">
+							<h1 class="text-5xl md:text-[3.50rem] font-bold leading-tighter tracking-tighter mb-4 font-heading">
+								{tool.title}
+							</h1>
+							<div class="max-w-3xl mx-auto">
+								<p class="text-xl text-gray-600 mb-8 dark:text-slate-400">{tool.description}.</p>
+								<div class="text-left">
+									<slot />
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</section>
+		) : (
+			<slot />
+		)
+	}
+</Layout>

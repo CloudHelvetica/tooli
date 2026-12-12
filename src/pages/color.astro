@@ -1,0 +1,343 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+
+const outputs = [
+	{ id: 'hex', label: 'HEX' },
+	{ id: 'rgb', label: 'RGB' },
+	{ id: 'hsl', label: 'HSL' },
+	{ id: 'hsv', label: 'HSV' },
+];
+
+const backgrounds = [
+	{ id: 'white', label: 'On white', bg: '#ffffff' },
+	{ id: 'black', label: 'On black', bg: '#000000' },
+];
+
+const checkerboard =
+	'background-color:#fff;background-image:linear-gradient(45deg,#ccc 25%,transparent 25%),linear-gradient(-45deg,#ccc 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#ccc 75%),linear-gradient(-45deg,transparent 75%,#ccc 75%);background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0;';
+---
+
+<Layout slug="color" header>
+	<div class="tool-panel">
+		<label for="color-input" class="tool-label">Color</label>
+		<div class="flex gap-2 items-center">
+			<input
+				id="color-input"
+				type="text"
+				class="tool-input tool-mono"
+				placeholder="#1d4ed8, rgb(29 78 216), hsl(224 76% 48%), rebeccapurple…"
+				spellcheck="false"
+				autocomplete="off"
+			/>
+			<input
+				id="color-picker"
+				type="color"
+				class="h-10 w-14 shrink-0 p-1 bg-white border border-gray-300 rounded-lg cursor-pointer dark:bg-gray-800 dark:border-gray-600"
+				aria-label="Pick a color"
+			/>
+		</div>
+		<p id="color-error" class="tool-error hidden mt-3 mb-0" role="alert"></p>
+	</div>
+
+	<div class="grid gap-4 md:grid-cols-2">
+		<div class="tool-panel">
+			<span class="tool-label">Preview</span>
+			<div class="rounded-lg overflow-hidden border border-gray-200 dark:border-gray-600" style={checkerboard}>
+				<div id="color-swatch" class="h-40 flex items-center justify-center">
+					<span id="color-swatch-label" class="tool-mono text-lg font-semibold"></span>
+				</div>
+			</div>
+		</div>
+
+		<div class="tool-panel divide-y divide-gray-200 dark:divide-gray-600 py-0">
+			{
+				outputs.map(({ id, label }) => (
+					<div class="grid grid-cols-[3.5rem_1fr_auto] gap-3 items-center py-3">
+						<span class="text-sm font-medium text-gray-900 dark:text-white">{label}</span>
+						<span id={`color-out-${id}`} class="tool-mono text-gray-900 dark:text-gray-100" />
+						<CopyButton target={`#color-out-${id}`} />
+					</div>
+				))
+			}
+		</div>
+	</div>
+
+	<div class="tool-panel">
+		<span class="tool-label mb-3">WCAG contrast</span>
+		<div class="grid gap-4 sm:grid-cols-2">
+			{
+				backgrounds.map(({ id, label, bg }) => (
+					<div class="rounded-lg border border-gray-200 dark:border-gray-600 overflow-hidden">
+						<div id={`contrast-sample-${id}`} class="px-4 py-5 text-center" style={`background-color:${bg}`}>
+							<span class="text-2xl font-bold">Aa</span> <span class="text-base">Sample text</span>
+						</div>
+						<div class="p-3 bg-white dark:bg-gray-800">
+							<div class="flex items-baseline justify-between mb-2">
+								<span class="text-sm text-gray-700 dark:text-gray-300">{label}</span>
+								<span id={`contrast-ratio-${id}`} class="tool-mono font-semibold text-gray-900 dark:text-white" />
+							</div>
+							<div id={`contrast-badges-${id}`} class="flex flex-wrap gap-1.5" />
+						</div>
+					</div>
+				))
+			}
+		</div>
+		<p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+			AA requires 4.5:1 for normal text and 3:1 for large text; AAA requires 7:1 and 4.5:1. Semi-transparent colors are
+			blended onto each background first.
+		</p>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			Paste a color in HEX, RGB, HSL or any CSS color name to convert it between formats, preview it, and check whether
+			it has enough contrast against white or black text backgrounds to meet the WCAG accessibility guidelines.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			Everything runs locally in your browser; nothing you enter is sent anywhere.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	const input = document.getElementById('color-input');
+	const picker = document.getElementById('color-picker');
+	const errorEl = document.getElementById('color-error');
+	const swatch = document.getElementById('color-swatch');
+	const swatchLabel = document.getElementById('color-swatch-label');
+	const BACKGROUNDS = { white: { r: 255, g: 255, b: 255 }, black: { r: 0, g: 0, b: 0 } };
+
+	const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+	const round = (v, digits = 0) => {
+		const f = 10 ** digits;
+		return Math.round(v * f) / f;
+	};
+	const hex2 = (n) => Math.round(n).toString(16).padStart(2, '0');
+
+	function parseNumber(token) {
+		if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?%?$/i.test(token)) throw new Error('bad number');
+		return parseFloat(token);
+	}
+
+	function parseAlpha(token) {
+		if (token === undefined) return 1;
+		const v = parseNumber(token);
+		return clamp(token.endsWith('%') ? v / 100 : v, 0, 1);
+	}
+
+	function parseHue(token) {
+		const m = token.match(/^(.*?)(deg|grad|rad|turn)?$/i);
+		const v = parseNumber(m[1]);
+		const unit = (m[2] || 'deg').toLowerCase();
+		const deg = unit === 'turn' ? v * 360 : unit === 'rad' ? (v * 180) / Math.PI : unit === 'grad' ? v * 0.9 : v;
+		return ((deg % 360) + 360) % 360;
+	}
+
+	// Split "a, b, c, d" or "a b c / d" into [a, b, c, d?].
+	function splitArgs(body) {
+		const [main, alpha, ...rest] = body.split('/');
+		if (rest.length) throw new Error('bad args');
+		const parts = main
+			.trim()
+			.split(/\s*,\s*|\s+/)
+			.filter(Boolean);
+		if (alpha !== undefined) {
+			if (parts.length !== 3) throw new Error('bad args');
+			parts.push(alpha.trim());
+		}
+		if (parts.length < 3 || parts.length > 4) throw new Error('bad args');
+		return parts;
+	}
+
+	function hslToRgb(h, s, l) {
+		s /= 100;
+		l /= 100;
+		const k = (n) => (n + h / 30) % 12;
+		const a = s * Math.min(l, 1 - l);
+		const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+		return { r: f(0) * 255, g: f(8) * 255, b: f(4) * 255 };
+	}
+
+	function rgbToHsl({ r, g, b }) {
+		r /= 255;
+		g /= 255;
+		b /= 255;
+		const max = Math.max(r, g, b);
+		const min = Math.min(r, g, b);
+		const d = max - min;
+		const l = (max + min) / 2;
+		let h = 0;
+		let s = 0;
+		if (d !== 0) {
+			s = d / (1 - Math.abs(2 * l - 1));
+			if (max === r) h = ((g - b) / d) % 6;
+			else if (max === g) h = (b - r) / d + 2;
+			else h = (r - g) / d + 4;
+			h = (h * 60 + 360) % 360;
+		}
+		return { h, s: s * 100, l: l * 100 };
+	}
+
+	function rgbToHsv({ r, g, b }) {
+		r /= 255;
+		g /= 255;
+		b /= 255;
+		const max = Math.max(r, g, b);
+		const d = max - Math.min(r, g, b);
+		let h = 0;
+		if (d !== 0) {
+			if (max === r) h = ((g - b) / d) % 6;
+			else if (max === g) h = (b - r) / d + 2;
+			else h = (r - g) / d + 4;
+			h = (h * 60 + 360) % 360;
+		}
+		return { h, s: max === 0 ? 0 : (d / max) * 100, v: max * 100 };
+	}
+
+	// Fallback for named colors and other CSS syntaxes: let the browser resolve it via a 1x1 canvas.
+	const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+	function parseWithBrowser(s) {
+		if (/^(inherit|initial|unset|revert|revert-layer|currentcolor)$/.test(s)) return null;
+		if (!window.CSS || !CSS.supports('color', s)) return null;
+		ctx.canvas.width = ctx.canvas.height = 1;
+		ctx.clearRect(0, 0, 1, 1);
+		ctx.fillStyle = s;
+		ctx.fillRect(0, 0, 1, 1);
+		const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+		return { r, g, b, a: a / 255 };
+	}
+
+	function parseColor(raw) {
+		const s = raw.trim().toLowerCase();
+		if (!s) return null;
+
+		let m = s.match(/^#?([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/);
+		if (m) {
+			let h = m[1];
+			if (h.length <= 4) h = [...h].map((c) => c + c).join('');
+			return {
+				r: parseInt(h.slice(0, 2), 16),
+				g: parseInt(h.slice(2, 4), 16),
+				b: parseInt(h.slice(4, 6), 16),
+				a: h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1,
+			};
+		}
+
+		try {
+			m = s.match(/^rgba?\((.*)\)$/);
+			if (m) {
+				const [r, g, b, a] = splitArgs(m[1]);
+				const channel = (t) => clamp(t.endsWith('%') ? parseNumber(t) * 2.55 : parseNumber(t), 0, 255);
+				return { r: channel(r), g: channel(g), b: channel(b), a: parseAlpha(a) };
+			}
+			m = s.match(/^hsla?\((.*)\)$/);
+			if (m) {
+				const [h, sat, light, a] = splitArgs(m[1]);
+				const rgb = hslToRgb(parseHue(h), clamp(parseNumber(sat), 0, 100), clamp(parseNumber(light), 0, 100));
+				return { ...rgb, a: parseAlpha(a) };
+			}
+		} catch (e) {
+			return parseWithBrowser(s);
+		}
+
+		return parseWithBrowser(s);
+	}
+
+	function luminance({ r, g, b }) {
+		const lin = (c) => {
+			c /= 255;
+			return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+		};
+		return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+	}
+
+	function blend(color, bg) {
+		const mix = (c, b) => color.a * c + (1 - color.a) * b;
+		return { r: mix(color.r, bg.r), g: mix(color.g, bg.g), b: mix(color.b, bg.b) };
+	}
+
+	function contrastRatio(a, b) {
+		const [l1, l2] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+		return (l1 + 0.05) / (l2 + 0.05);
+	}
+
+	function badge(label, pass) {
+		const el = document.createElement('span');
+		el.className = `px-2 py-0.5 rounded text-xs font-semibold ${
+			pass
+				? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200'
+				: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200'
+		}`;
+		el.textContent = `${pass ? '✓' : '✗'} ${label}`;
+		return el;
+	}
+
+	function render(color) {
+		const { r, g, b, a } = color;
+		const opaque = a >= 1;
+		const ri = Math.round(r);
+		const gi = Math.round(g);
+		const bi = Math.round(b);
+		const ar = round(a, 3);
+		const hsl = rgbToHsl(color);
+		const hsv = rgbToHsv(color);
+		const hex6 = `#${hex2(r)}${hex2(g)}${hex2(b)}`;
+
+		const values = {
+			hex: opaque ? hex6 : `${hex6}${hex2(a * 255)}`,
+			rgb: opaque ? `rgb(${ri}, ${gi}, ${bi})` : `rgba(${ri}, ${gi}, ${bi}, ${ar})`,
+			hsl: opaque
+				? `hsl(${round(hsl.h)}, ${round(hsl.s)}%, ${round(hsl.l)}%)`
+				: `hsla(${round(hsl.h)}, ${round(hsl.s)}%, ${round(hsl.l)}%, ${ar})`,
+			hsv: `hsv(${round(hsv.h)}, ${round(hsv.s)}%, ${round(hsv.v)}%)`,
+		};
+		for (const [id, value] of Object.entries(values)) {
+			document.getElementById(`color-out-${id}`).textContent = value;
+		}
+
+		const css = `rgba(${ri}, ${gi}, ${bi}, ${ar})`;
+		swatch.style.backgroundColor = css;
+		swatchLabel.textContent = values.hex;
+		const onWhite = blend(color, BACKGROUNDS.white);
+		swatchLabel.style.color =
+			contrastRatio(onWhite, BACKGROUNDS.white) > contrastRatio(onWhite, BACKGROUNDS.black) ? '#ffffff' : '#000000';
+		picker.value = hex6;
+
+		for (const [id, bg] of Object.entries(BACKGROUNDS)) {
+			const ratio = contrastRatio(blend(color, bg), bg);
+			document.getElementById(`contrast-sample-${id}`).style.color = css;
+			document.getElementById(`contrast-ratio-${id}`).textContent = `${round(ratio, 2).toFixed(2)}:1`;
+			document
+				.getElementById(`contrast-badges-${id}`)
+				.replaceChildren(
+					badge('AA', ratio >= 4.5),
+					badge('AA Large', ratio >= 3),
+					badge('AAA', ratio >= 7),
+					badge('AAA Large', ratio >= 4.5)
+				);
+		}
+	}
+
+	function update() {
+		const color = parseColor(input.value);
+		if (!color) {
+			const raw = input.value.trim();
+			errorEl.textContent = `"${raw}" is not a color this tool understands. Try #rrggbb, rgb(), hsl() or a CSS color name.`;
+			errorEl.classList.toggle('hidden', !raw);
+			return;
+		}
+		errorEl.classList.add('hidden');
+		render(color);
+	}
+
+	input.addEventListener('input', update);
+	picker.addEventListener('input', () => {
+		input.value = picker.value;
+		update();
+	});
+
+	input.value = '#1d4ed8';
+	update();
+</script>

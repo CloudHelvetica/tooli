@@ -1,4 +1,5 @@
 ---
+import { withBase } from '~/utils/permalinks';
 ---
 
 <section class="flex items-center h-full p-16">
@@ -10,9 +11,9 @@
 			</h2>
 			<p class="text-3xl font-semibold md:text-3xl">Sorry, we couldn't find this page.</p>
 			<p class="mt-4 mb-8 text-lg text-gray-600 dark:text-slate-400">
-				But dont worry, you can find plenty of other things on our homepage.
+				But don't worry, you can find plenty of other things on our homepage.
 			</p>
-			<a rel="noopener noreferrer" href="/" class="btn ml-4">Back to homepage</a>
+			<a rel="noopener noreferrer" href={withBase()} class="btn ml-4">Back to homepage</a>
 		</div>
 	</div>
 </section>

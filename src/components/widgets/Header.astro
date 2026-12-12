@@ -3,6 +3,7 @@ import { Icon } from 'astro-icon';
 import Logo from '~/components/atoms/Logo.astro';
 import ToggleMenu from '~/components/core/ToggleMenu.astro';
 import ToggleTheme from '~/components/core/ToggleTheme.astro';
+import { withBase } from '~/utils/permalinks';
 ---
 
 <header
@@ -11,7 +12,7 @@ import ToggleTheme from '~/components/core/ToggleTheme.astro';
 >
 	<div class="py-3 px-3 mx-auto w-full md:flex md:justify-between max-w-6xl md:px-4">
 		<div class="flex justify-between">
-			<a class="flex items-center" href="/">
+			<a class="flex items-center" href={withBase()} aria-label="TooliTools home">
 				<Logo />
 			</a>
 			<div class="flex items-center md:hidden">
@@ -61,6 +62,20 @@ import ToggleTheme from '~/components/core/ToggleTheme.astro';
 				<li class="md:hidden">
 					<a
 						class="font-bold hover:text-gray-900 dark:hover:text-white px-4 py-3 flex items-center transition duration-150 ease-in-out"
+						href={withBase()}
+						>All tools
+					</a>
+				</li>
+				<li class="md:hidden">
+					<a
+						class="font-bold hover:text-gray-900 dark:hover:text-white px-4 py-3 flex items-center transition duration-150 ease-in-out"
+						href={withBase('roadmap')}
+						>Roadmap
+					</a>
+				</li>
+				<li class="md:hidden">
+					<a
+						class="font-bold hover:text-gray-900 dark:hover:text-white px-4 py-3 flex items-center transition duration-150 ease-in-out"
 						target="_blank"
 						href="https://github.com/cloudhelvetica/tooli"
 						>Github
@@ -71,9 +86,10 @@ import ToggleTheme from '~/components/core/ToggleTheme.astro';
 				<div class="hidden items-center md:flex">
 					<ToggleTheme iconClass="w-5 h-5" />
 					<a
-						href="/roadmap"
+						href={withBase('roadmap')}
 						class="inline-block text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 focus:outline-none focus:ring-4 focus:ring-gray-200 dark:focus:ring-gray-700 rounded-lg text-sm p-2.5"
 						aria-label="Development Roadmap"
+						title="Development Roadmap"
 					>
 						<Icon name="raphael:roadmap" class="w-5 h-5" />
 					</a>

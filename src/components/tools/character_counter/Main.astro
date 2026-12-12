@@ -1,41 +1,69 @@
 ---
-import { Icon } from 'astro-icon';
+const stats = [
+	{ id: 'chars', label: 'Characters' },
+	{ id: 'chars-no-space', label: 'Characters (no spaces)' },
+	{ id: 'words', label: 'Words' },
+	{ id: 'sentences', label: 'Sentences' },
+	{ id: 'paragraphs', label: 'Paragraphs' },
+	{ id: 'lines', label: 'Lines' },
+	{ id: 'bytes', label: 'Bytes (UTF-8)' },
+	{ id: 'letters', label: 'Letters' },
+	{ id: 'digits', label: 'Digits' },
+	{ id: 'whitespace', label: 'Whitespace' },
+	{ id: 'special', label: 'Punctuation & symbols' },
+	{ id: 'reading', label: 'Reading time' },
+	{ id: 'speaking', label: 'Speaking time' },
+];
 ---
 
 <script>
-	const resultsSelectors = {
-		chars: document.querySelector('#result-chars'),
-		words: document.querySelector('#result-words'),
-		lines: document.querySelector('#result-lines'),
-	};
-	const submitButton = document.querySelector('#submit');
 	const inputField = document.getElementById('input');
+	const trimToggle = document.getElementById('trim');
+	const set = (id, value) => (document.getElementById(`result-${id}`).textContent = value);
 
-	function resetPage() {
-		resultsSelectors.chars.innerHTML = '0';
-		resultsSelectors.words.innerHTML = '0';
-		resultsSelectors.lines.innerHTML = '0';
+	// Average adult rates: ~238 words/minute silent reading, ~150 words/minute speaking.
+	function formatDuration(words, wordsPerMinute) {
+		if (!words) return '0 sec';
+		const seconds = Math.max(1, Math.round((words / wordsPerMinute) * 60));
+		if (seconds < 60) return `${seconds} sec`;
+		const minutes = Math.floor(seconds / 60);
+		const rest = seconds % 60;
+		return rest ? `${minutes} min ${rest} sec` : `${minutes} min`;
 	}
 
-	function computeStringStats(event) {
-		event.preventDefault();
-		resetPage();
+	function computeStringStats() {
+		const input = trimToggle.checked ? inputField.value.trim() : inputField.value;
+		// Count user-perceived characters (grapheme clusters) where supported, so emoji count as one.
+		const graphemes =
+			typeof Intl !== 'undefined' && Intl.Segmenter
+				? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(input)).length
+				: Array.from(input).length;
+		const words = (input.match(/[\p{L}\p{N}][\p{L}\p{N}'’_-]*/gu) || []).length;
 
-		var input = inputField.value.trim();
-		console.log(input);
-		resultsSelectors.chars.innerHTML = input.length;
-		resultsSelectors.words.innerHTML = input
-			.replace(/\n/g, ' ')
-			.split(' ')
-			.filter((element) => {
-				return element.trim() !== '';
-			}).length;
-		resultsSelectors.lines.innerHTML = input.split('\n').length;
+		set('chars', graphemes.toLocaleString());
+		set('chars-no-space', Array.from(input.replace(/\s/g, '')).length.toLocaleString());
+		set('words', words.toLocaleString());
+		set('sentences', (input.match(/[^.!?\s][^.!?]*(?:[.!?]+|$)/g) || []).length.toLocaleString());
+		set(
+			'paragraphs',
+			input
+				.split(/\n\s*\n/)
+				.filter((p) => p.trim())
+				.length.toLocaleString()
+		);
+		set('lines', (input ? input.split(/\r\n|\r|\n/).length : 0).toLocaleString());
+		set('bytes', new TextEncoder().encode(input).length.toLocaleString());
+		set('letters', (input.match(/\p{L}/gu) || []).length.toLocaleString());
+		set('digits', (input.match(/\p{N}/gu) || []).length.toLocaleString());
+		set('whitespace', (input.match(/\s/g) || []).length.toLocaleString());
+		set('special', (input.match(/[\p{P}\p{S}]/gu) || []).length.toLocaleString());
+		set('reading', formatDuration(words, 238));
+		set('speaking', formatDuration(words, 150));
 	}
 
-	submitButton.addEventListener('click', computeStringStats);
-	inputField.addEventListener('keyup', computeStringStats);
-	resetPage();
+	inputField.addEventListener('input', computeStringStats);
+	trimToggle.addEventListener('change', computeStringStats);
+	computeStringStats();
 </script>
 
 <section>
@@ -47,63 +75,37 @@ import { Icon } from 'astro-icon';
 				</h1>
 				<div class="max-w-3xl mx-auto">
 					<p class="text-xl text-gray-600 mb-8 dark:text-slate-400">
-						This tool provides simple statistics over plain-text strings.
+						Live statistics for any text: characters, words, lines, character types and estimated reading time.
 					</p>
-					<div class="max-w-3xl m-auto flex flex-nowrap flex-col sm:flex-row sm:justify-center gap-4">
-						<div class="flex w-full sm:w-full">
-							<form class="w-full sm:w-full">
-								<div
-									class="w-full mb-4 border border-gray-200 rounded-lg bg-gray-50 dark:bg-gray-700 dark:border-gray-600"
-								>
-									<div class="px-4 py-2 bg-white rounded-t-lg dark:bg-gray-800">
-										<label for="input" class="sr-only">Your Data</label>
-										<textarea
-											id="input"
-											rows="10"
-											class="w-full px-0 text-sm text-gray-900 bg-white border-0 dark:bg-gray-800 focus:ring-0 dark:text-white dark:placeholder-gray-400"
-											placeholder="Paste your string here.."
-											required></textarea>
-									</div>
-									<div class="flex items-right justify-between px-3 py-2 border-t dark:border-gray-600">
-										<button
-											type="submit"
-											id="submit"
-											class="inline-flex items-right py-2.5 px-4 text-xs font-medium text-center text-white bg-blue-700 rounded-lg focus:ring-4 focus:ring-blue-200 dark:focus:ring-blue-900 hover:bg-blue-800"
-										>
-											Count
-										</button>
-									</div>
-								</div>
-							</form>
+					<div
+						class="w-full mb-4 border border-gray-200 rounded-lg bg-gray-50 dark:bg-gray-700 dark:border-gray-600 text-left"
+					>
+						<div class="px-4 py-2 bg-white rounded-t-lg dark:bg-gray-800">
+							<label for="input" class="sr-only">Your text</label>
+							<textarea
+								id="input"
+								rows="10"
+								class="w-full px-0 text-sm text-gray-900 bg-white border-0 dark:bg-gray-800 focus:ring-0 dark:text-white dark:placeholder-gray-400"
+								placeholder="Type or paste your text here..."></textarea>
+						</div>
+						<div class="flex items-center px-3 py-2 border-t dark:border-gray-600">
+							<label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+								<input id="trim" type="checkbox" class="rounded" checked /> Ignore leading/trailing whitespace
+							</label>
 						</div>
 					</div>
 
-					<div
-						class="p-4 w-full mb-4 border border-gray-200 rounded-lg bg-gray-50 dark:bg-gray-700 dark:border-gray-600"
-					>
-						<div id="result" class="w-full text-left">
-							<strong><span id="result-chars">0</span></strong> Characters, <strong
-								><span id="result-words">0</span></strong
-							> Words, <strong><span id="result-lines">0</span></strong> Lines
-						</div>
-					</div>
-					<div style="margin-top: 75px;">
-						<h3 class="font-bold leading-tighter tracking-tighter mb-4 mt-4 font-heading">
-							<Icon name="raphael:roadmap" class="w-5 h-5 inline" /> Tool Roadmap
-						</h3>
-						<p class="text-gray-600 dark:text-slate-400">
-							Detailed statistics about the string using the <well>occurences</well> package: <a
-								class="hover:text-primary-600 underline underline-offset-4 decoration-1 decoration-dotted transition ease-in duration-200"
-								href="https://www.npmjs.com/package/occurences">Npm</a
-							>.
-						</p>
-						<p class="text-gray-600 dark:text-slate-400">Count characters including spaces and without spaces</p>
-						<p class="text-gray-600 dark:text-slate-400">
-							Break-down statistics by character type; alphabetical, numerical, or special.
-						</p>
-						<p class="text-gray-600 dark:text-slate-400">Estimated Reading Time.</p>
-						<p class="text-gray-600 dark:text-slate-400">Estimated Speaking Time.</p>
-						<p class="text-gray-600 dark:text-slate-400">Toggle on/off initial input whitespace trim.</p>
+					<div id="result" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 text-left" aria-live="polite">
+						{
+							stats.map(({ id, label }) => (
+								<div class="tool-panel !mb-0">
+									<div class="text-2xl font-bold text-gray-900 dark:text-white" id={`result-${id}`}>
+										0
+									</div>
+									<div class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</div>
+								</div>
+							))
+						}
 					</div>
 				</div>
 			</div>

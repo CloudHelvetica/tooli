@@ -1,16 +1,16 @@
 ---
 import { SITE } from '~/config.mjs';
 import Layout from '~/layouts/PageLayout.astro';
-import { getCanonical, getHomePermalink } from '~/utils/permalinks';
+import { getCanonical, withBase } from '~/utils/permalinks';
 
 import { Picture } from '@astrojs/image/components';
 import CallToAction from '~/components/widgets/CallToAction.astro';
 import Hero from '~/components/widgets/Hero.astro';
 
 const meta = {
-	title: SITE.title,
-	description: SITE.description,
-	canonical: getCanonical(getHomePermalink()),
+	title: `Development Roadmap — ${SITE.name}`,
+	description: 'The planned direction of development for TooliTools, the open-source developer toolbelt.',
+	canonical: getCanonical(withBase('roadmap')),
 };
 ---
 
@@ -42,14 +42,29 @@ const meta = {
 		<div class="absolute inset-0 pointer-events-none" aria-hidden="true"></div>
 		<div class="relative max-w-7xl mx-auto px-4 sm:px-6">
 			<div class="text-left pb-10 md:pb-16 max-w-screen-lg mx-auto">
+				<h2 class="text-xl font-bold tracking-tight dark:text-white sm:text-xl mb-2">Recently shipped:</h2>
+				<ul class="roadmap-ul mb-8">
+					<li>
+						New tools: Timestamp converter, UUID generator, JWT decoder, Password generator, Case converter, Number base
+						converter, Regex tester, Color converter
+					</li>
+					<li>Copy-to-clipboard buttons on tool outputs</li>
+					<li>
+						Keyword search on the home page (press <kbd>/</kbd> to focus, <kbd>Enter</kbd> to open the first match)
+					</li>
+					<li>Hash tool: 14 algorithms computed live (SHA-2, SHA-3, BLAKE2b, BLAKE3, RIPEMD-160 and more)</li>
+					<li>Base64: full UTF-8 support and URL-safe alphabet</li>
+					<li>Character counter: character-type breakdown, reading and speaking time</li>
+				</ul>
 				<h2 class="text-xl font-bold tracking-tight dark:text-white sm:text-xl mb-2">Tools:</h2>
 				<ul class="roadmap-ul">
 					<li>Document converters</li>
-					<li>Formatters</li>
-					<li>Timestamp converter</li>
+					<li>Formatters (SQL, YAML, HTML, CSS)</li>
+					<li>Text diff checker</li>
+					<li>Cron expression explainer</li>
+					<li>HMAC generator</li>
 					<li>Code minify / beautify</li>
 					<li>String escaper</li>
-					<li>Secret vault generator</li>
 					<li>QR generator</li>
 					<li>QR reader</li>
 				</ul>
@@ -67,11 +82,8 @@ const meta = {
 				<ul class="roadmap-ul">
 					<li>Create Favicon</li>
 					<li>Make it easier to self-host (e.g. by adding clear documentation)</li>
-					<li>Copy to Clip board buttons</li>
 					<li>Cleanup unused Astrowind artefacts</li>
-					<li>Better search functionality on home page</li>
 					<li>A transparent way to verify that the content tooli.tools website is not altered</li>
-					<li>On the standard output section add an option to disable bytes and characters of the output</li>
 				</ul>
 			</div>
 		</div>

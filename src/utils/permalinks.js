@@ -41,15 +41,22 @@ export const getPermalink = (slug = '', type = 'page') => {
 
 /** */
 export const getHomePermalink = () => {
-	return SITE.basePathname // TODO 
+	return SITE.basePathname; // TODO
 	const permalink = getPermalink();
 	return permalink !== '/' ? permalink + '/' : permalink;
 };
 
 /** */
-export const getRelativeLink = (link = "") => {
+export const getRelativeLink = (link = '') => {
 	return createPath(basePathname, trimSlash(link));
-}
+};
 
 /** */
 // export const getBlogPermalink = () => getPermalink(BLOG_BASE);
+
+/** Prefix an internal path with the configured base (e.g. "/tooli"), so links work when hosted in a sub-folder. */
+export const withBase = (path = '') => {
+	const base = trimSlash(import.meta.env.BASE_URL || '/');
+	const clean = trimSlash(path);
+	return '/' + [base, clean].filter(Boolean).join('/');
+};

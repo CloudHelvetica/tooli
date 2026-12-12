@@ -1,0 +1,186 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+
+const fields = [
+	{ id: 'bin', base: 2, label: 'Binary (base 2)', placeholder: '0b1010' },
+	{ id: 'oct', base: 8, label: 'Octal (base 8)', placeholder: '0o12' },
+	{ id: 'dec', base: 10, label: 'Decimal (base 10)', placeholder: '10' },
+	{ id: 'hex', base: 16, label: 'Hexadecimal (base 16)', placeholder: '0xA' },
+];
+---
+
+<Layout slug="number-base" header>
+	<div class="tool-panel">
+		<div class="grid gap-4">
+			{
+				fields.map(({ id, base, label, placeholder }) => (
+					<div>
+						<label for={`nb-${id}`} class="tool-label">
+							{label}
+						</label>
+						<div class="flex gap-2 items-center">
+							<input
+								id={`nb-${id}`}
+								data-base={base}
+								type="text"
+								class="tool-input tool-mono"
+								placeholder={placeholder}
+								spellcheck="false"
+								autocomplete="off"
+							/>
+							<CopyButton target={`#nb-${id}`} />
+						</div>
+						<p id={`nb-err-${id}`} class="tool-error hidden mt-2" role="alert" />
+					</div>
+				))
+			}
+		</div>
+		<label class="inline-flex items-center gap-2 mt-4 text-sm text-gray-700 dark:text-gray-300">
+			<input id="nb-uppercase" type="checkbox" class="rounded border-gray-300 dark:border-gray-600" />
+			Uppercase letters (hex &amp; custom base)
+		</label>
+	</div>
+
+	<div class="tool-panel">
+		<div class="grid gap-4 sm:grid-cols-[8rem_1fr]">
+			<div>
+				<label for="nb-custom-base" class="tool-label">Custom base</label>
+				<input id="nb-custom-base" type="number" min="2" max="36" value="36" class="tool-input" />
+			</div>
+			<div>
+				<label for="nb-custom" class="tool-label">Value in custom base</label>
+				<div class="flex gap-2 items-center">
+					<input id="nb-custom" type="text" class="tool-input tool-mono" spellcheck="false" autocomplete="off" />
+					<CopyButton target="#nb-custom" />
+				</div>
+			</div>
+		</div>
+		<p id="nb-err-custom" class="tool-error hidden mt-2" role="alert"></p>
+	</div>
+
+	<div class="tool-panel text-sm text-gray-700 dark:text-gray-300">
+		<span class="font-medium text-gray-900 dark:text-white">Bit length:</span>
+		<span id="nb-bits" class="tool-mono">–</span>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			Type into any field and the others update instantly. Values use arbitrary-precision integers, so numbers far
+			beyond 64 bits convert exactly. Optional <code>0b</code>, <code>0o</code> and <code>0x</code> prefixes, a leading minus
+			sign, and <code>_</code> or space digit separators are accepted.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			Everything runs locally in your browser; nothing you type is sent anywhere.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz';
+	const PREFIXES = { 2: /^0b/i, 8: /^0o/i, 16: /^0x/i };
+	const NATIVE_PREFIX = { 2: '0b', 8: '0o', 10: '', 16: '0x' };
+
+	const fieldInputs = Array.from(document.querySelectorAll('input[data-base]'));
+	const customBaseInput = document.getElementById('nb-custom-base');
+	const customInput = document.getElementById('nb-custom');
+	const uppercaseInput = document.getElementById('nb-uppercase');
+	const bitsOutput = document.getElementById('nb-bits');
+
+	let current = null; // BigInt or null when empty
+
+	// Parse a string in the given base into a BigInt. Returns null for empty input; throws on invalid digits.
+	function parseBig(raw, base) {
+		let s = raw.trim().replace(/[_\s]/g, '');
+		if (!s) return null;
+		let negative = false;
+		if (s[0] === '-' || s[0] === '+') {
+			negative = s[0] === '-';
+			s = s.slice(1);
+		}
+		if (PREFIXES[base]) s = s.replace(PREFIXES[base], '');
+		if (!s) throw new Error('Enter at least one digit.');
+		const allowed = DIGITS.slice(0, base);
+		const lowered = s.toLowerCase();
+		for (const ch of lowered) {
+			if (!allowed.includes(ch)) throw new Error(`"${ch}" is not a valid base-${base} digit.`);
+		}
+		let value;
+		if (base in NATIVE_PREFIX) {
+			value = BigInt(NATIVE_PREFIX[base] + lowered);
+		} else {
+			const b = BigInt(base);
+			value = 0n;
+			for (const ch of lowered) value = value * b + BigInt(allowed.indexOf(ch));
+		}
+		return negative ? -value : value;
+	}
+
+	function formatBig(value, base) {
+		const text = value < 0n ? '-' + (-value).toString(base) : value.toString(base);
+		return uppercaseInput.checked ? text.toUpperCase() : text;
+	}
+
+	function customBase() {
+		const b = parseInt(customBaseInput.value, 10);
+		return Number.isInteger(b) && b >= 2 && b <= 36 ? b : null;
+	}
+
+	function setError(id, message) {
+		const el = document.getElementById(`nb-err-${id}`);
+		el.textContent = message || '';
+		el.classList.toggle('hidden', !message);
+	}
+
+	// Re-render every field except `source` (so the user's cursor isn't disturbed).
+	function render(source) {
+		for (const input of fieldInputs) {
+			if (input === source) continue;
+			input.value = current === null ? '' : formatBig(current, Number(input.dataset.base));
+			setError(input.id.replace('nb-', ''), '');
+		}
+		if (source !== customInput) {
+			const b = customBase();
+			customInput.value = current === null || b === null ? '' : formatBig(current, b);
+			setError('custom', b === null ? 'Custom base must be a whole number between 2 and 36.' : '');
+		}
+		if (current === null) {
+			bitsOutput.textContent = '–';
+		} else {
+			const magnitude = current < 0n ? -current : current;
+			const bits = magnitude.toString(2).length;
+			const bytes = Math.ceil(bits / 8);
+			bitsOutput.textContent = `${bits} bit${bits === 1 ? '' : 's'} (${bytes} byte${bytes === 1 ? '' : 's'})${
+				current < 0n ? ' — magnitude, sign not included' : ''
+			}`;
+		}
+	}
+
+	function handleInput(input, base, errorId) {
+		try {
+			current = parseBig(input.value, base);
+			setError(errorId, '');
+			render(input);
+		} catch (e) {
+			setError(errorId, e.message);
+		}
+	}
+
+	for (const input of fieldInputs) {
+		const base = Number(input.dataset.base);
+		const errorId = input.id.replace('nb-', '');
+		input.addEventListener('input', () => handleInput(input, base, errorId));
+	}
+
+	customInput.addEventListener('input', () => {
+		const b = customBase();
+		if (b === null) return setError('custom', 'Custom base must be a whole number between 2 and 36.');
+		handleInput(customInput, b, 'custom');
+	});
+	customBaseInput.addEventListener('input', () => render(null));
+	uppercaseInput.addEventListener('change', () => render(null));
+
+	current = 255n;
+	render(null);
+</script>

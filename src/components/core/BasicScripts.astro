@@ -25,6 +25,33 @@
 		}
 	}
 
+	// Copy-to-clipboard for any <button data-copy-target="#selector"> (see atoms/CopyButton.astro)
+	document.addEventListener('click', function (event) {
+		const button = event.target.closest && event.target.closest('[data-copy-target]');
+		if (!button) return;
+		const target = document.querySelector(button.getAttribute('data-copy-target'));
+		if (!target) return;
+		const text = 'value' in target && target.tagName !== 'BUTTON' ? target.value : target.innerText;
+		const label = button.querySelector('[data-copy-label]');
+		const original = label ? label.textContent : '';
+		const done = function (message) {
+			if (!label) return;
+			label.textContent = message;
+			setTimeout(function () {
+				label.textContent = original;
+			}, 1500);
+		};
+		if (!text) return done('Nothing to copy');
+		navigator.clipboard.writeText(text).then(
+			function () {
+				done('Copied!');
+			},
+			function () {
+				done('Copy failed');
+			}
+		);
+	});
+
 	window.onload = function () {
 		attachEvent('[data-aw-toggle-menu]', 'click', function (elem) {
 			elem.classList.toggle('expanded');

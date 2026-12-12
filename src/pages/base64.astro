@@ -1,17 +1,8 @@
 ---
-import { SITE } from '~/config.mjs';
-import Layout from '~/layouts/PageLayout.astro';
-import { getCanonical, getHomePermalink } from '~/utils/permalinks';
-
+import Layout from '~/layouts/ToolLayout.astro';
 import Main from '~/components/tools/base64/Main.astro';
-
-const meta = {
-	title: SITE.title,
-	description: SITE.description,
-	canonical: getCanonical(getHomePermalink()),
-};
 ---
 
-<Layout {meta}>
+<Layout slug="base64">
 	<Main />
 </Layout>
