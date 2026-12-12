@@ -1,0 +1,381 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+
+const modes = [
+	{ id: 'text', label: 'Text / URL' },
+	{ id: 'wifi', label: 'Wi-Fi' },
+	{ id: 'email', label: 'Email' },
+	{ id: 'phone', label: 'Phone' },
+];
+
+const linkClass =
+	'hover:text-primary-600 underline underline-offset-4 decoration-1 decoration-dotted transition ease-in duration-200';
+---
+
+<Layout slug="qr" header>
+	<div class="tool-panel">
+		<span class="tool-label mb-2">Content type</span>
+		<div class="flex flex-wrap gap-2 mb-4" role="radiogroup" aria-label="Content type">
+			{
+				modes.map(({ id, label }, i) => (
+					<label
+						class="inline-flex items-center gap-2 px-3 py-1.5 text-sm border border-gray-300 rounded-lg cursor-pointer bg-white dark:bg-gray-800 dark:border-gray-600 text-gray-900 dark:text-white"
+						data-qr-mode-chip
+					>
+						<input type="radio" name="qr-mode" value={id} checked={i === 0} class="text-blue-600" />
+						{label}
+					</label>
+				))
+			}
+		</div>
+
+		<div data-qr-fields="text">
+			<label for="qr-text" class="tool-label">Text or URL</label>
+			<textarea
+				id="qr-text"
+				rows="3"
+				class="tool-input tool-mono"
+				placeholder="https://example.com"
+				spellcheck="false"
+				autocomplete="off"></textarea>
+		</div>
+
+		<div data-qr-fields="wifi" class="hidden grid gap-3 sm:grid-cols-2">
+			<div>
+				<label for="qr-wifi-ssid" class="tool-label">Network name (SSID)</label>
+				<input id="qr-wifi-ssid" type="text" class="tool-input" autocomplete="off" placeholder="MyNetwork" />
+			</div>
+			<div>
+				<label for="qr-wifi-password" class="tool-label">Password</label>
+				<input id="qr-wifi-password" type="text" class="tool-input tool-mono" autocomplete="off" spellcheck="false" />
+			</div>
+			<div>
+				<label for="qr-wifi-security" class="tool-label">Security</label>
+				<select id="qr-wifi-security" class="tool-input">
+					<option value="WPA" selected>WPA / WPA2 / WPA3</option>
+					<option value="WEP">WEP</option>
+					<option value="nopass">None (open network)</option>
+				</select>
+			</div>
+			<label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 sm:mt-7">
+				<input id="qr-wifi-hidden" type="checkbox" class="rounded" /> Hidden network
+			</label>
+		</div>
+
+		<div data-qr-fields="email" class="hidden grid gap-3">
+			<div>
+				<label for="qr-email-to" class="tool-label">To</label>
+				<input id="qr-email-to" type="email" class="tool-input" autocomplete="off" placeholder="someone@example.com" />
+			</div>
+			<div>
+				<label for="qr-email-subject" class="tool-label">Subject</label>
+				<input id="qr-email-subject" type="text" class="tool-input" autocomplete="off" />
+			</div>
+			<div>
+				<label for="qr-email-body" class="tool-label">Body</label>
+				<textarea id="qr-email-body" rows="3" class="tool-input"></textarea>
+			</div>
+		</div>
+
+		<div data-qr-fields="phone" class="hidden">
+			<label for="qr-phone" class="tool-label">Phone number</label>
+			<input id="qr-phone" type="tel" class="tool-input tool-mono" autocomplete="off" placeholder="+41 44 123 45 67" />
+		</div>
+	</div>
+
+	<div class="tool-panel">
+		<span class="tool-label mb-2">Options</span>
+		<div class="grid gap-3 grid-cols-2 sm:grid-cols-5">
+			<div>
+				<label for="qr-ecc" class="block mb-1 text-xs text-gray-600 dark:text-gray-300">Error correction</label>
+				<select id="qr-ecc" class="tool-input">
+					<option value="L">L (7%)</option>
+					<option value="M" selected>M (15%)</option>
+					<option value="Q">Q (25%)</option>
+					<option value="H">H (30%)</option>
+				</select>
+			</div>
+			<div>
+				<label for="qr-scale" class="block mb-1 text-xs text-gray-600 dark:text-gray-300">Module size (px)</label>
+				<input id="qr-scale" type="number" min="1" max="40" value="8" class="tool-input" />
+			</div>
+			<div>
+				<label for="qr-margin" class="block mb-1 text-xs text-gray-600 dark:text-gray-300">Margin (modules)</label>
+				<input id="qr-margin" type="number" min="0" max="16" value="4" class="tool-input" />
+			</div>
+			<div>
+				<label for="qr-fg" class="block mb-1 text-xs text-gray-600 dark:text-gray-300">Foreground</label>
+				<input
+					id="qr-fg"
+					type="color"
+					value="#000000"
+					class="h-10 w-full p-1 bg-white border border-gray-300 rounded-lg cursor-pointer dark:bg-gray-800 dark:border-gray-600"
+				/>
+			</div>
+			<div>
+				<label for="qr-bg" class="block mb-1 text-xs text-gray-600 dark:text-gray-300">Background</label>
+				<input
+					id="qr-bg"
+					type="color"
+					value="#ffffff"
+					class="h-10 w-full p-1 bg-white border border-gray-300 rounded-lg cursor-pointer dark:bg-gray-800 dark:border-gray-600"
+				/>
+			</div>
+		</div>
+		<p id="qr-warning" class="hidden mt-3 text-xs text-orange-600 dark:text-orange-400"></p>
+	</div>
+
+	<div id="qr-error" class="tool-error hidden" role="alert"></div>
+
+	<div id="qr-output" class="grid gap-4 md:grid-cols-[auto_1fr]">
+		<div class="tool-panel flex flex-col items-center">
+			<canvas
+				id="qr-canvas"
+				class="max-w-full h-auto border border-gray-200 dark:border-gray-600 rounded"
+				style="image-rendering: pixelated;"
+				role="img"
+				aria-label="Generated QR code"></canvas>
+			<div class="flex flex-wrap gap-2 mt-3">
+				<button type="button" id="qr-download-png" class="tool-btn">Download PNG</button>
+				<button type="button" id="qr-download-svg" class="tool-btn">Download SVG</button>
+			</div>
+		</div>
+		<div class="tool-panel">
+			<div class="flex items-center justify-between mb-2">
+				<span class="tool-label !mb-0">Encoded payload</span>
+				<CopyButton target="#qr-payload" />
+			</div>
+			<pre id="qr-payload" class="tool-mono whitespace-pre-wrap text-gray-900 dark:text-white"></pre>
+			<p id="qr-info" class="mt-3 text-xs text-gray-500 dark:text-gray-400"></p>
+		</div>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			Generate QR codes for text, links, Wi-Fi credentials (the <code>WIFI:</code> format understood by iOS and Android cameras),
+			email drafts and phone numbers. Higher error correction makes the code more robust to damage at the cost of a denser
+			pattern.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			The code is drawn in your browser and nothing you type, including Wi-Fi passwords, is sent anywhere.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			QR encoding by the <well>qrcode-generator</well> library: <a
+				class={linkClass}
+				href="https://github.com/kazuhikoarase/qrcode-generator">Github</a
+			>.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	import qrcode from 'qrcode-generator';
+
+	const $ = (id) => document.getElementById(id);
+	const canvas = $('qr-canvas');
+	const output = $('qr-output');
+	const errorBox = $('qr-error');
+	const warning = $('qr-warning');
+	const payloadEl = $('qr-payload');
+	const info = $('qr-info');
+	const pngButton = $('qr-download-png');
+	const svgButton = $('qr-download-svg');
+
+	let current = null; // { qr, count, scale, margin, fg, bg }
+
+	const getMode = () => document.querySelector('input[name="qr-mode"]:checked').value;
+	const clampInt = (value, min, max, fallback) => {
+		const n = parseInt(value, 10);
+		return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+	};
+
+	// Wi-Fi QR payload (de-facto ZXing format): special characters \ ; , : " are backslash-escaped.
+	const escapeWifi = (value) => value.replace(/([\\;,:"])/g, '\\$1');
+
+	function buildPayload(mode) {
+		switch (mode) {
+			case 'wifi': {
+				const ssid = $('qr-wifi-ssid').value;
+				if (!ssid) return '';
+				const security = $('qr-wifi-security').value;
+				let out = `WIFI:T:${security};S:${escapeWifi(ssid)};`;
+				if (security !== 'nopass') out += `P:${escapeWifi($('qr-wifi-password').value)};`;
+				if ($('qr-wifi-hidden').checked) out += 'H:true;';
+				return out + ';';
+			}
+			case 'email': {
+				const to = $('qr-email-to').value.trim();
+				const params = [];
+				const subject = $('qr-email-subject').value;
+				const body = $('qr-email-body').value;
+				if (subject) params.push(`subject=${encodeURIComponent(subject)}`);
+				if (body) params.push(`body=${encodeURIComponent(body)}`);
+				if (!to && !params.length) return '';
+				return `mailto:${encodeURIComponent(to).replace(/%40/g, '@')}${params.length ? '?' + params.join('&') : ''}`;
+			}
+			case 'phone': {
+				const phone = $('qr-phone').value.replace(/[^\d+*#,;]/g, '');
+				return phone ? `tel:${phone}` : '';
+			}
+			default:
+				return $('qr-text').value;
+		}
+	}
+
+	// qrcode-generator's byte mode keeps only the low 8 bits of each char, so feed it a UTF-8 "binary string".
+	const toUtf8BinaryString = (text) =>
+		Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join('');
+
+	const luminance = (hex) => {
+		const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+		const lin = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+		return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+	};
+
+	function showError(message) {
+		errorBox.textContent = message;
+		errorBox.classList.remove('hidden');
+		output.classList.add('hidden');
+		current = null;
+	}
+
+	function render() {
+		errorBox.classList.add('hidden');
+		const mode = getMode();
+		const payload = buildPayload(mode);
+		const ecc = $('qr-ecc').value;
+		const scale = clampInt($('qr-scale').value, 1, 40, 8);
+		const margin = clampInt($('qr-margin').value, 0, 16, 4);
+		const fg = $('qr-fg').value;
+		const bg = $('qr-bg').value;
+
+		const fgLum = luminance(fg);
+		const bgLum = luminance(bg);
+		const contrast = (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
+		const warnings = [];
+		if (fgLum > bgLum) warnings.push('Light-on-dark (inverted) codes are not supported by many scanners.');
+		if (contrast < 3) warnings.push('Low contrast between foreground and background may make the code hard to scan.');
+		if (margin < 2) warnings.push('A margin (quiet zone) of at least 4 modules is recommended.');
+		warning.textContent = warnings.join(' ');
+		warning.classList.toggle('hidden', warnings.length === 0);
+
+		if (!payload) {
+			const hints = {
+				text: 'Enter some text or a URL to encode.',
+				wifi: 'Enter a network name (SSID).',
+				email: 'Enter an email address, subject or body.',
+				phone: 'Enter a phone number.',
+			};
+			showError(hints[mode]);
+			return;
+		}
+
+		let qr;
+		try {
+			qr = qrcode(0, ecc);
+			qr.addData(toUtf8BinaryString(payload), 'Byte');
+			qr.make();
+		} catch (e) {
+			const text = String((e && e.message) || e);
+			const match = text.match(/\((\d+)>(\d+)\)/);
+			showError(
+				match
+					? `Too much data for a QR code at error correction level ${ecc}: needs ${match[1]} bits but the maximum is ${match[2]}. Shorten the content or choose a lower error correction level.`
+					: `Could not create the QR code: ${text}`
+			);
+			return;
+		}
+
+		const count = qr.getModuleCount();
+		const size = (count + margin * 2) * scale;
+		canvas.width = size;
+		canvas.height = size;
+		const ctx = canvas.getContext('2d');
+		ctx.fillStyle = bg;
+		ctx.fillRect(0, 0, size, size);
+		ctx.fillStyle = fg;
+		for (let row = 0; row < count; row++) {
+			for (let col = 0; col < count; col++) {
+				if (qr.isDark(row, col)) ctx.fillRect((col + margin) * scale, (row + margin) * scale, scale, scale);
+			}
+		}
+
+		current = { qr, count, scale, margin, fg, bg };
+		output.classList.remove('hidden');
+		payloadEl.textContent = payload;
+		const bytes = new TextEncoder().encode(payload).length;
+		info.textContent = `Version ${
+			(count - 17) / 4
+		} · ${count}×${count} modules · ${bytes} bytes · error correction ${ecc} · ${size}×${size} px`;
+	}
+
+	function download(blob, filename) {
+		const url = URL.createObjectURL(blob);
+		const link = document.createElement('a');
+		link.href = url;
+		link.download = filename;
+		document.body.appendChild(link);
+		link.click();
+		link.remove();
+		setTimeout(() => URL.revokeObjectURL(url), 1000);
+	}
+
+	pngButton.addEventListener('click', () => {
+		if (!current) return;
+		canvas.toBlob((blob) => blob && download(blob, 'qrcode.png'), 'image/png');
+	});
+
+	svgButton.addEventListener('click', () => {
+		if (!current) return;
+		const { qr, count, scale, margin, fg, bg } = current;
+		const total = count + margin * 2;
+		let path = '';
+		for (let row = 0; row < count; row++) {
+			for (let col = 0; col < count; col++) {
+				if (qr.isDark(row, col)) path += `M${col + margin} ${row + margin}h1v1h-1z`;
+			}
+		}
+		// fg/bg come from <input type="color">, which always yields a #rrggbb value.
+		const svg =
+			`<?xml version="1.0" encoding="UTF-8"?>\n` +
+			`<svg xmlns="http://www.w3.org/2000/svg" width="${total * scale}" height="${
+				total * scale
+			}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges">` +
+			`<rect width="${total}" height="${total}" fill="${bg}"/>` +
+			`<path d="${path}" fill="${fg}"/></svg>\n`;
+		download(new Blob([svg], { type: 'image/svg+xml' }), 'qrcode.svg');
+	});
+
+	const ACTIVE_CHIP = ['border-blue-600', 'ring-2', 'ring-blue-200', 'dark:ring-blue-900'];
+
+	function switchMode() {
+		const mode = getMode();
+		document.querySelectorAll('[data-qr-mode-chip]').forEach((chip) => {
+			const active = chip.querySelector('input').checked;
+			ACTIVE_CHIP.forEach((cls) => chip.classList.toggle(cls, active));
+		});
+		document.querySelectorAll('[data-qr-fields]').forEach((el) => {
+			el.classList.toggle('hidden', el.getAttribute('data-qr-fields') !== mode);
+		});
+		render();
+	}
+
+	document.querySelectorAll('input[name="qr-mode"]').forEach((el) => el.addEventListener('change', switchMode));
+	document
+		.querySelectorAll('[data-qr-fields] input, [data-qr-fields] textarea, [data-qr-fields] select')
+		.forEach((el) => {
+			el.addEventListener('input', render);
+			el.addEventListener('change', render);
+		});
+	['qr-ecc', 'qr-scale', 'qr-margin', 'qr-fg', 'qr-bg'].forEach((id) => {
+		$(id).addEventListener('input', render);
+		$(id).addEventListener('change', render);
+	});
+
+	$('qr-text').value = 'https://tooli.tools';
+	$('qr-wifi-ssid').value = 'Guest Wi-Fi';
+	$('qr-wifi-password').value = 'correct horse; battery staple';
+	switchMode();
+</script>

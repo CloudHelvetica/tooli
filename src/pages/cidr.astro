@@ -1,0 +1,383 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+
+const rows = [
+	{ id: 'cidr', label: 'CIDR notation' },
+	{ id: 'network', label: 'Network address' },
+	{ id: 'broadcast', label: 'Broadcast address' },
+	{ id: 'first', label: 'First usable host' },
+	{ id: 'last', label: 'Last usable host' },
+	{ id: 'usable', label: 'Usable hosts' },
+	{ id: 'total', label: 'Total addresses' },
+	{ id: 'mask', label: 'Subnet mask' },
+	{ id: 'wildcard', label: 'Wildcard mask' },
+	{ id: 'prefix', label: 'Prefix length' },
+	{ id: 'class', label: 'IP class' },
+	{ id: 'type', label: 'Address type' },
+	{ id: 'hex', label: 'IP (hex)' },
+	{ id: 'int', label: 'IP (integer)' },
+	{ id: 'ptr', label: 'Reverse DNS (PTR)' },
+];
+
+const binaryRows = [
+	{ id: 'bin-ip', label: 'IP address' },
+	{ id: 'bin-mask', label: 'Subnet mask' },
+	{ id: 'bin-network', label: 'Network' },
+];
+---
+
+<Layout slug="cidr" header>
+	<div class="tool-panel">
+		<div class="grid gap-3 sm:grid-cols-[2fr_1fr]">
+			<div>
+				<label for="cidr-input" class="tool-label">IPv4 address / CIDR</label>
+				<input
+					id="cidr-input"
+					type="text"
+					class="tool-input tool-mono"
+					placeholder="192.168.1.10/24"
+					spellcheck="false"
+					autocomplete="off"
+				/>
+			</div>
+			<div>
+				<label for="cidr-mask" class="tool-label">Mask (optional)</label>
+				<input
+					id="cidr-mask"
+					type="text"
+					class="tool-input tool-mono"
+					placeholder="/24 or 255.255.255.0"
+					spellcheck="false"
+					autocomplete="off"
+				/>
+			</div>
+		</div>
+		<p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+			Enter an address with a prefix (<code>10.0.0.1/8</code>), with a dotted mask (<code>10.0.0.1 255.0.0.0</code>), or
+			put the mask in the second field, which overrides any prefix in the first.
+		</p>
+	</div>
+
+	<div id="cidr-error" class="tool-error hidden" role="alert"></div>
+
+	<div id="cidr-output">
+		<div class="tool-panel !p-0 overflow-hidden">
+			<table class="w-full text-sm">
+				<tbody>
+					{
+						rows.map(({ id, label }) => (
+							<tr class="border-b last:border-b-0 border-gray-200 dark:border-gray-600">
+								<th scope="row" class="p-3 font-medium text-left text-gray-900 dark:text-white whitespace-nowrap w-44">
+									{label}
+								</th>
+								<td class="p-3 tool-mono text-gray-900 dark:text-gray-100" id={`cidr-out-${id}`} />
+								<td class="p-2 w-20 text-right">
+									<CopyButton target={`#cidr-out-${id}`} />
+								</td>
+							</tr>
+						))
+					}
+				</tbody>
+			</table>
+		</div>
+
+		<div class="tool-panel">
+			<div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+				<span class="tool-label !mb-0">Binary</span>
+				<span class="text-xs text-gray-500 dark:text-gray-400">
+					<span class="inline-block w-3 h-3 align-middle rounded-sm bg-blue-600 dark:bg-blue-400"></span> network bits
+					<span class="inline-block w-3 h-3 ml-2 align-middle rounded-sm bg-gray-400 dark:bg-gray-500"></span> host bits
+				</span>
+			</div>
+			<div class="space-y-2">
+				{
+					binaryRows.map(({ id, label }) => (
+						<div class="grid grid-cols-[6.5rem_1fr_auto] gap-3 items-center">
+							<span class="text-sm text-gray-700 dark:text-gray-300">{label}</span>
+							<span id={`cidr-${id}`} class="tool-mono overflow-x-auto whitespace-nowrap !break-normal" />
+							<CopyButton target={`#cidr-${id}`} />
+						</div>
+					))
+				}
+			</div>
+		</div>
+
+		<div class="tool-panel">
+			<div class="flex flex-wrap items-end gap-3 mb-3">
+				<label class="text-sm text-gray-700 dark:text-gray-300">
+					<span class="tool-label">Split into subnets of size</span>
+					<select id="cidr-split" class="tool-input !w-auto"></select>
+				</label>
+				<span id="cidr-split-summary" class="text-sm text-gray-600 dark:text-gray-400 pb-2"></span>
+				<span class="ml-auto pb-1"><CopyButton target="#cidr-subnets" label="Copy table" /></span>
+			</div>
+			<div class="overflow-x-auto max-h-96 overflow-y-auto border border-gray-200 dark:border-gray-600 rounded-lg">
+				<table id="cidr-subnets" class="w-full text-sm">
+					<thead class="sticky top-0 bg-gray-100 dark:bg-gray-800">
+						<tr class="text-left text-gray-700 dark:text-gray-300">
+							<th class="p-2">#</th>
+							<th class="p-2">Subnet</th>
+							<th class="p-2">Usable range</th>
+							<th class="p-2">Broadcast</th>
+						</tr>
+					</thead>
+					<tbody id="cidr-subnets-body" class="tool-mono"></tbody>
+				</table>
+			</div>
+			<p id="cidr-split-note" class="hidden mt-2 text-xs text-gray-500 dark:text-gray-400"></p>
+		</div>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			Works out the network and broadcast addresses, the usable host range and the masks for any IPv4 subnet, and can
+			split a network into smaller subnets. A <code>/31</code> is treated as a point-to-point link with two usable addresses
+			(RFC 3021) and a <code>/32</code> as a single host.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			Everything is calculated locally in your browser; nothing you enter is sent anywhere.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	const $ = (id) => document.getElementById(id);
+	const input = $('cidr-input');
+	const maskInput = $('cidr-mask');
+	const errorBox = $('cidr-error');
+	const output = $('cidr-output');
+	const splitSelect = $('cidr-split');
+	const MAX_SUBNET_ROWS = 256;
+
+	function parseIp(text, what = 'address') {
+		const parts = text.trim().split('.');
+		if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 255)) {
+			throw new Error(`"${text.trim()}" is not a valid IPv4 ${what} (expected four numbers 0–255, e.g. 192.168.1.10).`);
+		}
+		return parts.reduce((acc, p) => ((acc << 8) | Number(p)) >>> 0, 0);
+	}
+
+	const intToIp = (n) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+	const prefixToMask = (prefix) => (prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0);
+
+	function parseMask(text) {
+		const value = text.trim();
+		const prefixMatch = value.match(/^\/?(\d{1,2})$/);
+		if (prefixMatch) {
+			const prefix = Number(prefixMatch[1]);
+			if (prefix > 32) throw new Error(`Prefix length /${prefix} is out of range (0–32).`);
+			return prefix;
+		}
+		const mask = parseIp(value.replace(/^\//, ''), 'subnet mask');
+		const inverted = ~mask >>> 0;
+		// A valid mask is ones followed by zeros, so its inverse + 1 is a power of two.
+		if ((inverted & (inverted + 1)) !== 0) {
+			throw new Error(
+				`${value} is not a valid subnet mask: the 1-bits must be contiguous (e.g. 255.255.255.0, not 255.0.255.0).`
+			);
+		}
+		let prefix = 0;
+		for (let bit = 31; bit >= 0 && (mask >>> bit) & 1; bit--) prefix++;
+		return prefix;
+	}
+
+	function ipClass(ip) {
+		const first = ip >>> 24;
+		if (first < 128) return 'A';
+		if (first < 192) return 'B';
+		if (first < 224) return 'C';
+		if (first < 240) return 'D (multicast)';
+		return 'E (reserved)';
+	}
+
+	const RANGES = [
+		['255.255.255.255', 32, 'Limited broadcast'],
+		['0.0.0.0', 8, '"This network" (RFC 1122)'],
+		['10.0.0.0', 8, 'Private (RFC 1918)'],
+		['100.64.0.0', 10, 'Carrier-grade NAT / shared address space (RFC 6598)'],
+		['127.0.0.0', 8, 'Loopback'],
+		['169.254.0.0', 16, 'Link-local (APIPA)'],
+		['172.16.0.0', 12, 'Private (RFC 1918)'],
+		['192.0.0.0', 24, 'IETF protocol assignments'],
+		['192.0.2.0', 24, 'Documentation (TEST-NET-1)'],
+		['192.168.0.0', 16, 'Private (RFC 1918)'],
+		['198.18.0.0', 15, 'Benchmarking (RFC 2544)'],
+		['198.51.100.0', 24, 'Documentation (TEST-NET-2)'],
+		['203.0.113.0', 24, 'Documentation (TEST-NET-3)'],
+		['224.0.0.0', 4, 'Multicast'],
+		['240.0.0.0', 4, 'Reserved (future use)'],
+	].map(([base, prefix, label]) => ({ base: parseIp(base), mask: prefixToMask(prefix), label }));
+
+	function addressType(ip) {
+		const range = RANGES.find(({ base, mask }) => (ip & mask) >>> 0 === base);
+		return range ? range.label : 'Public';
+	}
+
+	function calculate(ip, prefix) {
+		const mask = prefixToMask(prefix);
+		const wildcard = ~mask >>> 0;
+		const network = (ip & mask) >>> 0;
+		const broadcast = (network | wildcard) >>> 0;
+		const total = 2 ** (32 - prefix);
+		let first, last, usable;
+		if (prefix === 32) {
+			first = last = network;
+			usable = 1;
+		} else if (prefix === 31) {
+			first = network;
+			last = broadcast;
+			usable = 2;
+		} else {
+			first = network + 1;
+			last = broadcast - 1;
+			usable = total - 2;
+		}
+		return { ip, prefix, mask, wildcard, network, broadcast, total, first, last, usable };
+	}
+
+	// Render 32 bits as dotted octets, wrapping the network and host parts in separately coloured spans.
+	function renderBinary(el, value, prefix) {
+		el.replaceChildren();
+		const bits = value.toString(2).padStart(32, '0');
+		const dotted = (from, to) => {
+			let out = '';
+			for (let i = from; i < to; i++) {
+				if (i > 0 && i % 8 === 0) out += '.';
+				out += bits[i];
+			}
+			return out;
+		};
+		const net = document.createElement('span');
+		net.className = 'text-blue-600 dark:text-blue-400 font-semibold';
+		net.textContent = dotted(0, prefix);
+		const host = document.createElement('span');
+		host.className = 'text-gray-500 dark:text-gray-400';
+		host.textContent = dotted(prefix, 32);
+		el.append(net, host);
+	}
+
+	function populateSplit(prefix) {
+		const previous = Number(splitSelect.value);
+		splitSelect.replaceChildren();
+		for (let p = prefix + 1; p <= 32; p++) {
+			const option = document.createElement('option');
+			option.value = String(p);
+			const count = 2 ** (p - prefix);
+			option.textContent = `/${p} (${count.toLocaleString()} subnets of ${(2 ** (32 - p)).toLocaleString()} addresses)`;
+			splitSelect.append(option);
+		}
+		if (previous > prefix && previous <= 32) splitSelect.value = String(previous);
+		else if (prefix < 32) splitSelect.value = String(Math.min(32, prefix + 2));
+		splitSelect.disabled = prefix >= 32;
+	}
+
+	function renderSplit(info) {
+		const body = $('cidr-subnets-body');
+		const note = $('cidr-split-note');
+		const summary = $('cidr-split-summary');
+		body.replaceChildren();
+		if (info.prefix >= 32) {
+			summary.textContent = 'A /32 cannot be split further.';
+			note.classList.add('hidden');
+			return;
+		}
+		const newPrefix = Number(splitSelect.value);
+		const count = 2 ** (newPrefix - info.prefix);
+		const step = 2 ** (32 - newPrefix);
+		summary.textContent = `${count.toLocaleString()} subnets of /${newPrefix}`;
+		const shown = Math.min(count, MAX_SUBNET_ROWS);
+		for (let i = 0; i < shown; i++) {
+			const sub = calculate(info.network + i * step, newPrefix);
+			const row = document.createElement('tr');
+			row.className = 'border-t border-gray-200 dark:border-gray-600';
+			const range = sub.first === sub.last ? intToIp(sub.first) : `${intToIp(sub.first)} – ${intToIp(sub.last)}`;
+			const broadcast = sub.prefix >= 31 ? '—' : intToIp(sub.broadcast);
+			[String(i + 1), `${intToIp(sub.network)}/${newPrefix}`, range, broadcast].forEach((text) => {
+				const cell = document.createElement('td');
+				cell.className = 'p-2 whitespace-nowrap';
+				cell.textContent = text;
+				row.append(cell);
+			});
+			body.append(row);
+		}
+		note.textContent = count > shown ? `Showing the first ${shown} of ${count.toLocaleString()} subnets.` : '';
+		note.classList.toggle('hidden', count <= shown);
+	}
+
+	const set = (id, text) => ($(`cidr-out-${id}`).textContent = text);
+	let lastInfo = null;
+
+	function update() {
+		errorBox.classList.add('hidden');
+		const raw = input.value.trim();
+		if (!raw) {
+			output.classList.add('hidden');
+			return;
+		}
+		try {
+			let ipText = raw;
+			let prefix = null;
+			const slash = raw.indexOf('/');
+			const space = raw.search(/\s+/);
+			if (slash !== -1) {
+				ipText = raw.slice(0, slash);
+				prefix = parseMask(raw.slice(slash));
+			} else if (space !== -1) {
+				ipText = raw.slice(0, space);
+				prefix = parseMask(raw.slice(space));
+			}
+			if (maskInput.value.trim()) prefix = parseMask(maskInput.value);
+			const ip = parseIp(ipText);
+			if (prefix === null) {
+				throw new Error('Add a prefix length (e.g. /24) or a subnet mask (e.g. 255.255.255.0).');
+			}
+
+			const info = calculate(ip, prefix);
+			lastInfo = info;
+			set('cidr', `${intToIp(info.network)}/${prefix}`);
+			set('network', intToIp(info.network));
+			set(
+				'broadcast',
+				prefix === 32
+					? 'None (single host /32)'
+					: prefix === 31
+					? 'None (point-to-point /31, RFC 3021)'
+					: intToIp(info.broadcast)
+			);
+			set('first', intToIp(info.first));
+			set('last', intToIp(info.last));
+			set('usable', info.usable.toLocaleString());
+			set('total', info.total.toLocaleString());
+			set('mask', intToIp(info.mask));
+			set('wildcard', intToIp(info.wildcard));
+			set('prefix', `/${prefix}`);
+			set('class', ipClass(ip));
+			set('type', addressType(ip));
+			set('hex', `0x${ip.toString(16).toUpperCase().padStart(8, '0')}`);
+			set('int', String(ip));
+			set('ptr', `${intToIp(ip).split('.').reverse().join('.')}.in-addr.arpa`);
+
+			renderBinary($('cidr-bin-ip'), ip, prefix);
+			renderBinary($('cidr-bin-mask'), info.mask, prefix);
+			renderBinary($('cidr-bin-network'), info.network, prefix);
+
+			populateSplit(prefix);
+			renderSplit(info);
+			output.classList.remove('hidden');
+		} catch (e) {
+			lastInfo = null;
+			errorBox.textContent = e.message;
+			errorBox.classList.remove('hidden');
+			output.classList.add('hidden');
+		}
+	}
+
+	input.addEventListener('input', update);
+	maskInput.addEventListener('input', update);
+	splitSelect.addEventListener('change', () => lastInfo && renderSplit(lastInfo));
+
+	input.value = '192.168.1.10/24';
+	update();
+</script>

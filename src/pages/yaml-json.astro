@@ -1,0 +1,282 @@
+---
+import Layout from '~/layouts/ToolLayout.astro';
+import CopyButton from '~/components/atoms/CopyButton.astro';
+
+const linkClass =
+	'hover:text-primary-600 underline underline-offset-4 decoration-1 decoration-dotted transition ease-in duration-200';
+---
+
+<Layout slug="yaml-json" header>
+	<div class="tool-panel">
+		<div class="flex flex-wrap items-end gap-4">
+			<div class="flex gap-2" role="group" aria-label="Conversion direction">
+				<button type="button" id="yj-to-json" class="tool-btn">YAML → JSON</button>
+				<button type="button" id="yj-to-yaml" class="tool-btn">JSON → YAML</button>
+			</div>
+			<label class="text-sm text-gray-700 dark:text-gray-300">
+				<span class="block mb-1 text-xs">JSON indent</span>
+				<select id="yj-json-indent" class="tool-input !w-auto !py-1">
+					<option value="2" selected>2 spaces</option>
+					<option value="4">4 spaces</option>
+				</select>
+			</label>
+			<label class="text-sm text-gray-700 dark:text-gray-300">
+				<span class="block mb-1 text-xs">YAML indent</span>
+				<select id="yj-yaml-indent" class="tool-input !w-auto !py-1">
+					<option value="2" selected>2 spaces</option>
+					<option value="4">4 spaces</option>
+				</select>
+			</label>
+			<label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 pb-1">
+				<input id="yj-sort" type="checkbox" class="rounded" /> Sort keys
+			</label>
+		</div>
+		<p id="yj-direction" class="mt-3 text-xs text-gray-500 dark:text-gray-400" aria-live="polite"></p>
+	</div>
+
+	<div id="yj-error" class="tool-error hidden" role="alert">
+		<p id="yj-error-message" class="font-semibold"></p>
+		<pre id="yj-error-snippet" class="hidden mt-2 tool-mono whitespace-pre overflow-x-auto"></pre>
+	</div>
+	<p id="yj-note" class="hidden mb-4 text-sm text-blue-700 dark:text-blue-300"></p>
+
+	<div class="grid gap-4 md:grid-cols-2">
+		<div class="tool-panel">
+			<div class="flex items-center justify-between mb-2">
+				<label for="yj-yaml" class="tool-label !mb-0">YAML</label>
+				<CopyButton target="#yj-yaml" />
+			</div>
+			<textarea
+				id="yj-yaml"
+				rows="20"
+				class="tool-input tool-mono !break-normal whitespace-pre"
+				spellcheck="false"
+				autocomplete="off"
+				placeholder="key: value"></textarea>
+		</div>
+		<div class="tool-panel">
+			<div class="flex items-center justify-between mb-2">
+				<label for="yj-json" class="tool-label !mb-0">JSON</label>
+				<CopyButton target="#yj-json" />
+			</div>
+			<textarea
+				id="yj-json"
+				rows="20"
+				class="tool-input tool-mono !break-normal whitespace-pre"
+				spellcheck="false"
+				autocomplete="off"
+				placeholder={'{"key": "value"}'}></textarea>
+		</div>
+	</div>
+
+	<div class="mt-12">
+		<h3 class="font-bold leading-tighter tracking-tighter mb-4 font-heading">About</h3>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			Type or paste into either pane and the other updates as you type. Parse errors show the line and column of the
+			problem. Several YAML documents separated by <code>---</code> are converted to a JSON array with one element per document.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400 mb-2">
+			YAML is parsed with the safe YAML 1.2 core schema: custom tags that could run code are rejected, and YAML 1.1
+			merge keys (<code>&lt;&lt;</code>) are kept as ordinary keys. Everything runs locally in your browser; nothing you
+			paste is sent anywhere.
+		</p>
+		<p class="text-gray-600 dark:text-slate-400">
+			YAML parsing and serialisation by the <well>js-yaml</well> library: <a
+				class={linkClass}
+				href="https://github.com/nodeca/js-yaml">Github</a
+			>.
+		</p>
+	</div>
+</Layout>
+
+<script>
+	import { loadAll, dump } from 'js-yaml';
+
+	const $ = (id) => document.getElementById(id);
+	const yamlPane = $('yj-yaml');
+	const jsonPane = $('yj-json');
+	const errorBox = $('yj-error');
+	const errorMessage = $('yj-error-message');
+	const errorSnippet = $('yj-error-snippet');
+	const note = $('yj-note');
+	const directionLabel = $('yj-direction');
+	const toJsonButton = $('yj-to-json');
+	const toYamlButton = $('yj-to-yaml');
+	const sortKeys = $('yj-sort');
+
+	// 'yaml' = YAML is the source (YAML → JSON); 'json' = JSON is the source (JSON → YAML).
+	let source = 'yaml';
+
+	const INACTIVE = [
+		'!bg-white',
+		'!text-gray-700',
+		'border',
+		'border-gray-300',
+		'dark:!bg-gray-800',
+		'dark:!text-gray-200',
+	];
+
+	function setSource(next) {
+		source = next;
+		const activeButton = next === 'yaml' ? toJsonButton : toYamlButton;
+		const inactiveButton = next === 'yaml' ? toYamlButton : toJsonButton;
+		INACTIVE.forEach((cls) => {
+			activeButton.classList.remove(cls);
+			inactiveButton.classList.add(cls);
+		});
+		activeButton.setAttribute('aria-pressed', 'true');
+		inactiveButton.setAttribute('aria-pressed', 'false');
+		directionLabel.textContent =
+			next === 'yaml'
+				? 'Converting YAML → JSON. Edit the JSON pane to switch direction.'
+				: 'Converting JSON → YAML. Edit the YAML pane to switch direction.';
+	}
+
+	function sortDeep(value) {
+		if (Array.isArray(value)) return value.map(sortDeep);
+		if (value && typeof value === 'object') {
+			return Object.keys(value)
+				.sort()
+				.reduce((acc, key) => {
+					acc[key] = sortDeep(value[key]);
+					return acc;
+				}, {});
+		}
+		return value;
+	}
+
+	// Line/column (1-based) for a 0-based character offset.
+	function lineColumn(text, position) {
+		const before = text.slice(0, position);
+		const lines = before.split('\n');
+		return { line: lines.length, column: lines[lines.length - 1].length + 1 };
+	}
+
+	function showError(message, snippet) {
+		errorMessage.textContent = message;
+		errorSnippet.textContent = snippet || '';
+		errorSnippet.classList.toggle('hidden', !snippet);
+		errorBox.classList.remove('hidden');
+	}
+
+	function clearMessages() {
+		errorBox.classList.add('hidden');
+		note.classList.add('hidden');
+		note.textContent = '';
+	}
+
+	function yamlToJson() {
+		clearMessages();
+		const text = yamlPane.value;
+		if (!text.trim()) {
+			jsonPane.value = '';
+			return;
+		}
+		let documents;
+		try {
+			documents = loadAll(text);
+		} catch (e) {
+			const mark = e && e.mark;
+			const where = mark ? ` (line ${mark.line + 1}, column ${mark.column + 1})` : '';
+			showError(`Invalid YAML: ${(e && e.reason) || (e && e.message) || e}${where}`, mark && mark.snippet);
+			return;
+		}
+		let value;
+		if (documents.length > 1) {
+			value = documents;
+			note.textContent = `${documents.length} YAML documents found (separated by ---). The JSON output is an array with one element per document.`;
+			note.classList.remove('hidden');
+		} else {
+			value = documents.length ? documents[0] : null;
+		}
+		if (sortKeys.checked) value = sortDeep(value);
+		const json = JSON.stringify(value, null, Number($('yj-json-indent').value));
+		jsonPane.value = json === undefined ? '' : json;
+	}
+
+	function jsonToYaml() {
+		clearMessages();
+		const text = jsonPane.value;
+		if (!text.trim()) {
+			yamlPane.value = '';
+			return;
+		}
+		let value;
+		try {
+			value = JSON.parse(text);
+		} catch (e) {
+			let message = `Invalid JSON: ${e.message}`;
+			// Chrome and Firefox usually include a line/column; otherwise derive it from the character position.
+			const position = e.message.match(/position (\d+)/);
+			if (position && !/line \d+/i.test(e.message)) {
+				const { line, column } = lineColumn(text, Number(position[1]));
+				message += ` (line ${line}, column ${column})`;
+			}
+			showError(message);
+			return;
+		}
+		try {
+			yamlPane.value = dump(value, {
+				indent: Number($('yj-yaml-indent').value),
+				sortKeys: sortKeys.checked,
+				lineWidth: -1,
+				noRefs: true,
+			});
+		} catch (e) {
+			showError(`Could not convert to YAML: ${(e && e.message) || e}`);
+		}
+	}
+
+	const convert = () => (source === 'yaml' ? yamlToJson() : jsonToYaml());
+
+	let timer;
+	const debounced = () => {
+		clearTimeout(timer);
+		timer = setTimeout(convert, 150);
+	};
+
+	yamlPane.addEventListener('input', () => {
+		if (source !== 'yaml') setSource('yaml');
+		debounced();
+	});
+	jsonPane.addEventListener('input', () => {
+		if (source !== 'json') setSource('json');
+		debounced();
+	});
+	toJsonButton.addEventListener('click', () => {
+		setSource('yaml');
+		convert();
+	});
+	toYamlButton.addEventListener('click', () => {
+		setSource('json');
+		convert();
+	});
+	['yj-json-indent', 'yj-yaml-indent', 'yj-sort'].forEach((id) => $(id).addEventListener('change', convert));
+
+	yamlPane.value = [
+		'# Example Kubernetes-style Service',
+		'apiVersion: v1',
+		'kind: Service',
+		'metadata:',
+		'  name: tooli-web',
+		'  labels:',
+		'    app: tooli',
+		'    tier: frontend',
+		'spec:',
+		'  type: ClusterIP',
+		'  ports:',
+		'    - name: http',
+		'      port: 80',
+		'      targetPort: 8080',
+		'  selector:',
+		'    app: tooli',
+		'replicas: 3',
+		'enabled: true',
+		'notes: |',
+		'  Multi-line strings',
+		'  are preserved.',
+		'',
+	].join('\n');
+	setSource('yaml');
+	convert();
+</script>
