@@ -50,24 +50,26 @@ UI kit and conventions.
 
 ## How it is built
 
-| Piece       | Choice                                                                                     |
-| :---------- | :----------------------------------------------------------------------------------------- |
-| Framework   | [Astro](https://astro.build) — static output, zero JS by default                           |
-| Styling     | [Tailwind CSS v4](https://tailwindcss.com) with semantic design tokens (light/dark)        |
-| Interaction | Plain TypeScript modules + a ~150-line helper (`src/lib/dom.ts`). No UI framework runtime. |
-| Icons       | [Lucide](https://lucide.dev), inlined at build time                                        |
-| PDF         | [pdf-lib](https://pdf-lib.js.org), loaded only by the PDF tools                            |
-| Tests       | [Vitest](https://vitest.dev) for logic, Playwright smoke test for pages                    |
-| Deploy      | GitHub Pages via Actions (`.github/workflows/deploy.yml`), or any static host              |
+| Piece       | Choice                                                                                      |
+| :---------- | :------------------------------------------------------------------------------------------ |
+| Framework   | [Astro](https://astro.build) — static output, zero JS by default                            |
+| Styling     | [Tailwind CSS v4](https://tailwindcss.com) with semantic design tokens (light/dark)         |
+| Interaction | Plain TypeScript modules + a ~150-line helper (`src/lib/dom.ts`). No UI framework runtime.  |
+| Icons       | [Lucide](https://lucide.dev), inlined at build time                                         |
+| PDF         | [pdf-lib](https://pdf-lib.js.org), loaded only by the PDF tools                             |
+| Offline     | A service worker generated at build time (`src/integrations/service-worker.ts`)             |
+| Tests       | [Vitest](https://vitest.dev) for logic, Playwright smoke test for pages, online and offline |
+| Deploy      | GitHub Pages via Actions (`.github/workflows/deploy.yml`), or any static host               |
 
 ```
 src/
 ├── tools/<slug>/     one folder per tool (auto-discovered)
-├── components/ui/    TextArea, Input, Select, Toggle, Button, Notice, Panel
+├── components/ui/    TextArea, Input, Select, Toggle, Button, Notice, Panel, FileDrop, FileList
 ├── components/       Header, Footer, CommandPalette, ToolCard, Icon
 ├── layouts/          Base (page shell) and ToolLayout (sidebar + tool chrome)
-├── lib/              tool contract, registry, DOM helpers, preferences
-├── pages/            index, [tool], 404
+├── integrations/     build steps: service worker, locally served pdf.js data files
+├── lib/              tool contract, registry, DOM and file helpers, preferences
+├── pages/            index, [tool], open (file chooser), manifest, 404
 └── styles/global.css design tokens and component classes
 ```
 
@@ -76,10 +78,20 @@ src/
 `npm run build` writes a static site to `dist/`. Set `SITE_URL` (and `BASE_PATH` when serving from a
 sub-folder, e.g. `/tooli`) at build time; all internal links respect the base path.
 
+## For coding agents
+
+The [`mcp/`](mcp/) folder packages Tooli's exact, offline tools as an [MCP](https://modelcontextprotocol.io)
+server and a TypeScript library, so agents like Claude Code compute hashes, cron schedules, subnets,
+encodings, conversions and file metadata instead of guessing them. It reuses the site's own logic
+modules, so the site and the server always give the same answers. See [mcp/README.md](mcp/README.md)
+to build it and add it with `claude mcp add tooli -- node /path/to/tooli/mcp/dist/cli.js`.
+
 ## Privacy
 
 Tooli ships no analytics and makes no network requests of its own. Preferences (theme, favourites,
-recent tools, tool options) are stored in your browser's `localStorage` only. The public site is
+recent tools, tool options) are stored in your browser's `localStorage` only. The service worker
+caches the site itself, never your files. Files you open with Tooli from your file manager, share to
+it or hand from the /open page to a tool wait in IndexedDB only until that tool's page takes them. The public site is
 hosted on GitHub Pages, whose
 [standard access logging](https://docs.github.com/en/pages/getting-started-with-github-pages/about-github-pages#data-collection)
 applies.
