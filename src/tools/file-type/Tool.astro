@@ -1,0 +1,145 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		multiple
+		label="Choose files"
+		hint="or drop any files anywhere on this page — only the first 64 KB of each is read"
+	/>
+	<Notice />
+	<div id="summary" class="flex justify-end" hidden>
+		<Button id="clear-all" variant="ghost" icon="x">
+			Clear
+		</Button>
+	</div>
+	<ul id="results" class="flex flex-col gap-3"></ul>
+</div>
+
+<template id="row-template">
+	<li class="card p-4 flex flex-col gap-3">
+		<div class="flex items-start gap-3">
+			<span class="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
+				<Icon name="file-search" class="size-5" />
+			</span>
+			<div class="min-w-0 flex-1">
+				<p data-name class="text-xs text-muted break-all"></p>
+				<p data-type class="text-lg font-semibold"></p>
+			</div>
+			<button type="button" class="btn btn-ghost btn-sm" data-remove aria-label="Remove">
+				<Icon name="x" class="size-3.5" />
+			</button>
+		</div>
+		<p data-warning class="flex items-start gap-2 rounded-lg border px-3 py-2 text-sm">
+			<Icon name="triangle-alert" class="size-4 mt-0.5 shrink-0" />
+			<span data-warning-text></span>
+		</p>
+		<dl class="kv">
+			<dt>MIME type</dt>
+			<dd data-mime></dd>
+			<dt>Usual extensions</dt>
+			<dd data-extensions></dd>
+			<dt>Name matches</dt>
+			<dd data-match></dd>
+			<dt>Size</dt>
+			<dd data-size></dd>
+			<dt data-notes-label>Notes</dt>
+			<dd data-notes></dd>
+		</dl>
+		<details class="text-sm">
+			<summary class="cursor-pointer select-none text-muted hover:text-fg">First 64 bytes</summary>
+			<pre data-hex class="output mt-3 overflow-x-auto whitespace-pre"></pre>
+		</details>
+	</li>
+</template>
+
+<script>
+	import { $, clearError, on } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles, readBytes } from '~/lib/files';
+	import { detect, hexDump, SAMPLE_BYTES } from './logic';
+
+	const template = $<HTMLTemplateElement>('row-template');
+	const list = $('results');
+
+	const part = <T extends HTMLElement = HTMLElement>(el: HTMLElement, name: string) =>
+		el.querySelector<T>(`[data-${name}]`)!;
+
+	function updateSummary(): void {
+		$('summary').hidden = list.childElementCount === 0;
+	}
+
+	async function inspect(file: File): Promise<void> {
+		const el = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+		part(el, 'name').textContent = file.name;
+		part(el, 'type').textContent = 'Reading…';
+		part(el, 'remove').setAttribute('aria-label', `Remove ${file.name}`);
+		part(el, 'remove').addEventListener('click', () => {
+			el.remove();
+			updateSummary();
+		});
+		part(el, 'warning').hidden = true;
+		list.prepend(el);
+		updateSummary();
+
+		let sample: Uint8Array;
+		try {
+			sample = await readBytes(file.slice(0, SAMPLE_BYTES));
+		} catch {
+			part(el, 'type').textContent = 'Could not read this file';
+			return;
+		}
+		const result = detect(sample, file.name);
+		const { type } = result;
+		part(el, 'type').textContent = type?.name ?? 'Unknown binary data';
+		part(el, 'mime').textContent = type?.mime ?? 'application/octet-stream';
+		const extensions = type?.extensions.filter(Boolean).map((e) => `.${e}`) ?? [];
+		part(el, 'extensions').textContent = extensions.length ? extensions.slice(0, 8).join(' ') : '—';
+		part(el, 'match').textContent =
+			result.extensionMatches === true
+				? `Yes${result.extension ? ` (.${result.extension})` : ''}`
+				: result.extensionMatches === false
+					? `No — named .${result.extension}`
+					: result.extension
+						? `Can't tell (.${result.extension})`
+						: 'No extension';
+		part(el, 'match').classList.toggle('text-danger', result.extensionMatches === false);
+		part(el, 'match').classList.toggle('text-success', result.extensionMatches === true);
+		part(el, 'size').textContent = `${formatBytes(file.size)} (${file.size.toLocaleString()} bytes)`;
+		const notes = type?.notes ?? [];
+		if (!type)
+			notes.push(
+				'No known signature, and not valid text. It may be encrypted, compressed or a niche format.',
+			);
+		part(el, 'notes').textContent = notes.join(' · ');
+		part(el, 'notes').hidden = part(el, 'notes-label').hidden = notes.length === 0;
+		part(el, 'hex').textContent = hexDump(sample, 64) || '(empty file)';
+
+		const warning = part(el, 'warning');
+		if (result.warning) {
+			warning.hidden = false;
+			part(el, 'warning-text').textContent = result.warning.message;
+			const danger = result.warning.level === 'danger';
+			warning.classList.add(
+				...(danger
+					? ['bg-danger-soft', 'text-danger', 'border-danger/30']
+					: ['bg-accent-soft', 'text-accent', 'border-accent/30']),
+			);
+		}
+	}
+
+	onFiles('drop', (files) => {
+		clearError();
+		// Newest first, in the order they were picked.
+		for (const file of [...files].reverse()) void inspect(file);
+	});
+	on('clear-all', 'click', () => {
+		list.replaceChildren();
+		updateSummary();
+	});
+</script>
