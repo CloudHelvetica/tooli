@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encoderQuality, fitWithin, outputName, parseDimension, resolveFormat } from './logic';
+import { encoderQuality, fitWithin, outputName, parseDimension, resolveFormat, sourceType } from './logic';
 
 describe('resolveFormat', () => {
 	it('uses the chosen format', () => {
@@ -64,5 +64,22 @@ describe('encoderQuality and outputName', () => {
 		expect(outputName('holiday.HEIC', 'jpeg')).toBe('holiday.jpg');
 		expect(outputName('logo.svg', 'png')).toBe('logo.png');
 		expect(outputName('scan', 'webp')).toBe('scan.webp');
+	});
+});
+
+describe('sourceType', () => {
+	it('trusts the browser when it knows the type', () => {
+		expect(sourceType('photo.heic', 'image/heif')).toBe('image/heif');
+	});
+
+	it('guesses from the extension when the type is empty', () => {
+		expect(sourceType('IMG_0001.HEIC', '')).toBe('image/heic');
+		expect(sourceType('scan.jpeg', '')).toBe('image/jpeg');
+		expect(sourceType('notes', '')).toBe('');
+		expect(sourceType('archive.zip', '')).toBe('');
+	});
+
+	it('keeps HEIC photos lossy when keeping the format', () => {
+		expect(resolveFormat('same', sourceType('IMG_0001.HEIC', ''))).toBe('jpeg');
 	});
 });
