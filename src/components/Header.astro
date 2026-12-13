@@ -12,6 +12,13 @@ import { SITE } from '~/site';
 			</span>
 			{SITE.name}
 		</a>
+		<a
+			href={SITE.publisher.url}
+			rel="noopener"
+			class="hidden sm:inline -ml-1 mt-1 text-xs text-muted underline-offset-4 hover:text-fg hover:underline transition"
+		>
+			by {SITE.publisher.name}
+		</a>
 		<button
 			type="button"
 			data-palette-open
