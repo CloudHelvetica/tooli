@@ -1,0 +1,41 @@
+---
+/**
+ * An ordered list of files that can be reordered (buttons or drag and drop) and removed.
+ * Wire it up with `fileList(id, options)` from ~/lib/file-list. Anything in the default slot
+ * (e.g. an icon or a thumbnail `<img data-thumb>`) goes at the start of every row.
+ */
+import Icon from '~/components/Icon.astro';
+
+interface Props {
+	id: string;
+}
+
+const { id } = Astro.props;
+---
+
+<ol id={id} class="flex flex-col gap-2"></ol>
+<template id={`${id}-row`}>
+	<li
+		draggable="true"
+		class="flex items-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2 transition-shadow data-dragging:opacity-50 data-[drop=before]:shadow-[0_-3px_0_var(--color-accent)] data-[drop=after]:shadow-[0_3px_0_var(--color-accent)]"
+	>
+		<Icon name="grip-vertical" class="size-4 shrink-0 cursor-grab text-muted" />
+		<span data-index class="w-5 shrink-0 text-center text-xs font-semibold text-muted"></span>
+		<slot />
+		<div class="min-w-0 flex-1">
+			<p data-name class="truncate text-sm font-medium"></p>
+			<p data-detail class="text-xs text-muted"></p>
+		</div>
+		<div class="flex shrink-0 items-center">
+			<button type="button" class="btn btn-ghost btn-sm px-1.5" data-action="up">
+				<Icon name="arrow-up" class="size-4" />
+			</button>
+			<button type="button" class="btn btn-ghost btn-sm px-1.5" data-action="down">
+				<Icon name="arrow-down" class="size-4" />
+			</button>
+			<button type="button" class="btn btn-ghost btn-sm px-1.5 hover:text-danger" data-action="remove">
+				<Icon name="trash-2" class="size-4" />
+			</button>
+		</div>
+	</li>
+</template>

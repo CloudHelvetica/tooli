@@ -2,14 +2,22 @@
  * Browser helpers for tools that take files. Pair with `<FileDrop id="…" />`.
  * Files are read with the File API and never uploaded anywhere.
  */
-import { $ } from './dom';
+import { $, toast } from './dom';
+import { consumeHandoffFlag, takeHandoff } from './handoff';
 
 /**
  * Call `handler` with the files the user picks, drops anywhere on the page,
  * or pastes (e.g. a screenshot). The drop zone with this id highlights while
- * a file is dragged over the window.
+ * a file is dragged over the window. Files opened with Tooli from the OS, shared
+ * to it or handed over by the /open chooser arrive the same way.
  */
 export function onFiles(id: string, handler: (files: File[]) => void): void {
+	if (consumeHandoffFlag()) {
+		takeHandoff()
+			.then((files) => files.length && handler(files))
+			.catch(() => toast("Couldn't open the files you sent to Tooli. Choose them again."));
+	}
+
 	const zone = $(id);
 	const input = $<HTMLInputElement>(`${id}-input`);
 

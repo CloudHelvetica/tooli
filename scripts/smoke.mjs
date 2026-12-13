@@ -27,6 +27,7 @@ const TYPES = {
 	'.mjs': 'text/javascript',
 	'.wasm': 'application/wasm',
 	'.webmanifest': 'application/manifest+json',
+	'.png': 'image/png',
 	'.css': 'text/css',
 	'.svg': 'image/svg+xml',
 	'.json': 'application/json',
@@ -59,7 +60,8 @@ await context.route(
 const slugs = readdirSync(toolsDir).filter((d) => existsSync(join(toolsDir, d, 'meta.ts')));
 const failures = [];
 
-for (const slug of ['', ...slugs]) {
+const pages = ['', 'open', ...slugs];
+for (const slug of pages) {
 	const page = await context.newPage();
 	const errors = [];
 	page.on('pageerror', (err) => errors.push(`uncaught: ${err.message}`));
@@ -67,7 +69,7 @@ for (const slug of ['', ...slugs]) {
 	const response = await page.goto(`${origin}/${slug}`, { waitUntil: 'load' });
 	if (!response?.ok()) errors.push(`HTTP ${response?.status()}`);
 	if ((await page.locator('h1').count()) < 1) errors.push('page has no <h1>');
-	if (slug) {
+	if (slugs.includes(slug)) {
 		// Poke the first editable field so live handlers run at least once with input.
 		// The UI kit's <Input> renders no type attribute, which also means "text".
 		const field = page
@@ -86,10 +88,40 @@ for (const slug of ['', ...slugs]) {
 	await page.close();
 }
 
+// Offline: once the service worker has installed, every page must load without the network.
+{
+	const page = await context.newPage();
+	const errors = [];
+	page.on('pageerror', (err) => errors.push(`uncaught: ${err.message}`));
+	page.on('console', (msg) => msg.type() === 'error' && errors.push(`console: ${msg.text()}`));
+	await page.goto(`${origin}/`);
+	const ready = await page.evaluate(() =>
+		Promise.race([
+			navigator.serviceWorker.ready.then(() => true),
+			new Promise((resolve) => setTimeout(() => resolve(false), 15000)),
+		]),
+	);
+	if (!ready) errors.push('the service worker did not install');
+	await context.setOffline(true);
+	const offline = [];
+	for (const slug of ready ? pages : []) {
+		const response = await page.goto(`${origin}/${slug}`, { waitUntil: 'load' }).catch(() => null);
+		if (!response?.ok() || (await page.locator('h1').count()) < 1) offline.push(`/${slug}`);
+	}
+	await context.setOffline(false);
+	if (offline.length || errors.length) {
+		failures.push('offline');
+		console.log(`✗ offline            ${[...offline.map((p) => `${p} failed`), ...errors].join(' | ')}`);
+	} else {
+		console.log(`✓ offline            all ${pages.length} pages`);
+	}
+	await page.close();
+}
+
 await browser.close();
 server.close();
 if (failures.length) {
-	console.error(`\n${failures.length} page(s) failed.`);
+	console.error(`\n${failures.length} check(s) failed.`);
 	process.exit(1);
 }
-console.log(`\nAll ${slugs.length + 1} pages OK.`);
+console.log(`\nAll ${pages.length} pages OK, online and offline.`);

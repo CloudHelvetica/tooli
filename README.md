@@ -1,9 +1,10 @@
 # Tooli
 
-**The developer toolbelt.** Fast, private, open-source developer tools that run entirely in your browser.
+**Private tools that run in your browser.** Fast, open-source tools for PDFs, images, files and code. Nothing is uploaded: everything runs on your device, even offline.
 
 - **Private by design** — no ads, no analytics, no trackers. Your input never leaves the page[^1].
 - **Instant** — tools update as you type; `⌘K` / `Ctrl+K` / `/` jumps between them.
+- **Works offline, installable** — a service worker caches the site; installed, Tooli shows up in _Open with_ for PDFs and images (Chrome, Edge) and in the Android share sheet.
 - **Static & self-hostable** — the build is plain HTML/CSS/JS; host it anywhere.
 - **Easy to extend** — a tool is one folder. No registry, router or nav to edit.
 

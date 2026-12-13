@@ -1,6 +1,6 @@
 {
 	"name": "tooli",
-	"description": "Fast, private, open-source developer tools that run entirely in your browser.",
+	"description": "Fast, private, open-source tools for PDFs, images, files and code that run entirely in your browser.",
 	"version": "2.0.0",
 	"private": true,
 	"type": "module",

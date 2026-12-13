@@ -1,6 +1,7 @@
 import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
+import { serviceWorker } from './src/integrations/service-worker';
 import { vendorAssets } from './src/integrations/vendor-assets';
 
 // `SITE_URL` / `BASE_PATH` let any host (GitHub Pages, Netlify, a subfolder…)
@@ -22,6 +23,8 @@ export default defineConfig({
 			'vendor/pdfjs/wasm': 'node_modules/pdfjs-dist/wasm',
 			'vendor/pdfjs/iccs': 'node_modules/pdfjs-dist/iccs',
 		}),
+		// Offline support and the installed app's file and share handling; see src/integrations/sw-template.js.
+		serviceWorker(),
 	],
 	// Old URLs from v1 keep working. Destinations are not base-prefixed by Astro.
 	redirects: {
