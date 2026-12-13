@@ -1,0 +1,11 @@
+#!/bin/sh
+# images: lists the container images imported from the page.
+found=
+for image in /var/lib/tooli/images/*/run; do
+	[ -e "$image" ] || continue
+	dir=${image%/run}
+	[ -z "$found" ] && echo "Images (start one with: run NAME):"
+	found=1
+	printf '  %-32s %s\n' "${dir##*/}" "$(du -sh "$dir/rootfs" 2>/dev/null | cut -f1)"
+done
+[ -n "$found" ] || echo "No images yet. Import a linux/386 image with \"Import a container image\" on the page."

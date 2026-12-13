@@ -1,0 +1,9 @@
+Welcome to the Linux sandbox: Alpine Linux on an emulated 32-bit PC, running
+entirely in your browser. There is no network, and nothing is kept when you
+leave or restart.
+
+  download FILE        save a file from here to your computer
+  images               list container images you imported
+  run IMAGE [COMMAND]  start one, like `docker run -it`
+  Files you upload appear in /root.
+

@@ -23,10 +23,18 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # The Linux sandbox's boot image is built from Alpine downloads (~34 MB); keep them between runs.
+      - uses: actions/cache@v4
+        with:
+          path: .cache/linux-image
+          key: linux-image-${{ hashFiles('src/integrations/linux-image.ts', 'src/tools/linux-sandbox/guest/**', 'src/tools/linux-sandbox/bios/**', 'package-lock.json') }}
+          restore-keys: linux-image-
       - run: npm run format:check
       - run: npm run check
       - run: npm test
       - run: npm run build
+      - name: Linux sandbox (boots the image in v86)
+        run: npm run test:sandbox
       - name: Browser smoke test
         run: |
           npm install --no-save playwright

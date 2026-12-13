@@ -1,6 +1,7 @@
 import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
+import { LINUX_IMAGE_DIR, linuxImage } from './src/integrations/linux-image';
 import { serviceWorker } from './src/integrations/service-worker';
 import { vendorAssets } from './src/integrations/vendor-assets';
 
@@ -16,12 +17,15 @@ export default defineConfig({
 	output: 'static',
 	integrations: [
 		sitemap(),
+		// The Linux sandbox's kernel and RAM disk, built from Alpine Linux; see the integration.
+		linuxImage(),
 		// Data files pdf.js fetches at run time, served from our own origin so PDFs render offline.
 		vendorAssets({
 			'vendor/pdfjs/cmaps': 'node_modules/pdfjs-dist/cmaps',
 			'vendor/pdfjs/standard_fonts': 'node_modules/pdfjs-dist/standard_fonts',
 			'vendor/pdfjs/wasm': 'node_modules/pdfjs-dist/wasm',
 			'vendor/pdfjs/iccs': 'node_modules/pdfjs-dist/iccs',
+			'vendor/linux': LINUX_IMAGE_DIR,
 		}),
 		// Offline support and the installed app's file and share handling; see src/integrations/sw-template.js.
 		serviceWorker(),

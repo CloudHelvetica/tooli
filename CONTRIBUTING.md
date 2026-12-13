@@ -12,6 +12,11 @@ npm run dev
 
 Node 22+ is required (see `.nvmrc`). Before opening a pull request run `npm run verify`.
 
+The first `npm run dev`, `check` or `build` downloads Alpine Linux's release files (~34 MB) for the
+Linux sandbox into `.cache/linux-image` and builds its boot image there; later runs reuse it. If the
+download fails, the site still builds and that page says the image is missing (in CI it fails the
+build). Behind an HTTP proxy, set `NODE_USE_ENV_PROXY=1` so Node's `fetch` uses it.
+
 ## Anatomy of a tool
 
 ```sh
@@ -115,9 +120,11 @@ receives files sent from there without extra code. Shared modules:
 | `~/lib/unzip`          | `readZip(blobSource(file))`, `extract`, `safePath`: a ranged ZIP reader with ZIP64 and CRC checks                       |
 | `~/lib/secrets`        | `findSecrets`, `maskValue`, `parseCustomTerms`: rules shared by the redactor and secret scanner                         |
 | `~/lib/asn1`           | Bounds-checked DER reader/writer and PEM parsing for certificates and keys                                              |
+| `~/lib/tar`            | `readTar`: tar entries (ustar, pax, GNU long names) with their byte ranges, for copying entries as they are             |
+| `~/lib/cpio`           | `writeCpio`, `readCpio`: the archive format Linux boots from (used by the Linux image build)                            |
 
 Before heavy work, show a "Working…" state and `await nextFrame()` so it paints first.
-`~/lib/testing/images` and `~/lib/testing/heif` build byte-exact fixtures for unit tests.
+`~/lib/testing/images`, `~/lib/testing/heif` and `~/lib/testing/tar` build byte-exact fixtures for unit tests.
 
 **Declarative actions**: any element with `data-copy="<id>"`, `data-paste="<id>"` or
 `data-clear="<id>"` works without extra code.
@@ -148,11 +155,12 @@ theme, so you never need `dark:` variants.
 
 ## Checks
 
-| Command            | Runs                                                                           |
-| :----------------- | :----------------------------------------------------------------------------- |
-| `npm test`         | Unit tests                                                                     |
-| `npm run check`    | Type-checking                                                                  |
-| `npm run build`    | Production build (also validates every tool's metadata)                        |
-| `npm run test:e2e` | Loads every built page in Chromium, online and offline, and fails on any error |
+| Command                | Runs                                                                                   |
+| :--------------------- | :------------------------------------------------------------------------------------- |
+| `npm test`             | Unit tests                                                                             |
+| `npm run check`        | Type-checking                                                                          |
+| `npm run build`        | Production build (also validates every tool's metadata)                                |
+| `npm run test:e2e`     | Loads every built page in Chromium, online and offline, and fails on any error         |
+| `npm run test:sandbox` | Boots the Linux sandbox image in v86 under Node and tests its scripts and file channel |
 
-CI runs all four on every pull request.
+CI runs all five on every pull request.

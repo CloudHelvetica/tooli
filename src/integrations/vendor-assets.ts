@@ -8,6 +8,7 @@ const TYPES: Record<string, string> = {
 	'.js': 'text/javascript',
 	'.mjs': 'text/javascript',
 	'.icc': 'application/vnd.iccprofile',
+	'.json': 'application/json',
 };
 
 /**
@@ -48,7 +49,9 @@ export function vendorAssets(folders: Record<string, string>): AstroIntegration 
 			'astro:build:done': ({ dir }) => {
 				const out = fileURLToPath(dir);
 				for (const [prefix, from] of Object.entries(folders)) {
-					cpSync(resolve(root, from), join(out, prefix), { recursive: true });
+					// A folder another integration builds may be missing (e.g. the download failed).
+					if (existsSync(resolve(root, from)))
+						cpSync(resolve(root, from), join(out, prefix), { recursive: true });
 				}
 			},
 		},

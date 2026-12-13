@@ -1,0 +1,40 @@
+#!/bin/sh
+# enter NAME WORKDIR [VAR=value...] -- COMMAND...
+# Runs COMMAND inside image NAME's filesystem with only the given environment, starting in
+# WORKDIR, then unmounts what it mounted. Called by each image's generated `run` script.
+name=$1
+workdir=$2
+shift 2
+root=/var/lib/tooli/images/$name/rootfs
+# Found now: `env -i` below runs it with the image's PATH, which may not include /usr/sbin.
+chroot=$(command -v chroot)
+
+# Rewrite "VAR=value... -- COMMAND..." into "VAR=value... chroot ROOT [cd WORKDIR] COMMAND...",
+# keeping every word intact (busybox sh has no arrays).
+seen=
+for word; do
+	shift
+	if [ -z "$seen" ] && [ "$word" = -- ]; then
+		seen=1
+		if [ -e "$root/bin/sh" ] || [ -L "$root/bin/sh" ]; then
+			set -- "$@" "$chroot" "$root" /bin/sh -c 'cd "$1" 2>/dev/null || cd /; shift; exec "$@"' sh "$workdir"
+		else
+			set -- "$@" "$chroot" "$root"
+		fi
+	else
+		set -- "$@" "$word"
+	fi
+done
+
+mkdir -p "$root/proc" "$root/sys" "$root/dev" "$root/tmp"
+mountpoint -q "$root/proc" || mount -t proc proc "$root/proc"
+mountpoint -q "$root/sys" || mount -t sysfs sysfs "$root/sys"
+mountpoint -q "$root/dev" || mount -o rbind /dev "$root/dev"
+if [ -d "$root/etc" ] && [ ! -s "$root/etc/hosts" ]; then
+	printf '127.0.0.1\tlocalhost %s\n' "$name" > "$root/etc/hosts"
+fi
+
+env -i "$@"
+status=$?
+umount -l "$root/dev" "$root/sys" "$root/proc" 2>/dev/null
+exit $status

@@ -1,0 +1,16 @@
+#!/bin/sh
+# run IMAGE [COMMAND...]: starts a container image imported from the page, like `docker run -it`.
+dir=/var/lib/tooli/images
+if [ $# -eq 0 ]; then
+	echo "Usage: run IMAGE [COMMAND...]" >&2
+	images >&2
+	exit 2
+fi
+name=$1
+shift
+if [ ! -x "$dir/$name/run" ]; then
+	echo "run: there is no image called \"$name\"." >&2
+	images >&2
+	exit 1
+fi
+exec "$dir/$name/run" "$@"

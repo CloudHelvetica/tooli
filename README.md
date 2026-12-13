@@ -17,16 +17,19 @@ npm install
 npm run dev        # http://localhost:4321
 ```
 
-| Command            | What it does                                         |
-| :----------------- | :--------------------------------------------------- |
-| `npm run dev`      | Dev server with hot reload                           |
-| `npm run new-tool` | Scaffold a new tool (see below)                      |
-| `npm test`         | Unit tests (Vitest) for every tool's logic           |
-| `npm run check`    | Type-check `.astro` and `.ts` files                  |
-| `npm run build`    | Production build to `dist/`                          |
-| `npm run test:e2e` | Opens every built page in headless Chromium, offline |
-| `npm run verify`   | check + test + build — what CI runs                  |
-| `npm run format`   | Prettier                                             |
+The first run also downloads Alpine Linux (~34 MB) for the Linux sandbox into `.cache/`.
+
+| Command                | What it does                                         |
+| :--------------------- | :--------------------------------------------------- |
+| `npm run dev`          | Dev server with hot reload                           |
+| `npm run new-tool`     | Scaffold a new tool (see below)                      |
+| `npm test`             | Unit tests (Vitest) for every tool's logic           |
+| `npm run check`        | Type-check `.astro` and `.ts` files                  |
+| `npm run build`        | Production build to `dist/`                          |
+| `npm run test:e2e`     | Opens every built page in headless Chromium, offline |
+| `npm run test:sandbox` | Boots the Linux sandbox image in v86 (after a build) |
+| `npm run verify`       | check + test + build — what CI runs                  |
+| `npm run format`       | Prettier                                             |
 
 ## Add a tool in two minutes
 
@@ -50,17 +53,18 @@ UI kit and conventions.
 
 ## How it is built
 
-| Piece       | Choice                                                                                                                                                                                                                |
-| :---------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Framework   | [Astro](https://astro.build) — static output, zero JS by default                                                                                                                                                      |
-| Styling     | [Tailwind CSS v4](https://tailwindcss.com) with semantic design tokens (light/dark)                                                                                                                                   |
-| Interaction | Plain TypeScript modules + a ~150-line helper (`src/lib/dom.ts`). No UI framework runtime.                                                                                                                            |
-| Icons       | [Lucide](https://lucide.dev), inlined at build time                                                                                                                                                                   |
-| PDF         | [pdf-lib](https://pdf-lib.js.org) to edit and [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0) to show pages, loaded only by the PDF tools; PDF.js's fonts and character maps are served from `/vendor/pdfjs` |
-| HEIC photos | [heic-to](https://github.com/hoppergee/heic-to) (libheif + libde265 in WebAssembly, LGPL-3.0), loaded only when a HEIC file is opened                                                                                 |
-| Offline     | A service worker generated at build time (`src/integrations/service-worker.ts`)                                                                                                                                       |
-| Tests       | [Vitest](https://vitest.dev) for logic, Playwright smoke test for pages, online and offline                                                                                                                           |
-| Deploy      | GitHub Pages via Actions (`.github/workflows/deploy.yml`), or any static host                                                                                                                                         |
+| Piece       | Choice                                                                                                                                                                                                                                                                                                              |
+| :---------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Framework   | [Astro](https://astro.build) — static output, zero JS by default                                                                                                                                                                                                                                                    |
+| Styling     | [Tailwind CSS v4](https://tailwindcss.com) with semantic design tokens (light/dark)                                                                                                                                                                                                                                 |
+| Interaction | Plain TypeScript modules + a ~150-line helper (`src/lib/dom.ts`). No UI framework runtime.                                                                                                                                                                                                                          |
+| Icons       | [Lucide](https://lucide.dev), inlined at build time                                                                                                                                                                                                                                                                 |
+| PDF         | [pdf-lib](https://pdf-lib.js.org) to edit and [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0) to show pages, loaded only by the PDF tools; PDF.js's fonts and character maps are served from `/vendor/pdfjs`                                                                                               |
+| HEIC photos | [heic-to](https://github.com/hoppergee/heic-to) (libheif + libde265 in WebAssembly, LGPL-3.0), loaded only when a HEIC file is opened                                                                                                                                                                               |
+| Linux       | [v86](https://github.com/copy/v86) (BSD-2-Clause) emulates a 32-bit PC running [Alpine Linux](https://alpinelinux.org); the boot image is built from Alpine's release files at build time (`src/integrations/linux-image.ts`) and served from `/vendor/linux`, with [xterm.js](https://xtermjs.org) as the terminal |
+| Offline     | A service worker generated at build time (`src/integrations/service-worker.ts`)                                                                                                                                                                                                                                     |
+| Tests       | [Vitest](https://vitest.dev) for logic, Playwright smoke test for pages, online and offline                                                                                                                                                                                                                         |
+| Deploy      | GitHub Pages via Actions (`.github/workflows/deploy.yml`), or any static host                                                                                                                                                                                                                                       |
 
 ```
 src/
@@ -68,7 +72,7 @@ src/
 ├── components/ui/    TextArea, Input, Select, Toggle, Button, Notice, Panel, FileDrop, FileList
 ├── components/       Header, Footer, CommandPalette, ToolCard, Icon
 ├── layouts/          Base (page shell) and ToolLayout (sidebar + tool chrome)
-├── integrations/     build steps: service worker, locally served pdf.js data files
+├── integrations/     build steps: service worker, locally served pdf.js data files, Linux image
 ├── lib/              tool contract, registry, DOM and file helpers, preferences
 ├── pages/            index, [tool], open (file chooser), manifest, 404
 └── styles/global.css design tokens and component classes
@@ -106,3 +110,10 @@ Ideas, bug reports and pull requests are welcome — see [CONTRIBUTING.md](CONTR
 Built on the shoulders of open-source giants; libraries are credited on the pages of the tools that
 use them. Each dependency is licensed under its own terms. heic-to is LGPL-3.0: it is shipped unmodified as its own
 lazily loaded file, so it can be replaced, and its source is at the link above.
+
+The Linux sandbox serves binaries from Alpine Linux 3.25.0 for x86, downloaded at build time from
+Alpine's release mirror and checked against pinned checksums: the `linux-lts` kernel and six of its
+modules (GPL-2.0) and the minimal root filesystem (BusyBox, GPL-2.0; musl, MIT; and others). They are
+unmodified; their sources are in [Alpine's aports](https://gitlab.alpinelinux.org/alpine/aports) and
+on [kernel.org](https://kernel.org). The BIOS files in `src/tools/linux-sandbox/bios` are
+[SeaBIOS](https://www.seabios.org) 1.16.2 (LGPL-3.0) and its VGA BIOS as built by the v86 project.

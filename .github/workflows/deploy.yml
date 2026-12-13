@@ -27,6 +27,12 @@ jobs:
       - id: pages
         uses: actions/configure-pages@v5
       - run: npm ci
+      # The Linux sandbox's boot image is built from Alpine downloads (~34 MB); keep them between runs.
+      - uses: actions/cache@v4
+        with:
+          path: .cache/linux-image
+          key: linux-image-${{ hashFiles('src/integrations/linux-image.ts', 'src/tools/linux-sandbox/guest/**', 'src/tools/linux-sandbox/bios/**', 'package-lock.json') }}
+          restore-keys: linux-image-
       - run: npm test
       - name: Build
         run: npm run build
