@@ -1,0 +1,64 @@
+---
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { SAMPLE } from './logic';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="indent"
+			label="Indent"
+			options={[
+				{ value: '2', label: '2 spaces' },
+				{ value: '4', label: '4 spaces' },
+				{ value: 'tab', label: 'Tabs' },
+				{ value: 'min', label: 'Minified' },
+			]}
+		/>
+		<Toggle id="sort-keys" label="Sort keys" />
+	</div>
+	<div class="tool-split">
+		<TextArea
+			id="input"
+			label="JSON"
+			placeholder={'{"paste": "your JSON here"}'}
+			value={SAMPLE}
+			rows={16}
+			paste
+			clear
+		/>
+		<TextArea id="output" label="Formatted" rows={16} readonly copy />
+	</div>
+	<p id="stats" class="text-sm text-muted" aria-live="polite"></p>
+	<Notice />
+</div>
+
+<script>
+	import { attempt, checked, live, persist, setVal, val } from '~/lib/dom';
+	import { formatJson, jsonStats, type Indent } from './logic';
+
+	const size = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} kB`);
+
+	persist('json', ['indent', 'sort-keys']);
+	live(
+		['input', 'indent', 'sort-keys'],
+		() => {
+			const input = val('input');
+			const result = attempt(() =>
+				formatJson(input, { indent: val('indent') as Indent, sortKeys: checked('sort-keys') }),
+			);
+			setVal('output', result ?? '');
+			if (!result) return setVal('stats', '');
+			const before = new TextEncoder().encode(input).length;
+			const { bytes, keys, depth } = jsonStats(result);
+			setVal(
+				'stats',
+				`Valid JSON · ${size(before)} in → ${size(bytes)} out · ${keys} ${keys === 1 ? 'key' : 'keys'} · depth ${depth}`,
+			);
+		},
+		{ debounce: 120 },
+	);
+</script>

@@ -1,0 +1,151 @@
+---
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+
+const original = `{
+  "name": "tooli",
+  "version": "1.0.0",
+  "private": true
+}`;
+const changed = `{
+  "name": "tooli",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module"
+}`;
+---
+
+<div class="tool-stack">
+	<div class="tool-split">
+		<TextArea
+			id="original"
+			label="Original"
+			value={original}
+			placeholder="Paste the original text…"
+			rows={9}
+			paste
+			clear
+		/>
+		<TextArea
+			id="changed"
+			label="Changed"
+			value={changed}
+			placeholder="Paste the changed text…"
+			rows={9}
+			paste
+			clear
+		/>
+	</div>
+	<div class="tool-row justify-between">
+		<Select
+			id="mode"
+			label="Compare by"
+			options={[
+				{ value: 'lines', label: 'Lines' },
+				{ value: 'words', label: 'Words' },
+				{ value: 'chars', label: 'Characters' },
+			]}
+		/>
+		<div class="flex items-center gap-2 h-9 mono" aria-live="polite">
+			<span id="summary-added" class="chip bg-success-soft text-success border-success/30">
+				+0
+			</span>
+			<span id="summary-removed" class="chip bg-danger-soft text-danger border-danger/30">
+				−0
+			</span>
+			<span id="summary-note" class="text-sm text-muted font-sans"></span>
+		</div>
+	</div>
+	<Notice />
+	<div class="flex flex-col gap-1.5">
+		<span class="label">Diff</span>
+		<div id="diff-view" class="output p-0 overflow-x-auto"></div>
+	</div>
+</div>
+
+<script>
+	import { $, attempt, live, persist, setVal, val } from '~/lib/dom';
+	import { computeDiff, toLines, type DiffMode, type DiffPart } from './logic';
+
+	const STYLE = {
+		add: 'bg-success-soft text-success',
+		remove: 'bg-danger-soft text-danger',
+		same: '',
+	} as const;
+	const GUTTER = { add: '+', remove: '−', same: ' ' } as const;
+	const UNIT: Record<DiffMode, string> = { lines: 'line', words: 'word', chars: 'character' };
+
+	function el(tag: string, className: string, text = ''): HTMLElement {
+		const node = document.createElement(tag);
+		node.className = className;
+		node.textContent = text;
+		return node;
+	}
+
+	/** Unified view: one row per line with a +/− gutter. */
+	function renderLines(parts: DiffPart[]): HTMLElement[] {
+		return toLines(parts).map((line) => {
+			const row = el('div', `flex ${STYLE[line.type]}`);
+			const gutter = el('span', 'w-7 shrink-0 text-center select-none opacity-70', GUTTER[line.type]);
+			gutter.setAttribute('aria-hidden', 'true');
+			// A zero-width space keeps empty lines from collapsing.
+			row.append(gutter, el('span', 'min-w-0 flex-1 pr-3', line.value || '​'));
+			if (line.type !== 'same') row.title = line.type === 'add' ? 'Added' : 'Removed';
+			return row;
+		});
+	}
+
+	/** Inline view: the text flows normally with changed runs highlighted. */
+	function renderInline(parts: DiffPart[]): HTMLElement[] {
+		const block = el('div', 'px-3.5 py-3');
+		for (const part of parts) {
+			if (part.type === 'same') {
+				block.append(part.value);
+			} else {
+				const tag = part.type === 'add' ? 'ins' : 'del';
+				const decoration = part.type === 'add' ? 'no-underline' : 'line-through decoration-danger/50';
+				block.append(el(tag, `rounded-sm ${decoration} ${STYLE[part.type]}`, part.value));
+			}
+		}
+		return [block];
+	}
+
+	persist('text-diff', ['mode']);
+	live(
+		['original', 'changed', 'mode'],
+		() => {
+			const mode = val('mode') as DiffMode;
+			const result = attempt(() => computeDiff(val('original'), val('changed'), mode));
+			const view = $('diff-view');
+			if (!result) {
+				view.replaceChildren();
+				setVal('summary-added', '+0');
+				setVal('summary-removed', '−0');
+				setVal('summary-note', '');
+				return;
+			}
+			setVal('summary-added', `+${result.added}`);
+			setVal('summary-removed', `−${result.removed}`);
+			const total = result.added + result.removed;
+			setVal(
+				'summary-note',
+				result.identical ? 'The texts are identical.' : `${UNIT[mode]}${total === 1 ? '' : 's'} changed`,
+			);
+			if (result.parts.length === 0) {
+				view.replaceChildren(
+					el('div', 'px-3.5 py-3 text-muted font-sans', 'Enter text on both sides to compare.'),
+				);
+			} else {
+				const content = mode === 'lines' ? el('div', 'py-2') : el('div', 'contents');
+				const fragment = document.createDocumentFragment();
+				for (const node of mode === 'lines' ? renderLines(result.parts) : renderInline(result.parts)) {
+					fragment.append(node);
+				}
+				content.append(fragment);
+				view.replaceChildren(content);
+			}
+		},
+		{ debounce: 120 },
+	);
+</script>

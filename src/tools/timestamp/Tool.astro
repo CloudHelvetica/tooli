@@ -1,0 +1,132 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+
+const rows = [
+	{ id: 'out-seconds', label: 'Unix seconds' },
+	{ id: 'out-millis', label: 'Unix milliseconds' },
+	{ id: 'out-iso', label: 'ISO 8601 (UTC)' },
+	{ id: 'out-local', label: 'Local time' },
+	{ id: 'out-utc', label: 'RFC 2822 (UTC)' },
+	{ id: 'out-relative', label: 'Relative' },
+	{ id: 'out-week', label: 'Day / week' },
+];
+---
+
+<div class="tool-stack">
+	<div class="card px-4 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+		<div class="flex flex-col">
+			<span class="label">Current Unix time</span>
+			<span id="now-seconds" class="mono text-2xl font-semibold tabular-nums">
+				&nbsp;
+			</span>
+		</div>
+		<div class="flex items-center gap-1">
+			<span id="now-iso" class="mono text-muted hidden sm:inline"></span>
+			<button type="button" class="btn btn-ghost btn-sm" data-copy="now-seconds">
+				<Icon name="copy" class="size-3.5" /> Copy
+			</button>
+		</div>
+	</div>
+
+	<div class="tool-row">
+		<Input
+			id="input"
+			label="Timestamp or date"
+			placeholder="1700000000 or 2023-11-14T22:13:20Z"
+			class="grow basis-64"
+			mono
+		/>
+		<Button id="now" icon="clock">
+			Now
+		</Button>
+	</div>
+	<div class="flex flex-wrap items-center gap-2 text-sm text-muted -mt-1">
+		<span>Detected:</span>
+		<span id="detected" class="chip">
+			—
+		</span>
+		<span>Seconds, milliseconds, microseconds and nanoseconds are told apart by size.</span>
+	</div>
+
+	<Notice />
+
+	<Panel title="Conversions">
+		<dl class="kv items-center">
+			{rows.map((row) => (
+				<>
+					<dt>{row.label}</dt>
+					<dd class="flex items-center justify-between gap-2 min-w-0">
+						<span id={row.id} class="min-w-0">
+							—
+						</span>
+						<button
+							type="button"
+							class="btn btn-ghost btn-sm shrink-0"
+							data-copy={row.id}
+							aria-label={`Copy ${row.label}`}
+						>
+							<Icon name="copy" class="size-3.5" />
+						</button>
+					</dd>
+				</>
+			))}
+		</dl>
+	</Panel>
+</div>
+
+<script>
+	import { $, attempt, clearError, live, on, setVal, val } from '~/lib/dom';
+	import { describeDetected, formatAll, parseInput, type Formats } from './logic';
+
+	const OUTPUTS: [id: string, key: keyof Formats][] = [
+		['out-seconds', 'seconds'],
+		['out-millis', 'millis'],
+		['out-iso', 'iso'],
+		['out-local', 'local'],
+		['out-utc', 'utc'],
+		['out-relative', 'relative'],
+		['out-week', 'week'],
+	];
+
+	/** Only touch the DOM when the text changed, so a selection survives the ticking clock. */
+	function setText(id: string, text: string): void {
+		const el = $(id);
+		if (el.textContent !== text) el.textContent = text;
+	}
+
+	function render(): void {
+		if (!val('input').trim()) {
+			clearError();
+			setText('detected', '—');
+			for (const [id] of OUTPUTS) setText(id, '—');
+			return;
+		}
+		const result = attempt(() => {
+			const parsed = parseInput(val('input'));
+			return { parsed, formats: formatAll(parsed.ms, Date.now()) };
+		});
+		setText('detected', result ? describeDetected(result.parsed.detected) : '—');
+		for (const [id, key] of OUTPUTS) setText(id, result ? result.formats[key] : '—');
+	}
+
+	function tick(): void {
+		const now = Date.now();
+		setText('now-seconds', String(Math.floor(now / 1000)));
+		setText('now-iso', `${new Date(now).toISOString().slice(0, 19)}Z`);
+		render(); // keeps the relative time fresh
+	}
+
+	on('now', 'click', () => {
+		setVal('input', String(Math.floor(Date.now() / 1000)));
+		render();
+	});
+
+	setVal('input', String(Math.floor(Date.now() / 1000)));
+	live(['input'], render);
+	tick();
+	setInterval(tick, 1000);
+</script>

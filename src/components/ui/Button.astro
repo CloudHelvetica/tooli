@@ -1,0 +1,29 @@
+---
+/** Button with optional leading Lucide icon. */
+import Icon from '~/components/Icon.astro';
+import type { HTMLAttributes } from 'astro/types';
+
+interface Props extends HTMLAttributes<'button'> {
+	variant?: 'default' | 'primary' | 'ghost';
+	size?: 'md' | 'sm';
+	icon?: string;
+	class?: string;
+}
+
+const { variant = 'default', size = 'md', icon, class: className = '', ...attrs } = Astro.props;
+---
+
+<button
+	type="button"
+	class:list={[
+		'btn',
+		variant === 'primary' && 'btn-primary',
+		variant === 'ghost' && 'btn-ghost',
+		size === 'sm' && 'btn-sm',
+		className,
+	]}
+	{...attrs}
+>
+	{icon && <Icon name={icon} class={size === 'sm' ? 'size-3.5' : 'size-4'} />}
+	<slot />
+</button>

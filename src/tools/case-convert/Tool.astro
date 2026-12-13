@@ -1,0 +1,40 @@
+---
+import Icon from '~/components/Icon.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import { CASES } from './logic';
+---
+
+<div class="tool-stack">
+	<TextArea
+		id="input"
+		label="Text"
+		value="parseHTTPResponse from the user_profile page"
+		placeholder="Type or paste text or identifiers (one per line)…"
+		rows={4}
+		paste
+		clear
+	/>
+	<div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+		{CASES.map((c) => (
+			<div class="flex flex-col gap-1.5 min-w-0">
+				<div class="flex items-center justify-between gap-2 min-h-7">
+					<span class="label">{c.label}</span>
+					<button type="button" class="btn btn-ghost btn-sm" data-copy={`out-${c.id}`}>
+						<Icon name="copy" class="size-3.5" /> Copy
+					</button>
+				</div>
+				<pre id={`out-${c.id}`} class="output max-h-40 overflow-y-auto"></pre>
+			</div>
+		))}
+	</div>
+</div>
+
+<script>
+	import { live, setVal, val } from '~/lib/dom';
+	import { CASES } from './logic';
+
+	live(['input'], () => {
+		const text = val('input');
+		for (const c of CASES) setVal(`out-${c.id}`, c.convert(text));
+	});
+</script>

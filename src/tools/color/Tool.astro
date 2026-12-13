@@ -1,0 +1,170 @@
+---
+import Icon from '~/components/Icon.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+
+const rows = [
+	{ id: 'out-hex', label: 'HEX' },
+	{ id: 'out-rgb', label: 'RGB' },
+	{ id: 'out-hsl', label: 'HSL' },
+	{ id: 'out-oklch', label: 'OKLCH' },
+];
+const contrasts = [
+	{ id: 'white', label: 'vs white' },
+	{ id: 'black', label: 'vs black' },
+];
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Input
+			id="color"
+			label="Color"
+			value="#5b5bd6"
+			placeholder="#5b5bd6, rgb(91 91 214) or hsl(240 60% 60%)"
+			class="grow basis-64"
+			mono
+		/>
+		<div class="flex flex-col gap-1.5">
+			<label class="label" for="picker">
+				Pick
+			</label>
+			<input
+				id="picker"
+				type="color"
+				value="#5b5bd6"
+				class="h-9 w-14 cursor-pointer rounded-lg border border-line bg-surface p-1"
+			/>
+		</div>
+	</div>
+
+	<Notice />
+
+	<div class="tool-split">
+		<div
+			id="swatch"
+			class="card min-h-44 flex flex-col items-center justify-center gap-2 p-4 text-center font-semibold"
+		>
+			<span class="text-2xl text-white">
+				White text <span id="swatch-white" class="mono"></span>
+			</span>
+			<span class="text-2xl text-black">
+				Black text <span id="swatch-black" class="mono"></span>
+			</span>
+		</div>
+
+		<div class="tool-stack">
+			<Panel title="Formats">
+				<dl class="kv items-center">
+					{rows.map((row) => (
+						<>
+							<dt>{row.label}</dt>
+							<dd class="flex items-center justify-between gap-2 min-w-0">
+								<span id={row.id} class="min-w-0">
+									—
+								</span>
+								<button
+									type="button"
+									class="btn btn-ghost btn-sm shrink-0"
+									data-copy={row.id}
+									aria-label={`Copy ${row.label}`}
+								>
+									<Icon name="copy" class="size-3.5" />
+								</button>
+							</dd>
+						</>
+					))}
+				</dl>
+			</Panel>
+
+			<Panel title="WCAG contrast">
+				<dl class="kv items-center">
+					{contrasts.map((c) => (
+						<>
+							<dt>{c.label}</dt>
+							<dd class="flex flex-wrap items-center gap-2">
+								<span id={`ratio-${c.id}`} class="font-semibold min-w-16">
+									—
+								</span>
+								<span id={`aa-${c.id}`} class="chip">
+									AA
+								</span>
+								<span id={`aaa-${c.id}`} class="chip">
+									AAA
+								</span>
+								<span id={`large-${c.id}`} class="chip">
+									AA large
+								</span>
+							</dd>
+						</>
+					))}
+				</dl>
+				<p class="text-xs text-muted">
+					AA needs 4.5:1 for normal text (3:1 for large text), AAA needs 7:1. Transparency is ignored.
+				</p>
+			</Panel>
+		</div>
+	</div>
+</div>
+
+<script>
+	import { $, attempt, live, on, setVal, val } from '~/lib/dom';
+	import {
+		BLACK,
+		parseColor,
+		toHex,
+		toHslString,
+		toOklchString,
+		toRgbString,
+		wcag,
+		WHITE,
+		type Rgba,
+	} from './logic';
+
+	const OUTPUT_IDS = ['out-hex', 'out-rgb', 'out-hsl', 'out-oklch'];
+
+	function chip(id: string, pass: boolean | undefined): void {
+		const el = $(id);
+		const state =
+			pass === undefined ? '' : pass ? ' text-success bg-success-soft' : ' text-danger bg-danger-soft';
+		el.className = `chip${state}`;
+		const name = el.textContent?.replace(/ [✓✗]$/, '').trim() ?? '';
+		el.textContent = pass === undefined ? name : `${name} ${pass ? '✓' : '✗'}`;
+		if (pass !== undefined) el.title = pass ? 'Pass' : 'Fail';
+	}
+
+	function contrast(id: 'white' | 'black', color: Rgba | undefined): void {
+		const result = color && wcag(color, id === 'white' ? WHITE : BLACK);
+		const ratio = result ? `${(Math.floor(result.ratio * 100) / 100).toFixed(2)}:1` : '—';
+		setVal(`ratio-${id}`, ratio);
+		setVal(`swatch-${id}`, result ? ratio : '');
+		chip(`aa-${id}`, result?.aa);
+		chip(`aaa-${id}`, result?.aaa);
+		chip(`large-${id}`, result?.aaLarge);
+	}
+
+	function render(): void {
+		const color = attempt(() => parseColor(val('color')));
+		if (color) {
+			setVal('out-hex', toHex(color));
+			setVal('out-rgb', toRgbString(color));
+			setVal('out-hsl', toHslString(color));
+			setVal('out-oklch', toOklchString(color));
+			// Both values come from our own formatter, never straight from the text box.
+			$('swatch').style.backgroundColor = toHex(color);
+			setVal('picker', toHex(color, false));
+		} else {
+			for (const id of OUTPUT_IDS) setVal(id, '—');
+			$('swatch').style.backgroundColor = '';
+		}
+		contrast('white', color);
+		contrast('black', color);
+	}
+
+	on('picker', 'input', () => {
+		setVal('color', val('picker'));
+		render();
+	});
+	live(['color'], render);
+</script>

@@ -1,0 +1,283 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Design tokens. Components use the semantic names (bg-surface, text-muted,
+ * border-line, bg-accent…) so nothing needs `dark:` variants.
+ */
+:root {
+	--bg: #f7f7f9;
+	--surface: #ffffff;
+	--surface-2: #f1f1f5;
+	--line: #e3e3ea;
+	--fg: #16161d;
+	--muted: #63637a;
+	--accent: #5b5bd6;
+	--accent-hover: #4a4ac4;
+	--accent-soft: #ececfd;
+	--accent-fg: #ffffff;
+	--danger: #c62a2f;
+	--danger-soft: #fdecec;
+	--success: #18794e;
+	--success-soft: #e6f6ee;
+	color-scheme: light;
+}
+
+.dark {
+	--bg: #0e0e13;
+	--surface: #16161d;
+	--surface-2: #1e1e28;
+	--line: #2b2b38;
+	--fg: #ededf2;
+	--muted: #9a9ab0;
+	--accent: #8a8cf5;
+	--accent-hover: #a0a2f8;
+	--accent-soft: #23234a;
+	--accent-fg: #0e0e13;
+	--danger: #ff8589;
+	--danger-soft: #3a1618;
+	--success: #4cc38a;
+	--success-soft: #12301f;
+	color-scheme: dark;
+}
+
+@theme inline {
+	--color-bg: var(--bg);
+	--color-surface: var(--surface);
+	--color-surface-2: var(--surface-2);
+	--color-line: var(--line);
+	--color-fg: var(--fg);
+	--color-muted: var(--muted);
+	--color-accent: var(--accent);
+	--color-accent-hover: var(--accent-hover);
+	--color-accent-soft: var(--accent-soft);
+	--color-accent-fg: var(--accent-fg);
+	--color-danger: var(--danger);
+	--color-danger-soft: var(--danger-soft);
+	--color-success: var(--success);
+	--color-success-soft: var(--success-soft);
+	--font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+	--font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+@layer base {
+	html {
+		font-family: var(--font-sans);
+		background: var(--bg);
+		color: var(--fg);
+		-webkit-font-smoothing: antialiased;
+		scroll-behavior: smooth;
+	}
+	body {
+		min-height: 100dvh;
+	}
+	::selection {
+		background: var(--accent-soft);
+	}
+	:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	[hidden] {
+		display: none !important;
+	}
+}
+
+@layer components {
+	.card {
+		background: var(--surface);
+		border: 1px solid var(--line);
+		border-radius: 0.875rem;
+	}
+
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.4rem;
+		height: 2.25rem;
+		padding: 0 0.9rem;
+		border-radius: 0.6rem;
+		border: 1px solid var(--line);
+		background: var(--surface);
+		color: var(--fg);
+		font-size: 0.875rem;
+		font-weight: 550;
+		white-space: nowrap;
+		cursor: pointer;
+		transition:
+			background 0.12s,
+			border-color 0.12s,
+			transform 0.05s;
+	}
+	.btn:hover {
+		background: var(--surface-2);
+	}
+	.btn:active {
+		transform: translateY(1px);
+	}
+	.btn:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+	.btn-primary {
+		background: var(--accent);
+		border-color: var(--accent);
+		color: var(--accent-fg);
+	}
+	.btn-primary:hover {
+		background: var(--accent-hover);
+		border-color: var(--accent-hover);
+	}
+	.btn-ghost {
+		border-color: transparent;
+		background: transparent;
+		color: var(--muted);
+	}
+	.btn-ghost:hover {
+		color: var(--fg);
+	}
+	.btn-sm {
+		height: 1.75rem;
+		padding: 0 0.55rem;
+		font-size: 0.75rem;
+		border-radius: 0.45rem;
+	}
+	.btn-icon {
+		width: 2.25rem;
+		padding: 0;
+	}
+
+	.label {
+		display: block;
+		font-size: 0.75rem;
+		font-weight: 600;
+		letter-spacing: 0.02em;
+		color: var(--muted);
+	}
+
+	.input {
+		width: 100%;
+		min-height: 2.25rem;
+		padding: 0.45rem 0.7rem;
+		border-radius: 0.6rem;
+		border: 1px solid var(--line);
+		background: var(--surface);
+		color: var(--fg);
+		font-size: 0.875rem;
+		transition:
+			border-color 0.12s,
+			box-shadow 0.12s;
+	}
+	.input::placeholder {
+		color: color-mix(in srgb, var(--muted) 70%, transparent);
+	}
+	.input:focus {
+		outline: none;
+		border-color: var(--accent);
+		box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+	}
+	.input[readonly] {
+		background: var(--surface-2);
+	}
+	textarea.input {
+		resize: vertical;
+		line-height: 1.55;
+	}
+	.mono {
+		font-family: var(--font-mono);
+		font-size: 0.8125rem;
+	}
+
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		padding: 0.15rem 0.55rem;
+		border-radius: 999px;
+		background: var(--surface-2);
+		border: 1px solid var(--line);
+		color: var(--muted);
+		font-size: 0.75rem;
+		font-weight: 500;
+	}
+
+	/* Read-only result block: <pre class="output">…</pre> */
+	.output {
+		padding: 0.75rem 0.9rem;
+		border-radius: 0.6rem;
+		border: 1px solid var(--line);
+		background: var(--surface-2);
+		font-family: var(--font-mono);
+		font-size: 0.8125rem;
+		line-height: 1.55;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		min-height: 2.75rem;
+	}
+
+	/* Key/value result rows: <dl class="kv"><dt>…</dt><dd>…</dd></dl> */
+	.kv {
+		display: grid;
+		grid-template-columns: max-content 1fr;
+		gap: 0.4rem 1.25rem;
+		font-size: 0.875rem;
+	}
+	.kv dt {
+		color: var(--muted);
+	}
+	.kv dd {
+		font-family: var(--font-mono);
+		font-size: 0.8125rem;
+		overflow-wrap: anywhere;
+	}
+
+	/* Layout helpers for tool UIs */
+	.tool-stack {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+	.tool-split {
+		display: grid;
+		gap: 1rem;
+		grid-template-columns: minmax(0, 1fr);
+	}
+	@media (min-width: 1024px) {
+		.tool-split {
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		}
+	}
+	.tool-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: 0.75rem;
+	}
+
+	.toast {
+		position: fixed;
+		left: 50%;
+		bottom: 1.5rem;
+		transform: translate(-50%, 1rem);
+		padding: 0.5rem 0.9rem;
+		border-radius: 0.6rem;
+		background: var(--fg);
+		color: var(--bg);
+		font-size: 0.8125rem;
+		font-weight: 550;
+		opacity: 0;
+		pointer-events: none;
+		transition:
+			opacity 0.15s,
+			transform 0.15s;
+		z-index: 100;
+	}
+	.toast-visible {
+		opacity: 1;
+		transform: translate(-50%, 0);
+	}
+}

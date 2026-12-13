@@ -1,0 +1,29 @@
+---
+/**
+ * Inline Lucide icon, resolved at build time from @iconify-json/lucide.
+ * Zero client JS, zero network. Browse names at https://lucide.dev/icons.
+ */
+import lucide from '@iconify-json/lucide/icons.json';
+
+interface Props {
+	name: string;
+	class?: string;
+}
+
+const { name, class: className = 'size-4' } = Astro.props;
+const icons = lucide.icons as Record<string, { body: string }>;
+const aliases = (lucide.aliases ?? {}) as Record<string, { parent: string }>;
+let icon = icons[name] ?? icons[aliases[name]?.parent ?? ''];
+if (!icon) {
+	console.warn(`[Icon] Unknown lucide icon "${name}", falling back to "wrench".`);
+	icon = icons['wrench']!;
+}
+---
+
+<svg
+	xmlns="http://www.w3.org/2000/svg"
+	viewBox="0 0 24 24"
+	class={className}
+	aria-hidden="true"
+	set:html={icon.body}
+/>

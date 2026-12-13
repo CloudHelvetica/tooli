@@ -1,0 +1,87 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import { SAMPLES } from './logic';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="direction"
+			label="Direction"
+			options={[
+				{ value: 'yaml-json', label: 'YAML → JSON' },
+				{ value: 'json-yaml', label: 'JSON → YAML' },
+			]}
+		/>
+		<Select
+			id="indent"
+			label="Indent"
+			options={[
+				{ value: '2', label: '2 spaces' },
+				{ value: '4', label: '4 spaces' },
+			]}
+		/>
+		<Button id="swap" icon="arrow-left-right" title="Use the output as the new input and convert it back">
+			Swap
+		</Button>
+	</div>
+	<div class="tool-split">
+		<TextArea
+			id="input"
+			label="Input"
+			placeholder="Paste YAML or JSON here…"
+			value={SAMPLES['yaml-json']}
+			rows={16}
+			paste
+			clear
+		/>
+		<TextArea id="output" label="Output" rows={16} readonly copy />
+	</div>
+	<p class="text-sm text-muted">
+		Anchors and aliases are resolved, comments are dropped, and a stream of several
+		<code class="mono">---</code> documents becomes a JSON array.
+	</p>
+	<Notice />
+</div>
+
+<script>
+	import { $, attempt, live, on, persist, setVal, val } from '~/lib/dom';
+	import { convert, SAMPLES, type Direction } from './logic';
+
+	const direction = () => (val('direction') === 'json-yaml' ? 'json-yaml' : 'yaml-json') satisfies Direction;
+	const labels: Record<Direction, [string, string]> = {
+		'yaml-json': ['YAML', 'JSON'],
+		'json-yaml': ['JSON', 'YAML'],
+	};
+
+	/** Keep labels in step with the direction, and swap the example unless the user typed their own input. */
+	function syncDirection() {
+		const dir = direction();
+		const input = val('input');
+		if (input.trim() === '' || Object.values(SAMPLES).includes(input)) setVal('input', SAMPLES[dir]);
+		$<HTMLTextAreaElement>('input').labels?.[0]?.replaceChildren(labels[dir][0]);
+		$<HTMLTextAreaElement>('output').labels?.[0]?.replaceChildren(labels[dir][1]);
+	}
+
+	persist('yaml-json', ['direction', 'indent']);
+	syncDirection();
+	on('direction', 'change', syncDirection);
+	on('swap', 'click', () => {
+		const output = val('output');
+		if (!output) return;
+		setVal('input', output);
+		setVal('direction', direction() === 'yaml-json' ? 'json-yaml' : 'yaml-json');
+		$('direction').dispatchEvent(new Event('change'));
+	});
+	live(
+		['input', 'direction', 'indent'],
+		() => {
+			const result = attempt(() => convert(val('input'), direction(), Number(val('indent'))));
+			setVal('output', result ?? '');
+		},
+		{ debounce: 120 },
+	);
+</script>

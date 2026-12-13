@@ -1,0 +1,140 @@
+---
+import Icon from '~/components/Icon.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+
+const examples = [
+	{ expr: '*/15 9-17 * * 1-5', label: 'Every 15 min, office hours' },
+	{ expr: '0 0 * * *', label: 'Daily at midnight' },
+	{ expr: '30 6 * * MON', label: 'Mondays 06:30' },
+	{ expr: '0 */6 * * *', label: 'Every 6 hours' },
+	{ expr: '0 9 1 * *', label: 'First of the month' },
+	{ expr: '0 0 1 JAN,JUL *', label: 'Twice a year' },
+	{ expr: '@hourly', label: '@hourly' },
+];
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Input
+			id="expr"
+			label="Cron expression"
+			value="*/15 9-17 * * 1-5"
+			placeholder="minute hour day-of-month month day-of-week"
+			class="grow basis-64"
+			mono
+		/>
+		<Select
+			id="zone"
+			label="Time zone"
+			options={[
+				{ value: 'local', label: 'Local time' },
+				{ value: 'utc', label: 'UTC' },
+			]}
+			class="w-36"
+		/>
+	</div>
+	<div class="grid grid-cols-5 gap-1 text-center text-xs text-muted max-w-md" aria-hidden="true">
+		<span>minute</span>
+		<span>hour</span>
+		<span>day (month)</span>
+		<span>month</span>
+		<span>day (week)</span>
+	</div>
+
+	<div class="flex flex-wrap gap-2" id="examples">
+		{examples.map((e) => (
+			<button type="button" class="chip cursor-pointer hover:text-fg" data-expr={e.expr} title={e.expr}>
+				{e.label}
+			</button>
+		))}
+	</div>
+
+	<Notice />
+
+	<Panel title="In plain English">
+		<button slot="actions" type="button" class="btn btn-ghost btn-sm" data-copy="description">
+			<Icon name="copy" class="size-3.5" /> Copy
+		</button>
+		<p id="description" class="text-lg font-medium min-h-7"></p>
+	</Panel>
+
+	<Panel title="Next 5 runs">
+		<ol id="runs" class="flex flex-col gap-1.5"></ol>
+		<p id="zone-note" class="text-xs text-muted"></p>
+	</Panel>
+</div>
+
+<script>
+	import cronstrue from 'cronstrue';
+	import { $, attempt, live, persist, setVal, val } from '~/lib/dom';
+	import { expandMacro, nextRuns } from './logic';
+
+	persist('cron', ['zone']);
+
+	const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+
+	function fromNow(date: Date, now: Date): string {
+		const minutes = Math.round((date.getTime() - now.getTime()) / 60_000);
+		if (Math.abs(minutes) < 60) return relative.format(minutes, 'minute');
+		const hours = Math.round(minutes / 60);
+		if (Math.abs(hours) < 48) return relative.format(hours, 'hour');
+		const days = Math.round(hours / 24);
+		if (Math.abs(days) < 60) return relative.format(days, 'day');
+		if (Math.abs(days) < 730) return relative.format(Math.round(days / 30.44), 'month');
+		return relative.format(Math.round(days / 365.25), 'year');
+	}
+
+	function describe(expression: string): string {
+		try {
+			return cronstrue.toString(expandMacro(expression), { use24HourTimeFormat: true });
+		} catch {
+			return 'No description available for this expression.';
+		}
+	}
+
+	function render(): void {
+		const utc = val('zone') === 'utc';
+		const now = new Date();
+		// Our own parser runs first, so its field-specific messages are what the user sees.
+		const runs = attempt(() => nextRuns(val('expr'), now, 5, { utc }));
+		setVal('description', runs ? describe(val('expr')) : '');
+
+		const format = new Intl.DateTimeFormat(undefined, {
+			weekday: 'short',
+			year: 'numeric',
+			month: 'short',
+			day: 'numeric',
+			hour: '2-digit',
+			minute: '2-digit',
+			hourCycle: 'h23',
+			timeZone: utc ? 'UTC' : undefined,
+		});
+		const items = (runs ?? []).map((run) => {
+			const li = document.createElement('li');
+			li.className = 'flex flex-wrap items-baseline justify-between gap-x-4 mono';
+			const when = document.createElement('time');
+			when.dateTime = run.toISOString();
+			when.textContent = format.format(run);
+			const rel = document.createElement('span');
+			rel.className = 'text-muted';
+			rel.textContent = fromNow(run, now);
+			li.append(when, rel);
+			return li;
+		});
+		$('runs').replaceChildren(...items);
+		const zone = utc ? 'UTC' : Intl.DateTimeFormat().resolvedOptions().timeZone;
+		setVal('zone-note', runs ? `Times shown in ${zone}.` : 'Fix the expression to see upcoming runs.');
+	}
+
+	$('examples').addEventListener('click', (event) => {
+		const chip = (event.target as HTMLElement).closest<HTMLElement>('[data-expr]');
+		if (!chip?.dataset.expr) return;
+		setVal('expr', chip.dataset.expr);
+		render();
+	});
+
+	live(['expr', 'zone'], render);
+</script>

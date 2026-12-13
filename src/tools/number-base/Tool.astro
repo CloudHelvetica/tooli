@@ -1,0 +1,116 @@
+---
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<div class="tool-split">
+		<Input
+			id="dec"
+			label="Decimal (base 10)"
+			value="255"
+			placeholder="e.g. 255"
+			inputmode="numeric"
+			mono
+			copy
+		/>
+		<Input id="hex" label="Hexadecimal (base 16)" placeholder="e.g. ff or 0xff" mono copy />
+		<Input id="bin" label="Binary (base 2)" placeholder="e.g. 1111 1111 or 0b11111111" mono copy />
+		<Input id="oct" label="Octal (base 8)" placeholder="e.g. 377 or 0o377" mono copy />
+	</div>
+	<div class="tool-row">
+		<Input
+			id="custom-base"
+			label="Custom base (2–36)"
+			type="number"
+			min="2"
+			max="36"
+			step="1"
+			value="36"
+			class="w-36"
+		/>
+		<Input
+			id="custom"
+			label="Base 36"
+			placeholder="Digits 0–9 then a–z"
+			mono
+			copy
+			class="min-w-0 flex-1 basis-56"
+		/>
+	</div>
+	<div class="tool-row">
+		<Toggle id="upper" label="Uppercase letters" />
+		<p class="text-xs text-muted basis-full sm:basis-auto sm:ml-auto sm:self-center">
+			Edit any field — the others follow. Any size, negatives too; spaces, underscores and 0x / 0b / 0o
+			prefixes are ignored.
+		</p>
+	</div>
+	<Notice />
+</div>
+
+<script>
+	import { $, checked, clearError, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatNumber, parseNumber } from './logic';
+
+	const FIXED: Record<string, number> = { bin: 2, oct: 8, dec: 10, hex: 16 };
+	const FIELDS = [...Object.keys(FIXED), 'custom'];
+
+	/** The value all fields currently represent (`null` when blank). */
+	let current: bigint | null = null;
+
+	/** The custom base, or `undefined` while the base field holds something invalid. */
+	function customBase(): number | undefined {
+		const base = Number(val('custom-base'));
+		return val('custom-base').trim() !== '' && Number.isInteger(base) && base >= 2 && base <= 36
+			? base
+			: undefined;
+	}
+
+	function baseOf(id: string): number | undefined {
+		return FIXED[id] ?? customBase();
+	}
+
+	/** Rewrite every field except `skip` (the one being typed in) from `current`. */
+	function render(skip?: string): void {
+		const base = customBase();
+		const label = document.querySelector('label[for="custom"]');
+		if (label) label.textContent = base ? `Base ${base}` : 'Custom base';
+		for (const id of FIELDS) {
+			if (id === skip) continue;
+			const fieldBase = baseOf(id);
+			setVal(id, current === null || !fieldBase ? '' : formatNumber(current, fieldBase, checked('upper')));
+		}
+	}
+
+	function edited(id: string): void {
+		try {
+			const base = baseOf(id);
+			if (!base) throw new Error('Custom base must be a whole number from 2 to 36.');
+			current = parseNumber(val(id), base);
+			clearError();
+			render(id);
+		} catch (err) {
+			// Leave the other fields showing the last valid value.
+			showError(err instanceof Error ? err.message : String(err));
+		}
+	}
+
+	persist('number-base', ['custom-base', 'upper']);
+	for (const id of FIELDS) on(id, 'input', () => edited(id));
+	on('custom-base', 'input', () => {
+		if (customBase()) clearError();
+		else showError('Custom base must be a whole number from 2 to 36.');
+		render();
+	});
+	on('upper', 'change', () => render());
+	// Normalise the field that was edited (strip prefixes/spacing) once the user leaves it.
+	for (const id of FIELDS) {
+		on(id, 'blur', () => {
+			if ($('error').hidden) render();
+		});
+	}
+
+	edited('dec');
+	render();
+</script>

@@ -1,0 +1,34 @@
+---
+/**
+ * Inline message box, hidden until `showError(message, id)` is called.
+ * Default id is "error" to match the helpers in ~/lib/dom.
+ */
+import Icon from '~/components/Icon.astro';
+
+interface Props {
+	id?: string;
+	variant?: 'error' | 'info' | 'success';
+	/** Render visible with this text instead of starting hidden. */
+	text?: string;
+}
+
+const { id = 'error', variant = 'error', text } = Astro.props;
+const styles = {
+	error: 'bg-danger-soft text-danger border-danger/30',
+	info: 'bg-accent-soft text-accent border-accent/30',
+	success: 'bg-success-soft text-success border-success/30',
+};
+const icons = { error: 'circle-alert', info: 'info', success: 'circle-check' };
+---
+
+<div
+	id={id}
+	role={variant === 'error' ? 'alert' : 'status'}
+	hidden={!text}
+	class:list={['flex items-start gap-2 rounded-lg border px-3 py-2 text-sm', styles[variant]]}
+>
+	<Icon name={icons[variant]} class="size-4 mt-0.5 shrink-0" />
+	<span data-notice-body class="min-w-0 break-words">
+		{text}
+	</span>
+</div>

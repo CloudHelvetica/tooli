@@ -1,0 +1,188 @@
+---
+import Button from '~/components/ui/Button.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import { SAMPLE } from './logic';
+---
+
+<div class="tool-stack">
+	<div class="tool-split">
+		<TextArea id="input" label="Markdown" rows={20} value={SAMPLE} placeholder="# Hello" paste clear />
+		<div class="flex min-w-0 flex-col gap-1.5">
+			<div class="flex min-h-7 items-center justify-between gap-2">
+				<span class="label">Preview</span>
+				<div class="flex items-center gap-1">
+					<Button id="copy-html" variant="ghost" size="sm" icon="copy">
+						Copy HTML
+					</Button>
+					<Button id="download-md" variant="ghost" size="sm" icon="download">
+						Download .md
+					</Button>
+				</div>
+			</div>
+			<div id="preview" class="md-preview card min-h-40 flex-1 overflow-x-auto p-5"></div>
+		</div>
+	</div>
+</div>
+
+<script>
+	import DOMPurify from 'dompurify';
+	import { $, copyText, download, live, on, val } from '~/lib/dom';
+	import { renderMarkdown } from './logic';
+
+	const preview = $('preview');
+	let html = '';
+
+	live(
+		['input'],
+		() => {
+			// The only innerHTML in this tool: always sanitised first.
+			html = DOMPurify.sanitize(renderMarkdown(val('input')));
+			preview.innerHTML = html;
+			for (const link of preview.querySelectorAll('a[href]')) {
+				link.setAttribute('target', '_blank');
+				link.setAttribute('rel', 'noopener noreferrer');
+			}
+		},
+		{ debounce: 80 },
+	);
+
+	on('copy-html', 'click', () => void copyText(html, 'HTML copied'));
+	on('download-md', 'click', () => download('document.md', val('input'), 'text/markdown'));
+</script>
+
+<style>
+	.md-preview {
+		color: var(--fg);
+		font-size: 0.9375rem;
+		line-height: 1.65;
+		overflow-wrap: break-word;
+	}
+	.md-preview > :global(:first-child) {
+		margin-top: 0;
+	}
+	.md-preview > :global(:last-child) {
+		margin-bottom: 0;
+	}
+	.md-preview :global(:is(h1, h2, h3, h4, h5, h6)) {
+		margin: 1.5em 0 0.6em;
+		font-weight: 700;
+		line-height: 1.25;
+		letter-spacing: -0.01em;
+	}
+	.md-preview :global(h1) {
+		font-size: 1.75em;
+		padding-bottom: 0.3em;
+		border-bottom: 1px solid var(--line);
+	}
+	.md-preview :global(h2) {
+		font-size: 1.375em;
+		padding-bottom: 0.25em;
+		border-bottom: 1px solid var(--line);
+	}
+	.md-preview :global(h3) {
+		font-size: 1.15em;
+	}
+	.md-preview :global(h4) {
+		font-size: 1em;
+	}
+	.md-preview :global(:is(h5, h6)) {
+		font-size: 0.875em;
+		color: var(--muted);
+	}
+	.md-preview :global(:is(p, ul, ol, pre, blockquote, table, hr)) {
+		margin: 0 0 1em;
+	}
+	.md-preview :global(a) {
+		color: var(--accent);
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+	.md-preview :global(:is(ul, ol)) {
+		padding-left: 1.5em;
+	}
+	.md-preview :global(ul) {
+		list-style: disc;
+	}
+	.md-preview :global(ol) {
+		list-style: decimal;
+	}
+	.md-preview :global(li) {
+		margin: 0.25em 0;
+	}
+	.md-preview :global(li > :is(ul, ol)) {
+		margin: 0.25em 0 0;
+	}
+	.md-preview :global(li:has(> input[type='checkbox'])) {
+		list-style: none;
+		margin-left: -1.3em;
+	}
+	.md-preview :global(li > input[type='checkbox']) {
+		margin-right: 0.4em;
+		accent-color: var(--accent);
+	}
+	.md-preview :global(code) {
+		font-family: var(--font-mono);
+		font-size: 0.85em;
+		padding: 0.15em 0.35em;
+		border-radius: 0.35rem;
+		background: var(--surface-2);
+		border: 1px solid var(--line);
+	}
+	.md-preview :global(pre) {
+		padding: 0.8rem 1rem;
+		border-radius: 0.6rem;
+		background: var(--surface-2);
+		border: 1px solid var(--line);
+		overflow-x: auto;
+		line-height: 1.55;
+		tab-size: 2;
+	}
+	.md-preview :global(pre code) {
+		padding: 0;
+		border: 0;
+		background: none;
+		font-size: 0.8125rem;
+	}
+	.md-preview :global(blockquote) {
+		padding: 0.1em 0 0.1em 1em;
+		border-left: 3px solid var(--accent);
+		color: var(--muted);
+	}
+	.md-preview :global(blockquote > :last-child) {
+		margin-bottom: 0;
+	}
+	.md-preview :global(table) {
+		display: block;
+		max-width: 100%;
+		overflow-x: auto;
+		border-collapse: collapse;
+		font-size: 0.875em;
+	}
+	.md-preview :global(:is(th, td)) {
+		padding: 0.4em 0.8em;
+		border: 1px solid var(--line);
+	}
+	.md-preview :global(th) {
+		background: var(--surface-2);
+		font-weight: 600;
+	}
+	.md-preview :global(th:not([align])) {
+		text-align: left;
+	}
+	.md-preview :global(hr) {
+		border: 0;
+		border-top: 1px solid var(--line);
+		margin: 1.5em 0;
+	}
+	.md-preview :global(img) {
+		max-width: 100%;
+		height: auto;
+		border-radius: 0.4rem;
+	}
+	.md-preview :global(:is(strong, b)) {
+		font-weight: 700;
+	}
+	.md-preview :global(del) {
+		color: var(--muted);
+	}
+</style>

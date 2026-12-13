@@ -1,89 +1,124 @@
-# Contibuting
+# Contributing to Tooli
 
-This Page contains some information to help you get started with contributing to tooli.tools.
+Thanks for helping! Most contributions are a new tool or an improvement to one, so this guide is
+mostly about that.
 
-### Project structure
+## Setup
 
-Inside AstroWind template, you'll see the following folders and files:
-
-```
-/
-├── data/
-|   └── ...
-├── public/
-│   ├── robots.txt
-│   └── favicon.ico
-├── src/
-│   ├── assets/
-│   │   ├── images/
-|   |   └── styles/
-|   |       └── base.css
-│   ├── components/
-│   │   ├── atoms/
-│   │   ├── blog/
-│   │   ├── core/
-|   |   └── widgets/
-|   |       ├── Header.astro
-|   |       ├── Footer.astro
-|   |       └── ...
-│   ├── layouts/
-│   |   |── BaseLayout.astro
-│   |   └── ...
-│   ├── pages/
-│   |   ├── [...blog]/
-|   |   |   ├── [...page].astro
-|   |   |   └── [slug].astro
-│   |   ├── [...categories]/
-|   |   |   └── [category]/
-|   |   |       └── [...page].astro
-│   |   ├── [...tags]/
-|   |   |   └── [tag]/
-|   |   |       └── [...page].astro
-│   |   ├── index.astro
-|   |   ├── 404.astro
-|   |   └-- rss.xml.js
-│   ├── utils/
-│   └── config.mjs
-├── package.json
-└── ...
+```sh
+npm install
+npm run dev
 ```
 
-Astro looks for `.astro` or `.md` files in the `src/pages/` directory. Each page is exposed as a route based on its file name.
+Node 22+ is required (see `.nvmrc`). Before opening a pull request run `npm run verify`.
 
-There's nothing special about `src/components/`, but that's where we like to put any Astro/React/Vue/Svelte/Preact components.
+## Anatomy of a tool
 
-Any static assets, like images, can be placed in the `public/` directory if they do not require any transformation or in the `assets/` directory if they are imported directly.
-
-### Commands
-
-All commands are run from the root of the project, from a terminal:
-
-| Command               | Action                                             |
-| :-------------------- | :------------------------------------------------- |
-| `npm install`         | Installs dependencies                              |
-| `npm run dev`         | Starts local dev server at `localhost:3000`        |
-| `npm run build`       | Build your production site to `./dist/`            |
-| `npm run preview`     | Preview your build locally, before deploying       |
-| `npm run format`      | Format codes with Prettier                         |
-| `npm run lint:eslint` | Run Eslint                                         |
-| `npm run astro ...`   | Run CLI commands like `astro add`, `astro preview` |
-
-<br>
-
-### Deploy
-
-Build and deploy for the [Tooli.Tools](https://tooli.tools) homepage is accomplished through github actions contained within this repo.
-
-#### Deploy to production (manual)
-
-You can create an optimized production build with:
-
-```shell
-npm run build
+```sh
+npm run new-tool -- <slug> ["Title"] [category]
 ```
 
-Now, your website is ready to be deployed. All generated files are located at
-`dist` folder, which you can deploy the folder to any hosting service you
-prefer.
+A tool is a folder in `src/tools/<slug>/`. The folder name is the URL. Folders starting with `_`
+are ignored.
 
-<br>
+### `meta.ts`
+
+```ts
+import { defineTool } from '~/lib/tool';
+
+export default defineTool({
+	title: 'Base64',
+	description: 'Encode and decode Base64 with full Unicode and URL-safe support.',
+	icon: 'binary', // a Lucide icon name — https://lucide.dev/icons
+	category: 'encoding', // see CATEGORIES in src/lib/tool.ts
+	keywords: ['b64', 'atob', 'btoa'], // extra search terms
+	// network: 'Sends the domain to the resolver you pick', // only if it uses the network
+	// credits: [{ name: 'some-lib', url: 'https://…' }],    // third-party libraries
+});
+```
+
+### `logic.ts` and `logic.test.ts`
+
+Pure functions with no DOM access. Throw an `Error` with a human-readable message for bad input —
+the UI shows it as-is. Cover the happy path, edge cases and error cases in `logic.test.ts`.
+
+### `Tool.astro`
+
+Only the tool's own UI — the layout renders the title, description, sidebar and badges.
+
+```astro
+---
+import Notice from '~/components/ui/Notice.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+---
+
+<div class="tool-stack">
+	<div class="tool-split">
+		<TextArea id="input" label="Input" paste clear />
+		<TextArea id="output" label="Output" readonly copy />
+	</div>
+	<Notice />
+</div>
+
+<script>
+	import { attempt, live, setVal, val } from '~/lib/dom';
+	import { transform } from './logic';
+
+	live(['input'], () => {
+		setVal('output', attempt(() => transform(val('input'))) ?? '');
+	});
+</script>
+```
+
+## The UI kit
+
+**Components** (`src/components/ui/`): `TextArea`, `Input`, `Select`, `Toggle`, `Button`, `Notice`,
+`Panel`. Each file documents its props at the top.
+
+**Helpers** (`src/lib/dom.ts`):
+
+| Helper                            | Use                                                           |
+| :-------------------------------- | :------------------------------------------------------------ |
+| `live(ids, fn)`                   | Re-run `fn` when any field changes, and once on load          |
+| `val(id)` / `setVal(id, v)`       | Read / write a field                                          |
+| `checked(id)`                     | Read a `Toggle`                                               |
+| `attempt(fn)`                     | Run `fn`; show its error in the `Notice`, or clear the notice |
+| `showError(msg)` / `clearError()` | Drive the `Notice` directly                                   |
+| `persist(slug, ids)`              | Remember option fields in `localStorage`                      |
+| `copyText(text)` / `toast(msg)`   | Clipboard and confirmation                                    |
+| `download(name, content)`         | Save a file                                                   |
+
+**Declarative actions**: any element with `data-copy="<id>"`, `data-paste="<id>"` or
+`data-clear="<id>"` works without extra code.
+
+**Classes** (`src/styles/global.css`): `.tool-stack`, `.tool-split`, `.tool-row` for layout;
+`.card`, `.btn` (`.btn-primary`, `.btn-ghost`, `.btn-sm`), `.input`, `.label`, `.mono`, `.chip`,
+`.output`, `.kv`.
+
+**Colours**: use the semantic tokens — `bg-surface`, `bg-surface-2`, `border-line`, `text-fg`,
+`text-muted`, `text-accent`, `bg-accent-soft`, `text-danger`, `text-success`… They switch with the
+theme, so you never need `dark:` variants.
+
+## Conventions
+
+- **Private by default.** No network requests unless the tool cannot work without them, and then
+  declare it with `network` in `meta.ts`. The smoke test runs every page with the network blocked.
+- **Live, not submit.** Results update as the user types. Buttons are for random, expensive or
+  network actions.
+- **Never put user input through `innerHTML`.** Use `textContent` and DOM nodes (the Markdown
+  preview sanitises with DOMPurify first).
+- **Don't persist secrets** (tokens, passwords, large inputs) — only option fields.
+- **Small dependencies only.** Prefer platform APIs (Web Crypto, `Intl`, `URL`, `BigInt`). New
+  libraries should be small, maintained and credited via `credits`.
+- Tabs, single quotes; `npm run format` fixes style.
+
+## Checks
+
+| Command            | Runs                                                      |
+| :----------------- | :-------------------------------------------------------- |
+| `npm test`         | Unit tests                                                |
+| `npm run check`    | Type-checking                                             |
+| `npm run build`    | Production build (also validates every tool's metadata)   |
+| `npm run test:e2e` | Loads every built page in Chromium and fails on any error |
+
+CI runs all four on every pull request.

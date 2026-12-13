@@ -1,0 +1,16 @@
+---
+/** Labelled checkbox. Read it with `checked(id)` from ~/lib/dom. */
+interface Props {
+	id: string;
+	label: string;
+	checked?: boolean;
+	class?: string;
+}
+
+const { id, label, checked = false, class: className = '' } = Astro.props;
+---
+
+<label class:list={['inline-flex items-center gap-2 text-sm h-9 cursor-pointer select-none', className]}>
+	<input id={id} type="checkbox" checked={checked} class="size-4 accent-(--accent) cursor-pointer" />
+	<span>{label}</span>
+</label>

@@ -1,11 +1,17 @@
 ---
-import Layout from '~/layouts/BaseLayout.astro';
-import { SITE } from '~/config.mjs';
-import Error404 from '~/components/widgets/Error404.astro';
-
-const title = `Error 404 — ${SITE.name}`;
+import Base from '~/layouts/Base.astro';
+import { url } from '~/lib/url';
 ---
 
-<Layout meta={{ title }}>
-	<Error404 />
-</Layout>
+<Base title="Not found">
+	<main class="mx-auto max-w-xl px-4 py-24 text-center">
+		<p class="font-mono text-sm text-accent">404</p>
+		<h1 class="mt-2 text-3xl font-bold tracking-tight">That tool doesn't exist (yet)</h1>
+		<p class="mt-3 text-muted">
+			Press <kbd class="chip font-mono">⌘K</kbd> to search, or head back home.
+		</p>
+		<a href={url('/')} class="btn btn-primary mt-6">
+			All tools
+		</a>
+	</main>
+</Base>

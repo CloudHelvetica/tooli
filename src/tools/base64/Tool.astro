@@ -1,0 +1,38 @@
+---
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="mode"
+			label="Mode"
+			options={[
+				{ value: 'encode', label: 'Encode → Base64' },
+				{ value: 'decode', label: 'Decode → Text' },
+			]}
+		/>
+		<Toggle id="url-safe" label="URL-safe alphabet" />
+	</div>
+	<div class="tool-split">
+		<TextArea id="input" label="Input" placeholder="Type or paste here…" paste clear />
+		<TextArea id="output" label="Output" readonly copy />
+	</div>
+	<Notice />
+</div>
+
+<script>
+	import { attempt, checked, live, persist, setVal, val } from '~/lib/dom';
+	import { decodeBase64, encodeBase64 } from './logic';
+
+	persist('base64', ['mode', 'url-safe']);
+	live(['input', 'mode', 'url-safe'], () => {
+		const result = attempt(() =>
+			val('mode') === 'encode' ? encodeBase64(val('input'), checked('url-safe')) : decodeBase64(val('input')),
+		);
+		setVal('output', result ?? '');
+	});
+</script>

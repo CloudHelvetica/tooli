@@ -1,0 +1,89 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import { SAMPLES } from './logic';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="direction"
+			label="Direction"
+			options={[
+				{ value: 'json-xml', label: 'JSON → XML' },
+				{ value: 'xml-json', label: 'XML → JSON' },
+			]}
+		/>
+		<Select
+			id="indent"
+			label="Indent"
+			options={[
+				{ value: '2', label: '2 spaces' },
+				{ value: '4', label: '4 spaces' },
+				{ value: '0', label: 'Minified' },
+			]}
+		/>
+		<Button id="swap" icon="arrow-left-right" title="Use the output as the new input and convert it back">
+			Swap
+		</Button>
+	</div>
+	<div class="tool-split">
+		<TextArea
+			id="input"
+			label="Input"
+			placeholder="Paste JSON or XML here…"
+			value={SAMPLES['json-xml']}
+			rows={16}
+			paste
+			clear
+		/>
+		<TextArea id="output" label="Output" rows={16} readonly copy />
+	</div>
+	<p class="text-sm text-muted">
+		Attributes map to keys prefixed with <code class="mono">@_</code>, and mixed text to{' '}
+		<code class="mono">#text</code>. JSON without a single root key is wrapped in{' '}
+		<code class="mono">&lt;root&gt;</code>.
+	</p>
+	<Notice />
+</div>
+
+<script>
+	import { $, attempt, live, on, persist, setVal, val } from '~/lib/dom';
+	import { convert, SAMPLES, type Direction } from './logic';
+
+	const direction = () => (val('direction') === 'xml-json' ? 'xml-json' : 'json-xml') satisfies Direction;
+	const labels: Record<Direction, [string, string]> = {
+		'json-xml': ['JSON', 'XML'],
+		'xml-json': ['XML', 'JSON'],
+	};
+
+	/** Keep labels in step with the direction, and swap the example unless the user typed their own input. */
+	function syncDirection() {
+		const dir = direction();
+		const input = val('input');
+		if (input.trim() === '' || Object.values(SAMPLES).includes(input)) setVal('input', SAMPLES[dir]);
+		$<HTMLTextAreaElement>('input').labels?.[0]?.replaceChildren(labels[dir][0]);
+		$<HTMLTextAreaElement>('output').labels?.[0]?.replaceChildren(labels[dir][1]);
+	}
+
+	persist('json-xml', ['direction', 'indent']);
+	syncDirection();
+	on('direction', 'change', syncDirection);
+	on('swap', 'click', () => {
+		const output = val('output');
+		if (!output) return;
+		setVal('input', output);
+		setVal('direction', direction() === 'json-xml' ? 'xml-json' : 'json-xml');
+		$('direction').dispatchEvent(new Event('change'));
+	});
+	live(
+		['input', 'direction', 'indent'],
+		() => {
+			const result = attempt(() => convert(val('input'), direction(), Number(val('indent'))));
+			setVal('output', result ?? '');
+		},
+		{ debounce: 120 },
+	);
+</script>
