@@ -6,7 +6,7 @@ export default defineTool({
 		'Turn photos, scans and screenshots into one PDF — A4, Letter or image-sized pages, the right way up, without camera data.',
 	icon: 'images',
 	category: 'pdf',
-	accepts: ['image/*'],
+	accepts: ['image/*', '.heic', '.heif'],
 	keywords: [
 		'jpg to pdf',
 		'png to pdf',

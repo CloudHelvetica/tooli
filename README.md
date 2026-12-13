@@ -50,16 +50,17 @@ UI kit and conventions.
 
 ## How it is built
 
-| Piece       | Choice                                                                                      |
-| :---------- | :------------------------------------------------------------------------------------------ |
-| Framework   | [Astro](https://astro.build) — static output, zero JS by default                            |
-| Styling     | [Tailwind CSS v4](https://tailwindcss.com) with semantic design tokens (light/dark)         |
-| Interaction | Plain TypeScript modules + a ~150-line helper (`src/lib/dom.ts`). No UI framework runtime.  |
-| Icons       | [Lucide](https://lucide.dev), inlined at build time                                         |
-| PDF         | [pdf-lib](https://pdf-lib.js.org), loaded only by the PDF tools                             |
-| Offline     | A service worker generated at build time (`src/integrations/service-worker.ts`)             |
-| Tests       | [Vitest](https://vitest.dev) for logic, Playwright smoke test for pages, online and offline |
-| Deploy      | GitHub Pages via Actions (`.github/workflows/deploy.yml`), or any static host               |
+| Piece       | Choice                                                                                                                                                                                                                |
+| :---------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Framework   | [Astro](https://astro.build) — static output, zero JS by default                                                                                                                                                      |
+| Styling     | [Tailwind CSS v4](https://tailwindcss.com) with semantic design tokens (light/dark)                                                                                                                                   |
+| Interaction | Plain TypeScript modules + a ~150-line helper (`src/lib/dom.ts`). No UI framework runtime.                                                                                                                            |
+| Icons       | [Lucide](https://lucide.dev), inlined at build time                                                                                                                                                                   |
+| PDF         | [pdf-lib](https://pdf-lib.js.org) to edit and [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0) to show pages, loaded only by the PDF tools; PDF.js's fonts and character maps are served from `/vendor/pdfjs` |
+| HEIC photos | [heic-to](https://github.com/hoppergee/heic-to) (libheif + libde265 in WebAssembly, LGPL-3.0), loaded only when a HEIC file is opened                                                                                 |
+| Offline     | A service worker generated at build time (`src/integrations/service-worker.ts`)                                                                                                                                       |
+| Tests       | [Vitest](https://vitest.dev) for logic, Playwright smoke test for pages, online and offline                                                                                                                           |
+| Deploy      | GitHub Pages via Actions (`.github/workflows/deploy.yml`), or any static host                                                                                                                                         |
 
 ```
 src/
@@ -103,4 +104,5 @@ Ideas, bug reports and pull requests are welcome — see [CONTRIBUTING.md](CONTR
 ## Acknowledgements & license
 
 Built on the shoulders of open-source giants; libraries are credited on the pages of the tools that
-use them. Each dependency is licensed under its own terms.
+use them. Each dependency is licensed under its own terms. heic-to is LGPL-3.0: it is shipped unmodified as its own
+lazily loaded file, so it can be replaced, and its source is at the link above.

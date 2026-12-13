@@ -9,7 +9,7 @@ import Select from '~/components/ui/Select.astro';
 <div class="tool-stack">
 	<FileDrop
 		id="drop"
-		accept="image/*"
+		accept="image/*,.heic,.heif"
 		multiple
 		label="Choose images"
 		hint="or drop or paste them anywhere on this page"
@@ -85,6 +85,8 @@ import Select from '~/components/ui/Select.astro';
 	import { fileList } from '~/lib/file-list';
 	import { formatBytes } from '~/lib/file-utils';
 	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { decodeHeic } from '~/lib/heic';
+	import { isHeic } from '~/lib/heif';
 	import { pages } from '~/lib/pdf';
 	import { imageKind, imagesToPdf, type ImageKind, type Layout } from './logic';
 
@@ -102,13 +104,20 @@ import Select from '~/components/ui/Select.astro';
 	let nextId = 1;
 	let busy = false;
 
-	/** Decode any image the browser can show and re-encode it as JPEG on white. */
-	async function toJpeg(url: string): Promise<Uint8Array> {
-		const img = new Image();
-		img.src = url;
-		await img.decode();
-		const width = img.naturalWidth || 1024;
-		const height = img.naturalHeight || 1024;
+	/** Decode the image and re-encode it as JPEG on white. */
+	async function toJpeg(url: string, bytes: Uint8Array): Promise<Uint8Array> {
+		let img: HTMLImageElement | ImageBitmap = new Image();
+		try {
+			img.src = url;
+			await img.decode();
+		} catch (err) {
+			// Only Safari opens HEIC photos natively; elsewhere the bundled decoder does.
+			if (!isHeic(bytes)) throw err;
+			setVal('status', 'Decoding HEIC…');
+			img = await decodeHeic(bytes);
+		}
+		const width = ('naturalWidth' in img ? img.naturalWidth : img.width) || 1024;
+		const height = ('naturalHeight' in img ? img.naturalHeight : img.height) || 1024;
 		const canvas = document.createElement('canvas');
 		canvas.width = width;
 		canvas.height = height;
@@ -118,6 +127,7 @@ import Select from '~/components/ui/Select.astro';
 		ctx.fillRect(0, 0, width, height);
 		ctx.drawImage(img, 0, 0, width, height);
 		const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+		if ('close' in img) img.close();
 		if (!blob) throw new Error('Could not convert the image.');
 		return readBytes(blob);
 	}
@@ -165,18 +175,21 @@ import Select from '~/components/ui/Select.astro';
 		const added: Item[] = [];
 		setVal('status', 'Reading…');
 		for (const file of files) {
-			const url = URL.createObjectURL(file);
+			let url = URL.createObjectURL(file);
 			try {
 				let bytes = await readBytes(file);
 				let kind = imageKind(bytes);
 				const converted = kind === null;
 				if (!kind) {
 					try {
-						bytes = await toJpeg(url);
+						bytes = await toJpeg(url, bytes);
 					} catch {
 						throw new Error("this browser can't open this kind of file as an image.");
 					}
 					kind = 'jpeg';
+					// Show the converted image: the browser may not be able to show the original (HEIC).
+					URL.revokeObjectURL(url);
+					url = URL.createObjectURL(toBlob(bytes, 'image/jpeg'));
 				}
 				added.push({ id: nextId++, name: file.name, size: file.size, bytes, kind, converted, url });
 			} catch (err) {
