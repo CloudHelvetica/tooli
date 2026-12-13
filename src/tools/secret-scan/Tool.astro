@@ -1,0 +1,129 @@
+---
+import Icon from '~/components/Icon.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<TextArea
+		id="input"
+		label="Text to scan"
+		rows={12}
+		placeholder="Paste a .env file, config, source code or logs…"
+		paste
+		clear
+	/>
+	<FileDrop
+		id="drop"
+		label="Choose a file"
+		hint="or drop a .env, config, code or log file anywhere on this page"
+		class="py-4"
+	/>
+	<div class="tool-row items-center gap-x-6">
+		<Toggle id="opt-entropy" label="Flag random-looking strings" checked />
+		<Toggle id="opt-personal" label="Include emails, phone numbers and IP addresses" />
+	</div>
+	<Notice />
+	<p id="summary" class="flex items-center gap-2 text-sm" aria-live="polite" hidden>
+		<span id="summary-icon"></span>
+		<span id="summary-text"></span>
+	</p>
+	<ul id="results" class="flex flex-col gap-2"></ul>
+</div>
+
+<template id="clean-icon">
+	<Icon name="circle-check" class="size-4 text-success" />
+</template>
+<template id="found-icon">
+	<Icon name="triangle-alert" class="size-4 text-danger" />
+</template>
+
+<template id="row-template">
+	<li class="card px-4 py-3 flex flex-col gap-1.5">
+		<div class="flex flex-wrap items-center gap-2">
+			<span data-severity class="chip border capitalize"></span>
+			<span data-label class="font-semibold text-sm"></span>
+			<span data-where class="text-xs text-muted ml-auto"></span>
+		</div>
+		<code data-excerpt class="mono text-muted break-all"></code>
+	</li>
+</template>
+
+<script>
+	import { $, checked, clearError, live, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles, readBytes } from '~/lib/files';
+	import type { Severity } from '~/lib/secrets';
+	import { describeCounts, looksBinary, scan } from './logic';
+
+	const MAX_BYTES = 5 * 1024 * 1024;
+	const SEVERITY_CLASSES: Record<Severity, string[]> = {
+		critical: ['bg-danger', 'text-bg', 'border-danger'],
+		high: ['bg-danger-soft', 'text-danger', 'border-danger/30'],
+		medium: ['bg-accent-soft', 'text-accent', 'border-accent/30'],
+		low: ['bg-surface-2', 'text-muted', 'border-line'],
+	};
+	const template = $<HTMLTemplateElement>('row-template');
+	const list = $('results');
+	const part = (el: Element, name: string) => el.querySelector<HTMLElement>(`[data-${name}]`)!;
+	const icon = (id: string) => $<HTMLTemplateElement>(id).content.cloneNode(true);
+
+	function render(): void {
+		const text = val('input');
+		list.replaceChildren();
+		if (text.trim() === '') {
+			$('summary').hidden = true;
+			return;
+		}
+		const result = scan(text, { entropy: checked('opt-entropy'), personal: checked('opt-personal') });
+		const total = result.findings.length;
+		$('summary-icon').replaceChildren(icon(total ? 'found-icon' : 'clean-icon'));
+		$('summary-text').textContent = total
+			? `${total} finding${total === 1 ? '' : 's'} in ${result.lines.toLocaleString()} lines: ${describeCounts(result.counts)}.`
+			: `No secrets found in ${result.lines.toLocaleString()} line${result.lines === 1 ? '' : 's'}.`;
+		$('summary').hidden = false;
+
+		for (const finding of result.findings.slice(0, 500)) {
+			const el = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+			const severity = part(el, 'severity');
+			severity.textContent = finding.severity;
+			severity.classList.add(...SEVERITY_CLASSES[finding.severity]);
+			part(el, 'label').textContent = finding.repeat ? `${finding.label} (again)` : finding.label;
+			part(el, 'where').textContent = `Line ${finding.line}, column ${finding.column}`;
+			part(el, 'excerpt').textContent = finding.excerpt;
+			list.append(el);
+		}
+		if (total > 500) {
+			const more = document.createElement('li');
+			more.className = 'text-sm text-muted';
+			more.textContent = `…and ${(total - 500).toLocaleString()} more.`;
+			list.append(more);
+		}
+	}
+
+	persist('secret-scan', ['opt-entropy', 'opt-personal']);
+	// The scanned text is never stored: it is full of secrets.
+	live(['input', 'opt-entropy', 'opt-personal'], render, { debounce: 150 });
+
+	onFiles('drop', async ([file]) => {
+		if (!file) return;
+		if (file.size > MAX_BYTES) {
+			showError(
+				`${file.name} is ${formatBytes(file.size)}. Files up to ${formatBytes(MAX_BYTES)} can be scanned.`,
+			);
+			return;
+		}
+		const bytes = await readBytes(file);
+		if (looksBinary(bytes.subarray(0, 8192))) {
+			showError(
+				`${file.name} looks like a binary file. Scan text files such as .env, configs, code or logs.`,
+			);
+			return;
+		}
+		clearError();
+		setVal('input', new TextDecoder().decode(bytes));
+		$('input').dispatchEvent(new Event('input', { bubbles: true }));
+	});
+</script>
