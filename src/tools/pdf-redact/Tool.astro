@@ -1,0 +1,433 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice
+		id="how"
+		variant="info"
+		text="Pages you put boxes on are turned into images with the boxes painted solid black, so the covered text is really gone — not just hidden. The rest of those pages can no longer be selected or searched. Pages without boxes stay as they are. Bookmarks, form fields, attachments, document properties and other hidden data are removed from the whole file, because they can repeat what's on the pages."
+	/>
+	<Notice />
+
+	<div id="editor" class="tool-stack" hidden>
+		<div class="tool-row">
+			<Input
+				id="find"
+				label="Find text to black out"
+				placeholder="e.g. a name or an account number"
+				class="flex-1 min-w-56"
+			/>
+			<Button id="find-all" icon="text-search">
+				Box every match
+			</Button>
+		</div>
+		<p id="find-status" class="-mt-2 text-xs text-muted" role="status">
+			Or drag across a page to draw a box. Boxes are see-through here so you can check what they cover; they
+			are solid black in the download. To remove a box, hover it and click ×, or select it and press Delete.
+		</p>
+
+		<div class="tool-row">
+			<Select
+				id="dpi"
+				label="Resolution of redacted pages"
+				value="200"
+				class="w-60"
+				options={[
+					{ value: '150', label: '150 DPI (smaller file)' },
+					{ value: '200', label: '200 DPI' },
+					{ value: '300', label: '300 DPI (sharp print)' },
+				]}
+			/>
+			<Select
+				id="format"
+				label="Image type"
+				value="png"
+				class="w-48"
+				options={[
+					{ value: 'png', label: 'PNG (sharp)' },
+					{ value: 'jpeg', label: 'JPEG (smaller)' },
+				]}
+			/>
+		</div>
+
+		<div id="sheets" class="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 sm:px-0"></div>
+
+		<div class="card sticky bottom-3 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 p-3 shadow-lg">
+			<p id="summary" class="flex-1 text-sm font-medium">
+				No boxes yet.
+			</p>
+			<span id="status" class="text-sm text-muted" role="status"></span>
+			<Button id="clear-boxes" variant="ghost" icon="eraser" disabled>
+				Remove all boxes
+			</Button>
+			<Button id="redact" variant="primary" icon="download" disabled>
+				Redact &amp; download
+			</Button>
+		</div>
+	</div>
+</div>
+
+<template id="sheet-template">
+	<figure class="flex flex-col gap-1.5">
+		<figcaption class="flex items-baseline justify-between text-xs text-muted">
+			<span data-label class="font-semibold"></span>
+			<span data-count></span>
+		</figcaption>
+		<div
+			data-sheet
+			class="relative cursor-crosshair touch-none bg-white shadow-sm ring-1 ring-line select-none"
+		>
+			<img data-img alt="" draggable="false" class="block w-full" />
+			<div data-boxes class="absolute inset-0"></div>
+		</div>
+	</figure>
+</template>
+
+<template id="box-template">
+	<div
+		tabindex="0"
+		role="button"
+		aria-label="Redaction box — press Delete to remove it"
+		class="group absolute cursor-default bg-black/80 ring-1 ring-black outline-none focus-visible:ring-2 focus-visible:ring-accent"
+	>
+		<button
+			type="button"
+			data-remove
+			tabindex="-1"
+			aria-label="Remove this box"
+			class="absolute -top-2.5 -right-2.5 hidden size-5 items-center justify-center rounded-full bg-danger text-white shadow group-focus-within:flex group-hover:flex"
+		>
+			<Icon name="x" class="size-3.5" />
+		</button>
+	</div>
+</template>
+
+<script>
+	import { $, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { onFiles, readBytes, toBlob } from '~/lib/files';
+	import { describePages, loadPdf, pages } from '~/lib/pdf';
+	import {
+		canvasToBlob,
+		closePdf,
+		openPdf,
+		PagePreviews,
+		pageSizes,
+		pageText,
+		releaseCanvas,
+		renderPage,
+		type PDFDocumentProxy,
+	} from '~/lib/pdf-render';
+	import {
+		boxFromPoints,
+		boxPixels,
+		describeBoxes,
+		findText,
+		redactPdf,
+		sameBox,
+		segmentBox,
+		type Box,
+		type RedactedPage,
+	} from './logic';
+
+	interface Sheet {
+		sheet: HTMLElement;
+		layer: HTMLElement;
+		count: HTMLElement;
+	}
+
+	let file: { name: string; bytes: Uint8Array; doc: PDFDocumentProxy } | null = null;
+	let boxes: Box[][] = [];
+	let sheets: Sheet[] = [];
+	let previews: PagePreviews | undefined;
+	let busy = false;
+	let generation = 0;
+
+	function update(): void {
+		const counts = boxes.map((list) => list.length);
+		const total = counts.reduce((a, b) => a + b, 0);
+		const touched = counts.flatMap((n, i) => (n ? [i] : []));
+		setVal(
+			'summary',
+			total
+				? `${describeBoxes(counts)} — ${describePages(touched)} will become ${touched.length === 1 ? 'an image' : 'images'}.`
+				: describeBoxes(counts),
+		);
+		$<HTMLButtonElement>('redact').disabled = busy || !total;
+		$<HTMLButtonElement>('clear-boxes').disabled = busy || !total;
+		$<HTMLButtonElement>('find-all').disabled = busy;
+	}
+
+	function drawBoxes(index: number): void {
+		const { layer, count } = sheets[index]!;
+		const template = $<HTMLTemplateElement>('box-template');
+		layer.replaceChildren(
+			...boxes[index]!.map((box, n) => {
+				const el = (template.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+				Object.assign(el.style, {
+					left: `${box.x * 100}%`,
+					top: `${box.y * 100}%`,
+					width: `${box.w * 100}%`,
+					height: `${box.h * 100}%`,
+				});
+				const remove = () => {
+					boxes[index]!.splice(n, 1);
+					drawBoxes(index);
+					update();
+				};
+				el.querySelector('[data-remove]')!.addEventListener('click', remove);
+				el.addEventListener('keydown', (event) => {
+					if (event.key === 'Delete' || event.key === 'Backspace') {
+						event.preventDefault();
+						remove();
+					}
+				});
+				return el;
+			}),
+		);
+		const n = boxes[index]!.length;
+		count.textContent = n ? `${n} box${n === 1 ? '' : 'es'}` : '';
+	}
+
+	/** Drag on a page to draw a box. */
+	function enableDrawing(index: number, sheet: HTMLElement): void {
+		let start: { x: number; y: number } | undefined;
+		let draft: HTMLElement | undefined;
+		const point = (event: PointerEvent) => {
+			const rect = sheet.getBoundingClientRect();
+			return { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
+		};
+		const current = (event: PointerEvent) => {
+			const p = point(event);
+			return boxFromPoints(start!.x, start!.y, p.x, p.y);
+		};
+		const stop = () => {
+			draft?.remove();
+			draft = undefined;
+			start = undefined;
+		};
+		sheet.addEventListener('pointerdown', (event) => {
+			if (busy || event.button !== 0 || (event.target as HTMLElement).closest('[data-boxes] > *')) return;
+			event.preventDefault();
+			sheet.setPointerCapture(event.pointerId);
+			start = point(event);
+			draft = document.createElement('div');
+			draft.className = 'pointer-events-none absolute border-2 border-dashed border-danger bg-black/30';
+			sheet.append(draft);
+		});
+		sheet.addEventListener('pointermove', (event) => {
+			if (!start || !draft) return;
+			const box = current(event);
+			Object.assign(draft.style, {
+				left: `${box.x * 100}%`,
+				top: `${box.y * 100}%`,
+				width: `${box.w * 100}%`,
+				height: `${box.h * 100}%`,
+			});
+		});
+		sheet.addEventListener('pointerup', (event) => {
+			if (!start) return;
+			const box = current(event);
+			const rect = sheet.getBoundingClientRect();
+			stop();
+			// Ignore clicks and tiny slips of the mouse.
+			if (box.w * rect.width < 4 || box.h * rect.height < 4) return;
+			boxes[index]!.push(box);
+			drawBoxes(index);
+			update();
+		});
+		sheet.addEventListener('pointercancel', stop);
+		sheet.addEventListener('lostpointercapture', () => {
+			if (cancelDraft === stop) cancelDraft = undefined;
+		});
+		sheet.addEventListener('gotpointercapture', () => (cancelDraft = stop));
+	}
+
+	/** Escape abandons the box being drawn. */
+	let cancelDraft: (() => void) | undefined;
+	document.addEventListener('keydown', (event) => {
+		if (event.key === 'Escape' && cancelDraft) {
+			cancelDraft();
+			cancelDraft = undefined;
+		}
+	});
+
+	function showSheets(doc: PDFDocumentProxy, sizes: { width: number; height: number }[]): void {
+		previews?.destroy();
+		previews = new PagePreviews(doc, { size: 1000, margin: '800px' });
+		const template = $<HTMLTemplateElement>('sheet-template');
+		sheets = sizes.map((size, index) => {
+			const figure = (template.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+			figure.querySelector('[data-label]')!.textContent = `Page ${index + 1}`;
+			const sheet = figure.querySelector<HTMLElement>('[data-sheet]')!;
+			const img = figure.querySelector<HTMLImageElement>('[data-img]')!;
+			img.alt = `Page ${index + 1}`;
+			img.style.aspectRatio = `${size.width} / ${size.height}`;
+			previews!.observe(img, index);
+			enableDrawing(index, sheet);
+			return {
+				sheet,
+				layer: figure.querySelector<HTMLElement>('[data-boxes]')!,
+				count: figure.querySelector<HTMLElement>('[data-count]')!,
+			};
+		});
+		$('sheets').replaceChildren(...sheets.map((s) => s.sheet.closest('figure')!));
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked) return;
+		const mine = ++generation;
+		clearError();
+		setVal('status', '');
+		try {
+			const bytes = await readBytes(picked);
+			// pdf-lib rebuilds the file at the end: check now that it can, before any boxes are drawn.
+			await loadPdf(bytes);
+			const doc = await openPdf(bytes);
+			const sizes = await pageSizes(doc);
+			if (mine !== generation) {
+				void closePdf(doc);
+				return;
+			}
+			if (file) void closePdf(file.doc);
+			file = { name: picked.name, bytes, doc };
+			boxes = sizes.map(() => []);
+			const info = $('file-info');
+			info.textContent = `${picked.name} · ${pages(sizes.length)} · ${formatBytes(picked.size)}`;
+			info.hidden = false;
+			showSheets(doc, sizes);
+			$('editor').hidden = false;
+			update();
+			if (files.length > 1) showError('This tool works on one PDF at a time — using the first file.');
+		} catch (err) {
+			if (mine !== generation) return;
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	/** Text widths for locating matches inside a run, measured in a font of the same family. */
+	const measureContext = document.createElement('canvas').getContext('2d');
+	function measureFor(family: string): (text: string) => number {
+		return (text) => {
+			if (!measureContext) return [...text].length;
+			measureContext.font = `100px ${family}`;
+			return measureContext.measureText(text).width;
+		};
+	}
+
+	async function boxMatches(): Promise<void> {
+		const query = val('find').trim();
+		if (!file || !query || busy) return;
+		const { doc } = file;
+		busy = true;
+		update();
+		let added = 0;
+		let anyText = false;
+		const hit = new Set<number>();
+		try {
+			for (let index = 0; index < doc.numPages; index++) {
+				setVal('find-status', `Searching page ${index + 1} of ${doc.numPages}…`);
+				const text = await pageText(doc, index);
+				if (text.items.some((item) => item.str.trim())) anyText = true;
+				for (const match of findText(text.items, query)) {
+					const item = text.items[match.run]!;
+					const family = text.styles[item.fontName]?.fontFamily ?? 'sans-serif';
+					const box = segmentBox(item, match.start, match.end, text.toView, text, measureFor(family));
+					if (!box || boxes[index]!.some((b) => sameBox(b, box))) continue;
+					boxes[index]!.push(box);
+					hit.add(index);
+					added++;
+				}
+				if (hit.has(index)) drawBoxes(index);
+			}
+			const found = [...hit].sort((a, b) => a - b);
+			setVal(
+				'find-status',
+				added
+					? `Added ${added} box${added === 1 ? '' : 'es'} on ${describePages(found)}. Check them below: boxes are placed from the text's position and may need adjusting.`
+					: anyText
+						? `No new matches for "${query}".`
+						: 'This PDF has no searchable text (it may be a scan). Draw boxes over what you want to hide instead.',
+			);
+			if (found.length) sheets[found[0]!]!.sheet.scrollIntoView({ behavior: 'smooth', block: 'center' });
+		} catch (err) {
+			setVal('find-status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			update();
+		}
+	}
+
+	on('find-all', 'click', () => void boxMatches());
+	on('find', 'keydown', (event) => {
+		if (event.key === 'Enter') void boxMatches();
+	});
+
+	on('clear-boxes', 'click', () => {
+		boxes = boxes.map(() => []);
+		sheets.forEach((_, i) => drawBoxes(i));
+		update();
+	});
+
+	on('redact', 'click', async () => {
+		if (!file || busy) return;
+		const { name, bytes, doc } = file;
+		const format = val('format') === 'jpeg' ? 'jpeg' : 'png';
+		const scale = Number(val('dpi')) / 72;
+		const targets = boxes.flatMap((list, i) => (list.length ? [i] : []));
+		const mine = generation;
+		busy = true;
+		update();
+		clearError();
+		const canvas = document.createElement('canvas');
+		try {
+			const redacted: RedactedPage[] = [];
+			for (const [n, index] of targets.entries()) {
+				setVal('status', `Redacting page ${index + 1} (${n + 1} of ${targets.length})…`);
+				const page = await renderPage(doc, index, { scale, canvas });
+				const context = canvas.getContext('2d')!;
+				context.fillStyle = '#000';
+				for (const box of boxes[index]!) {
+					const { x, y, w, h } = boxPixels(box, canvas.width, canvas.height);
+					context.fillRect(x, y, w, h);
+				}
+				const blob = await canvasToBlob(canvas, `image/${format}`, 0.92);
+				redacted.push({
+					index,
+					image: await readBytes(blob),
+					format,
+					width: page.width,
+					height: page.height,
+				});
+				if (mine !== generation) return;
+			}
+			setVal('status', 'Building the PDF…');
+			const out = await redactPdf(bytes, redacted);
+			if (mine !== generation) return;
+			const fileName = `${splitName(name)[0] || 'document'}-redacted.pdf`;
+			download(fileName, toBlob(out, 'application/pdf'));
+			setVal('status', `Saved ${fileName} (${formatBytes(out.length)}).`);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			releaseCanvas(canvas);
+			busy = false;
+			update();
+		}
+	});
+
+	persist('pdf-redact', ['dpi', 'format']);
+	onFiles('drop', (files) => void open(files));
+</script>

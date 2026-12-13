@@ -16,5 +16,8 @@ export default defineTool({
 		'split pages',
 		'pdf splitter',
 	],
-	credits: [{ name: 'pdf-lib', url: 'https://pdf-lib.js.org' }],
+	credits: [
+		{ name: 'pdf-lib', url: 'https://pdf-lib.js.org' },
+		{ name: 'PDF.js', url: 'https://mozilla.github.io/pdf.js/' },
+	],
 });

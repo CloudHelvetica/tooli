@@ -8,18 +8,15 @@
  * that nothing points to any more; they can hold earlier text or metadata.
  */
 import {
-	PDFArray,
 	PDFDict,
 	PDFHexString,
 	PDFName,
-	PDFRef,
-	PDFStream,
 	PDFString,
 	type PDFContext,
 	type PDFDocument,
 	type PDFObject,
 } from 'pdf-lib';
-import { loadPdf } from '~/lib/pdf';
+import { forEachDict, loadPdf, pruneUnreachable, reachableRefs, removeXmpAndPieceInfo } from '~/lib/pdf';
 
 export const FIELDS = ['Title', 'Author', 'Subject', 'Keywords', 'Creator', 'Producer'] as const;
 export type Field = (typeof FIELDS)[number];
@@ -71,57 +68,6 @@ function textOf(context: PDFContext, value: PDFObject | undefined): string {
 	return obj ? obj.toString() : '';
 }
 
-/** Visit every dictionary in the file, including stream dictionaries and nested direct ones. */
-function forEachDict(context: PDFContext, fn: (dict: PDFDict) => void): void {
-	const visit = (obj: PDFObject): void => {
-		if (obj instanceof PDFDict) {
-			fn(obj);
-			for (const [, value] of obj.entries()) visit(value);
-		} else if (obj instanceof PDFArray) {
-			for (const value of obj.asArray()) visit(value);
-		} else if (obj instanceof PDFStream) {
-			visit(obj.dict);
-		}
-	};
-	for (const [, obj] of context.enumerateIndirectObjects()) visit(obj);
-}
-
-/** Tags ("12 0 R") of every indirect object reachable from the trailer. */
-function reachable(context: PDFContext): Set<string> {
-	const seen = new Set<string>();
-	const { Root, Info, Encrypt } = context.trailerInfo;
-	const stack: PDFObject[] = [Root, Info, Encrypt].filter((o): o is PDFObject => o !== undefined);
-	while (stack.length) {
-		const obj = stack.pop()!;
-		if (obj instanceof PDFRef) {
-			if (seen.has(obj.tag)) continue;
-			seen.add(obj.tag);
-			const target = context.lookup(obj);
-			if (target) stack.push(target);
-		} else if (obj instanceof PDFDict) {
-			for (const [, value] of obj.entries()) stack.push(value);
-		} else if (obj instanceof PDFArray) {
-			stack.push(...obj.asArray());
-		} else if (obj instanceof PDFStream) {
-			stack.push(obj.dict);
-		}
-	}
-	return seen;
-}
-
-/** Delete every indirect object that nothing refers to. Returns how many were removed. */
-function pruneUnreachable(context: PDFContext): number {
-	const keep = reachable(context);
-	let removed = 0;
-	for (const [ref] of context.enumerateIndirectObjects()) {
-		if (!keep.has(ref.tag)) {
-			context.delete(ref);
-			removed++;
-		}
-	}
-	return removed;
-}
-
 function countKey(context: PDFContext, key: string): number {
 	const name = PDFName.of(key);
 	let count = 0;
@@ -152,7 +98,7 @@ export async function readMetadata(bytes: Uint8Array): Promise<PdfMetadata> {
 		otherKeys,
 		xmp: countKey(context, 'Metadata'),
 		pieceInfo: countKey(context, 'PieceInfo'),
-		leftovers: total - reachable(context).size,
+		leftovers: total - reachableRefs(context).size,
 		pageCount: doc.getPageCount(),
 	};
 }
@@ -195,12 +141,7 @@ export async function cleanPdf(
 		delete context.trailerInfo.Info;
 	}
 
-	const metadata = PDFName.of('Metadata');
-	const pieceInfo = PDFName.of('PieceInfo');
-	forEachDict(context, (dict) => {
-		dict.delete(metadata);
-		dict.delete(pieceInfo);
-	});
+	removeXmpAndPieceInfo(context);
 	// The old information dictionary, the XMP streams and any earlier versions
 	// of objects are now unreferenced, so this removes them all.
 	pruneUnreachable(context);

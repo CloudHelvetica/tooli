@@ -1,12 +1,21 @@
 /**
- * Shared helpers for the PDF tools: loading with friendly errors and a
- * page-range parser. Pure — works in the browser and in Node tests.
+ * Shared helpers for the PDF tools that use pdf-lib: loading with friendly
+ * errors and object-graph cleaning. Pure — works in the browser and in Node tests.
  */
-import { PDFDocument } from 'pdf-lib';
+import {
+	PDFArray,
+	PDFDict,
+	PDFDocument,
+	PDFName,
+	PDFRef,
+	PDFStream,
+	type PDFContext,
+	type PDFObject,
+} from 'pdf-lib';
+import { ENCRYPTED_MESSAGE, INVALID_MESSAGE } from './pdf-pages';
 
-export const ENCRYPTED_MESSAGE =
-	"This PDF is encrypted (password-protected or restricted), so it can't be edited here.";
-export const INVALID_MESSAGE = "This doesn't look like a valid PDF.";
+// Page lists and messages live in ./pdf-pages, so pages that never load pdf-lib can use them.
+export * from './pdf-pages';
 
 /**
  * Load a PDF without letting pdf-lib touch its metadata. Throws an Error with
@@ -22,7 +31,14 @@ export async function loadPdf(bytes: Uint8Array): Promise<PDFDocument> {
 		const message = err instanceof Error ? err.message : '';
 		throw new Error(/\bis encrypted\b/.test(message) ? ENCRYPTED_MESSAGE : INVALID_MESSAGE);
 	}
-	if (doc.getPageCount() === 0) throw new Error('This PDF has no pages.');
+	let count: number;
+	try {
+		count = doc.getPageCount();
+	} catch {
+		// pdf-lib accepts some files with a PDF header but no readable page tree.
+		throw new Error(INVALID_MESSAGE);
+	}
+	if (count === 0) throw new Error('This PDF has no pages.');
 	return doc;
 }
 
@@ -31,98 +47,66 @@ export function createPdf(): Promise<PDFDocument> {
 	return PDFDocument.create({ updateMetadata: false });
 }
 
-/** "1 page" / "3 pages". */
-export function pages(n: number): string {
-	return `${n} page${n === 1 ? '' : 's'}`;
-}
-
-export interface PageSelection {
-	/** Every selected page, 0-based, in the order written (duplicates kept). */
-	pages: number[];
-	/** One list per comma-separated item, 0-based. */
-	groups: number[][];
-}
-
-const RANGE_HINT = 'Use page numbers like 1-3, 5, 8-.';
-
-/**
- * Parse a page list such as "1-3, 5, 8-, odd, last" for a document with
- * `pageCount` pages. Items are separated by commas or spaces:
- *   5        a single page
- *   1-3      a range; 5-1 runs backwards
- *   8-  -3   open ranges: page 8 to the end, page 1 to 3
- *   last     the last page (also inside ranges: last-1 reverses the whole document)
- *   odd even all
- * Returns 0-based page indices. An empty string selects nothing.
- */
-export function parsePageRanges(text: string, pageCount: number): PageSelection {
-	const items = text
-		.toLowerCase()
-		.replace(/\s*[-–—]\s*/g, '-')
-		.split(/[\s,;]+/)
-		.filter(Boolean);
-	const groups: number[][] = [];
-
-	const pageNumber = (token: string, item: string): number => {
-		if (token === 'last') return pageCount;
-		if (!/^\d+$/.test(token)) throw new Error(`Couldn't read "${item}". ${RANGE_HINT}`);
-		const n = Number(token);
-		if (n < 1) throw new Error('Page numbers start at 1.');
-		if (n > pageCount) throw new Error(`Page ${n} doesn't exist — this PDF has ${pages(pageCount)}.`);
-		return n;
+/** Visit every dictionary in the file, including stream dictionaries and nested direct ones. */
+export function forEachDict(context: PDFContext, fn: (dict: PDFDict) => void): void {
+	const visit = (obj: PDFObject): void => {
+		if (obj instanceof PDFDict) {
+			fn(obj);
+			for (const [, value] of obj.entries()) visit(value);
+		} else if (obj instanceof PDFArray) {
+			for (const value of obj.asArray()) visit(value);
+		} else if (obj instanceof PDFStream) {
+			visit(obj.dict);
+		}
 	};
+	for (const [, obj] of context.enumerateIndirectObjects()) visit(obj);
+}
 
-	for (const item of items) {
-		if (item === 'all') {
-			groups.push(Array.from({ length: pageCount }, (_, i) => i));
-			continue;
+/** Tags ("12 0 R") of every indirect object reachable from the trailer. */
+export function reachableRefs(context: PDFContext): Set<string> {
+	const seen = new Set<string>();
+	const { Root, Info, Encrypt } = context.trailerInfo;
+	const stack: PDFObject[] = [Root, Info, Encrypt].filter((o): o is PDFObject => o !== undefined);
+	while (stack.length) {
+		const obj = stack.pop()!;
+		if (obj instanceof PDFRef) {
+			if (seen.has(obj.tag)) continue;
+			seen.add(obj.tag);
+			const target = context.lookup(obj);
+			if (target) stack.push(target);
+		} else if (obj instanceof PDFDict) {
+			for (const [, value] of obj.entries()) stack.push(value);
+		} else if (obj instanceof PDFArray) {
+			stack.push(...obj.asArray());
+		} else if (obj instanceof PDFStream) {
+			stack.push(obj.dict);
 		}
-		if (item === 'odd' || item === 'even') {
-			const start = item === 'odd' ? 0 : 1;
-			const group: number[] = [];
-			for (let i = start; i < pageCount; i += 2) group.push(i);
-			if (!group.length) throw new Error(`There are no ${item} pages — this PDF has ${pages(pageCount)}.`);
-			groups.push(group);
-			continue;
-		}
-		const parts = item.split('-');
-		if (parts.length === 1) {
-			groups.push([pageNumber(parts[0]!, item) - 1]);
-			continue;
-		}
-		if (parts.length !== 2 || (parts[0] === '' && parts[1] === ''))
-			throw new Error(`Couldn't read "${item}". ${RANGE_HINT}`);
-		const from = parts[0] === '' ? 1 : pageNumber(parts[0]!, item);
-		const to = parts[1] === '' ? pageCount : pageNumber(parts[1]!, item);
-		const step = from <= to ? 1 : -1;
-		const group: number[] = [];
-		for (let n = from; n !== to + step; n += step) group.push(n - 1);
-		groups.push(group);
 	}
-	return { pages: groups.flat(), groups };
+	return seen;
 }
 
 /**
- * Compact a list of 0-based pages into 1-based runs:
- * [0,1,2,4,7,6,5] → ["1-3", "5", "8-6"].
+ * Delete every indirect object that nothing refers to any more: leftovers from
+ * earlier edits, and whatever the caller just detached. Returns how many were removed.
  */
-export function pageRuns(list: number[]): string[] {
-	const runs: string[] = [];
-	let i = 0;
-	while (i < list.length) {
-		const start = list[i]!;
-		let j = i;
-		const step = list[i + 1] === start + 1 ? 1 : list[i + 1] === start - 1 ? -1 : 0;
-		if (step) while (list[j + 1] === list[j]! + step) j++;
-		runs.push(j === i ? `${start + 1}` : `${start + 1}-${list[j]! + 1}`);
-		i = j + 1;
+export function pruneUnreachable(context: PDFContext): number {
+	const keep = reachableRefs(context);
+	let removed = 0;
+	for (const [ref] of context.enumerateIndirectObjects()) {
+		if (!keep.has(ref.tag)) {
+			context.delete(ref);
+			removed++;
+		}
 	}
-	return runs;
+	return removed;
 }
 
-/** Human-readable page list: [0,1,2,4] → "pages 1–3, 5"; [3] → "page 4". */
-export function describePages(list: number[]): string {
-	const runs = pageRuns(list).map((r) => r.replace('-', '–'));
-	const single = list.length === 1;
-	return `${single ? 'page' : 'pages'} ${runs.join(', ')}`;
+/** Remove XMP streams (/Metadata) and application data (/PieceInfo) from every dictionary. */
+export function removeXmpAndPieceInfo(context: PDFContext): void {
+	const metadata = PDFName.of('Metadata');
+	const pieceInfo = PDFName.of('PieceInfo');
+	forEachDict(context, (dict) => {
+		dict.delete(metadata);
+		dict.delete(pieceInfo);
+	});
 }
