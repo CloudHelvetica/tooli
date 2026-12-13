@@ -1,6 +1,7 @@
 ---
 import Notice from '~/components/ui/Notice.astro';
 import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
 import TextArea from '~/components/ui/TextArea.astro';
 ---
 
@@ -20,13 +21,31 @@ import TextArea from '~/components/ui/TextArea.astro';
 	<Notice
 		id="unverified"
 		variant="info"
-		text="The signature is NOT verified. This tool only decodes the token — anyone can forge these contents, so never trust a token based on what you see here. Nothing is stored or sent anywhere."
+		text="The signature is not verified yet — anyone can forge these contents. Add the secret or public key below to check it. Nothing is stored or sent anywhere."
 	/>
 	<Notice />
 	<div id="result" class="tool-stack" hidden>
 		<Panel title="Summary">
 			<span id="status" class="chip" slot="actions"></span>
 			<dl id="summary" class="kv"></dl>
+		</Panel>
+		<Panel title="Signature">
+			<span id="verify-chip" class="chip border" slot="actions">
+				Not verified
+			</span>
+			<TextArea id="key" label="Secret" rows={4} placeholder="The secret the token was signed with" clear />
+			<div id="encoding-row" class="tool-row">
+				<Select
+					id="secret-encoding"
+					label="Secret format"
+					options={[
+						{ value: 'utf8', label: 'Text (UTF-8)' },
+						{ value: 'base64', label: 'Base64 or Base64url' },
+					]}
+				/>
+			</div>
+			<p id="verify-message" class="text-sm text-muted" aria-live="polite"></p>
+			<p id="verify-warning" class="text-sm text-danger" hidden></p>
 		</Panel>
 		<div class="tool-split">
 			<TextArea id="header" label="Header" rows={8} readonly copy />
@@ -37,7 +56,8 @@ import TextArea from '~/components/ui/TextArea.astro';
 
 <script>
 	import { $, clearError, live, on, setVal, showError, val } from '~/lib/dom';
-	import { decodeJwt, relativeTime, SAMPLE_JWT, summarizeJwt, type JwtStatus } from './logic';
+	import { decodeJwt, relativeTime, SAMPLE_JWT, SAMPLE_SECRET, summarizeJwt, type JwtStatus } from './logic';
+	import { usesSecret, verifyJwt, type SecretEncoding, type VerifyStatus } from './verify';
 
 	const STATUS_CLASSES: Record<JwtStatus, string[]> = {
 		valid: ['bg-success-soft', 'text-success', 'border-success/30'],
@@ -78,8 +98,8 @@ import TextArea from '~/components/ui/TextArea.astro';
 				['Issued at (iat)', formatDate(summary.issuedAt, now)],
 				['Not before (nbf)', formatDate(summary.notBefore, now)],
 				['Expires (exp)', formatDate(summary.expires, now)],
-				['Signature', jwt.signature === '' ? 'none (unsigned token)' : 'present — not verified'],
 			];
+			if (typeof jwt.header.kid === 'string') rows.splice(1, 0, ['Key ID (kid)', jwt.header.kid]);
 			const list = $('summary');
 			list.replaceChildren();
 			for (const [name, value] of rows) {
@@ -97,8 +117,71 @@ import TextArea from '~/components/ui/TextArea.astro';
 		}
 	});
 
+	const VERIFY_CHIPS: Record<VerifyStatus | 'none', { text: string; classes: string[] }> = {
+		none: { text: 'Not verified', classes: ['bg-surface-2', 'text-muted', 'border-line'] },
+		valid: { text: 'Signature valid', classes: ['bg-success-soft', 'text-success', 'border-success/30'] },
+		invalid: { text: 'Invalid signature', classes: ['bg-danger-soft', 'text-danger', 'border-danger/30'] },
+		unsupported: { text: "Can't verify", classes: ['bg-accent-soft', 'text-accent', 'border-accent/30'] },
+		error: { text: 'Not verified', classes: ['bg-accent-soft', 'text-accent', 'border-accent/30'] },
+	};
+	const ALL_VERIFY_CLASSES = Object.values(VERIFY_CHIPS).flatMap((c) => c.classes);
+
+	function showVerification(status: VerifyStatus | 'none', message: string, warning?: string): void {
+		const chip = $('verify-chip');
+		chip.textContent = VERIFY_CHIPS[status].text;
+		chip.classList.remove(...ALL_VERIFY_CLASSES);
+		chip.classList.add(...VERIFY_CHIPS[status].classes);
+		$('verify-message').textContent = message;
+		$('verify-warning').textContent = warning ?? '';
+		$('verify-warning').hidden = !warning;
+		$('unverified').hidden = status === 'valid';
+	}
+
+	let verifyRun = 0;
+
+	// The key is deliberately not persisted either.
+	async function verify(): Promise<void> {
+		const run = ++verifyRun;
+		let jwt: ReturnType<typeof decodeJwt>;
+		try {
+			jwt = decodeJwt(val('token'));
+		} catch {
+			return; // The decoder above shows the error.
+		}
+		const secret = usesSecret(jwt.header.alg);
+		const label = document.querySelector('label[for="key"]');
+		if (label) label.textContent = secret ? 'Secret' : 'Public key, certificate, JWK or JWKS';
+		$<HTMLTextAreaElement>('key').placeholder = secret
+			? 'The secret the token was signed with'
+			: '-----BEGIN PUBLIC KEY-----…, a certificate, {"kty": …} or {"keys": [ … ]}';
+		$('encoding-row').hidden = !secret;
+
+		if (val('key').trim() === '' && jwt.header.alg !== 'none') {
+			showVerification(
+				'none',
+				secret ? 'Enter the secret to check the signature.' : 'Paste the public key to check the signature.',
+			);
+			return;
+		}
+		const result = await verifyJwt(val('token'), val('key'), val('secret-encoding') as SecretEncoding);
+		if (run !== verifyRun) return;
+		let message = result.message;
+		if (result.status === 'valid') {
+			const time = summarizeJwt(jwt);
+			if (time.status === 'expired')
+				message += ` But the token ${time.statusText.toLowerCase()}, so it should be rejected.`;
+			if (time.status === 'not-yet-valid')
+				message += ' But the token is not valid yet, so it should be rejected.';
+		}
+		showVerification(result.status, message, result.warning);
+	}
+
+	live(['token', 'key', 'secret-encoding'], () => void verify(), { debounce: 150 });
+
 	on('load-sample', 'click', () => {
 		setVal('token', SAMPLE_JWT);
+		setVal('key', SAMPLE_SECRET);
+		setVal('secret-encoding', 'utf8');
 		$('token').dispatchEvent(new Event('input', { bubbles: true }));
 	});
 </script>

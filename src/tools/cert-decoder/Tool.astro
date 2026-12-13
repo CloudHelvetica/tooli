@@ -1,0 +1,281 @@
+---
+import Icon from '~/components/Icon.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+---
+
+<div class="tool-stack">
+	<TextArea
+		id="input"
+		label="Certificate, chain or CSR"
+		rows={8}
+		placeholder={'-----BEGIN CERTIFICATE-----\nMIID…\n-----END CERTIFICATE-----'}
+		paste
+		clear
+	>
+		<button slot="actions" type="button" id="load-sample" class="btn btn-ghost btn-sm">
+			Load sample
+		</button>
+	</TextArea>
+	<FileDrop
+		id="drop"
+		accept=".pem,.crt,.cer,.der,.csr,.p7b,.p7c"
+		label="Choose a file"
+		hint="or drop a .pem, .crt, .cer, .der, .csr or .p7b file anywhere on this page"
+		class="py-4"
+	/>
+	<Notice />
+	<p id="notes" class="text-sm text-muted" hidden></p>
+	<ol id="results" class="flex flex-col gap-3"></ol>
+</div>
+
+<template id="card-template">
+	<li class="card p-4 flex flex-col gap-3">
+		<div class="flex items-start gap-3">
+			<span class="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
+				<Icon name="file-badge" class="size-5" />
+			</span>
+			<div class="min-w-0 flex-1">
+				<p data-kind class="text-xs text-muted"></p>
+				<h2 data-title class="text-lg font-semibold break-all"></h2>
+			</div>
+			<span data-status class="chip border shrink-0"></span>
+		</div>
+		<p data-chain class="flex items-start gap-2 rounded-lg border px-3 py-2 text-sm" hidden>
+			<span data-chain-text></span>
+		</p>
+		<dl data-fields class="kv"></dl>
+	</li>
+</template>
+
+<template id="copy-template">
+	<button type="button" class="btn btn-ghost btn-sm -my-1 ml-1 align-middle" aria-label="Copy">
+		<Icon name="copy" class="size-3.5" />
+	</button>
+</template>
+
+<script>
+	import { $, clearError, copyText, live, on, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles, readBytes } from '~/lib/files';
+	import { SAMPLE_CHAIN } from './fixtures';
+	import {
+		checkSignature,
+		commonName,
+		decode,
+		formatName,
+		issuedBy,
+		validity,
+		type Certificate,
+		type Decoded,
+		type Extensions,
+		type ValidityStatus,
+	} from './logic';
+
+	const MAX_BYTES = 1024 * 1024;
+	const STATUS_CLASSES: Record<ValidityStatus | 'csr', string[]> = {
+		valid: ['bg-success-soft', 'text-success', 'border-success/30'],
+		expiring: ['bg-accent-soft', 'text-accent', 'border-accent/30'],
+		expired: ['bg-danger-soft', 'text-danger', 'border-danger/30'],
+		'not-yet-valid': ['bg-accent-soft', 'text-accent', 'border-accent/30'],
+		csr: ['bg-surface-2', 'text-muted', 'border-line'],
+	};
+	const NOTE_CLASSES = {
+		good: ['bg-success-soft', 'text-success', 'border-success/30'],
+		bad: ['bg-danger-soft', 'text-danger', 'border-danger/30'],
+		neutral: ['bg-surface-2', 'text-muted', 'border-line'],
+	};
+	const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' });
+	const template = $<HTMLTemplateElement>('card-template');
+	const copyTemplate = $<HTMLTemplateElement>('copy-template');
+	const list = $('results');
+	const part = (el: Element, name: string) => el.querySelector<HTMLElement>(`[data-${name}]`)!;
+	let run = 0;
+
+	function addField(fields: HTMLElement, name: string, value: string | string[], copy = false): void {
+		const values = Array.isArray(value) ? value : [value];
+		if (values.length === 0 || values.every((v) => v === '')) return;
+		const dt = document.createElement('dt');
+		dt.textContent = name;
+		const dd = document.createElement('dd');
+		for (const [i, v] of values.entries()) {
+			if (i > 0) dd.append(document.createElement('br'));
+			dd.append(v);
+		}
+		if (copy) {
+			const button = copyTemplate.content.firstElementChild!.cloneNode(true) as HTMLButtonElement;
+			button.setAttribute('aria-label', `Copy ${name}`);
+			button.addEventListener('click', () => void copyText(values.join('\n')));
+			dd.append(button);
+		}
+		fields.append(dt, dd);
+	}
+
+	function addExtensions(fields: HTMLElement, ext: Extensions): void {
+		addField(fields, 'Alternative names', ext.subjectAltNames);
+		addField(fields, 'Key usage', ext.keyUsage.join(', '));
+		addField(fields, 'Extended key usage', ext.extendedKeyUsage.join(', '));
+		if (ext.basicConstraints) {
+			const { ca, pathLength } = ext.basicConstraints;
+			addField(
+				fields,
+				'Basic constraints',
+				ca ? `CA${pathLength !== undefined ? `, path length ${pathLength}` : ''}` : 'Not a CA',
+			);
+		}
+		addField(fields, 'Policies', ext.policies);
+		addField(fields, 'OCSP', ext.ocsp);
+		addField(fields, 'CA issuers', ext.caIssuers);
+		addField(fields, 'CRL', ext.crl);
+		if (ext.sctCount !== undefined)
+			addField(fields, 'Certificate Transparency', `${ext.sctCount} signed timestamps`);
+		addField(fields, 'Subject key ID', ext.subjectKeyId ?? '');
+		addField(fields, 'Authority key ID', ext.authorityKeyId ?? '');
+		if (ext.unknownCritical.length) addField(fields, 'Unknown critical extensions', ext.unknownCritical);
+	}
+
+	function setNote(el: HTMLElement, kind: keyof typeof NOTE_CLASSES, text: string): void {
+		const note = part(el, 'chain');
+		note.hidden = false;
+		note.classList.remove(...Object.values(NOTE_CLASSES).flat());
+		note.classList.add(...NOTE_CLASSES[kind]);
+		part(el, 'chain-text').textContent = text;
+	}
+
+	function card(item: Decoded, index: number, items: Decoded[]): HTMLElement {
+		const el = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+		const fields = part(el, 'fields');
+		const status = part(el, 'status');
+		const number = items.length > 1 ? `#${index + 1} · ` : '';
+
+		if (item.type === 'public-key') {
+			part(el, 'kind').textContent = `${number}Public key`;
+			part(el, 'title').textContent = item.publicKey.description;
+			status.hidden = true;
+		} else {
+			const name = formatName(item.subject);
+			const san = item.extensions.subjectAltNames[0]?.replace(/^\w+: /, '');
+			part(el, 'title').textContent = commonName(item.subject) ?? san ?? (name || '(no subject)');
+			addField(fields, 'Subject', name || '(empty)');
+		}
+
+		if (item.type === 'certificate') {
+			const v = validity(item);
+			part(el, 'kind').textContent =
+				`${number}${item.extensions.basicConstraints?.ca ? 'CA certificate' : 'Certificate'}`;
+			status.textContent = v.text;
+			status.classList.add(...STATUS_CLASSES[v.status]);
+			addField(fields, 'Issuer', formatName(item.issuer));
+			addField(fields, 'Valid from', dateFormat.format(item.notBefore));
+			addField(fields, 'Valid until', dateFormat.format(item.notAfter));
+			addField(fields, 'Serial number', item.serial, true);
+		} else if (item.type === 'csr') {
+			part(el, 'kind').textContent = `${number}Certificate signing request`;
+			status.textContent = 'Not signed by a CA yet';
+			status.classList.add(...STATUS_CLASSES.csr);
+		}
+		addField(fields, 'Public key', item.publicKey.description);
+		if (item.type !== 'public-key') {
+			addField(fields, 'Signature algorithm', item.signatureAlgorithm);
+			addExtensions(fields, item.extensions);
+		}
+		if (item.type === 'csr' && item.hasChallengePassword)
+			addField(fields, 'Challenge password', 'Present (not shown)');
+		addField(fields, 'SHA-256 fingerprint', item.fingerprints.sha256, true);
+		addField(fields, 'SHA-1 fingerprint', item.fingerprints.sha1, true);
+		return el;
+	}
+
+	/** Check who signed each certificate, then fill in the note on its card. */
+	async function checkChain(items: Decoded[], cards: HTMLElement[], current: number): Promise<void> {
+		for (const [i, item] of items.entries()) {
+			const el = cards[i]!;
+			if (item.type === 'csr') {
+				const result = await checkSignature(item.raw, item.publicKey);
+				if (current !== run) return;
+				if (result === 'valid') setNote(el, 'good', 'Signed with its own key, as a request should be.');
+				else if (result === 'invalid')
+					setNote(el, 'bad', 'The signature does not match its own key: the request was altered.');
+				continue;
+			}
+			if (item.type !== 'certificate') continue;
+			const issuer = item.selfIssued
+				? item
+				: items.find(
+						(other): other is Certificate =>
+							other.type === 'certificate' && other !== item && issuedBy(item, other),
+					);
+			if (!issuer) {
+				setNote(
+					el,
+					'neutral',
+					`Issued by ${commonName(item.issuer) ?? formatName(item.issuer)}, which is not in the input.`,
+				);
+				continue;
+			}
+			const result = await checkSignature(item.raw, issuer.publicKey);
+			if (current !== run) return;
+			const who =
+				issuer === item
+					? 'Self-signed'
+					: `Issued by #${items.indexOf(issuer) + 1} (${commonName(issuer.subject) ?? 'next certificate'})`;
+			if (result === 'valid') setNote(el, 'good', `${who} — the signature checks out.`);
+			else if (result === 'invalid') setNote(el, 'bad', `${who}, but the signature does not match.`);
+			else setNote(el, 'neutral', `${who}. This browser can't check a ${item.signatureAlgorithm} signature.`);
+		}
+	}
+
+	function render(input: string | Uint8Array): void {
+		const current = ++run;
+		list.replaceChildren();
+		$('notes').hidden = true;
+		if (typeof input === 'string' && input.trim() === '') {
+			clearError();
+			return;
+		}
+		let result: ReturnType<typeof decode>;
+		try {
+			result = decode(input);
+		} catch (err) {
+			showError(err instanceof Error ? err.message : String(err));
+			return;
+		}
+		clearError();
+		if (result.notes.length) {
+			$('notes').textContent = result.notes.join(' ');
+			$('notes').hidden = false;
+		}
+		const cards = result.items.map((item, i) => card(item, i, result.items));
+		list.append(...cards);
+		void checkChain(result.items, cards, current);
+	}
+
+	live(['input'], () => render(val('input')), { debounce: 150 });
+
+	on('load-sample', 'click', () => {
+		setVal('input', SAMPLE_CHAIN);
+		$('input').dispatchEvent(new Event('input', { bubbles: true }));
+	});
+
+	onFiles('drop', async ([file]) => {
+		if (!file) return;
+		if (file.size > MAX_BYTES) {
+			showError(
+				`${file.name} is ${formatBytes(file.size)} — certificates are a few KB. Is this the right file?`,
+			);
+			return;
+		}
+		const bytes = await readBytes(file);
+		if (bytes[0] === 0x30) {
+			// Binary DER: show it without putting bytes in the text box.
+			setVal('input', '');
+			render(bytes);
+			$('notes').textContent = `Showing ${file.name} (binary DER).`;
+			$('notes').hidden = false;
+			return;
+		}
+		setVal('input', new TextDecoder().decode(bytes));
+		$('input').dispatchEvent(new Event('input', { bubbles: true }));
+	});
+</script>

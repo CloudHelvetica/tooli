@@ -1,0 +1,143 @@
+---
+import Panel from '~/components/ui/Panel.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<div class="tool-split">
+		<TextArea
+			id="input"
+			label="1. Your text"
+			rows={12}
+			placeholder="Paste a prompt, error log, config file or code that you want to ask an AI about…"
+			paste
+			clear
+		/>
+		<TextArea id="output" label="2. Redacted — safe to paste" rows={12} readonly copy />
+	</div>
+	<p id="counts" class="flex flex-wrap items-center gap-2 text-sm text-muted" aria-live="polite"></p>
+
+	<Panel title="What to redact">
+		<div class="flex flex-wrap gap-x-6 gap-y-1">
+			<Toggle id="group-secrets" label="Keys, tokens and passwords" checked />
+			<Toggle id="group-entropy" label="Other random-looking strings" checked />
+			<Toggle id="group-email" label="Email addresses" checked />
+			<Toggle id="group-phone" label="Phone numbers" checked />
+			<Toggle id="group-ip" label="IP addresses" checked />
+			<Toggle id="group-financial" label="Card and bank numbers" checked />
+		</div>
+		<TextArea
+			id="custom"
+			label="Also redact these words, one per line (add “= LABEL” to name the placeholder)"
+			rows={3}
+			placeholder={'Jane Doe = PERSON\nAcme Corp = COMPANY\nbilling.internal'}
+		/>
+	</Panel>
+
+	<Panel title="3. Put your values back into the reply">
+		<div class="tool-split">
+			<TextArea
+				id="reply"
+				label="The AI's reply"
+				rows={8}
+				placeholder="Paste the reply that mentions [EMAIL_1], [API_KEY_1]…"
+				paste
+				clear
+			/>
+			<TextArea id="restored" label="With your values restored" rows={8} readonly copy />
+		</div>
+		<p id="restore-status" class="text-sm text-muted" aria-live="polite"></p>
+	</Panel>
+
+	<details id="mapping-details" class="card p-4 text-sm" hidden>
+		<summary class="cursor-pointer select-none font-semibold">Replacements</summary>
+		<p class="mt-2 text-muted">
+			These exist only on this page: they are never stored or sent anywhere, and are gone when you close the
+			tab. Keep the tab open until you have restored the reply.
+		</p>
+		<dl id="mapping" class="kv mt-3"></dl>
+	</details>
+</div>
+
+<script>
+	import { $, checked, live, persist, setVal, val } from '~/lib/dom';
+	import { parseCustomTerms } from '~/lib/secrets';
+	import { GROUPS, kindsFor, redact, restore, type GroupId, type Redaction } from './logic';
+
+	const groups = Object.keys(GROUPS) as GroupId[];
+	const toggles = groups.map((g) => `group-${g}`);
+	let current: Redaction | undefined;
+
+	function plural(n: number, word: string): string {
+		return `${n} ${word}${n === 1 ? '' : 's'}`;
+	}
+
+	function showCounts(result: Redaction): void {
+		const counts = $('counts');
+		counts.replaceChildren();
+		if (val('input').trim() === '') return;
+		const total = result.counts.reduce((sum, c) => sum + c.occurrences, 0);
+		const lead = document.createElement('span');
+		lead.textContent = total === 0 ? 'Nothing found to redact.' : `Replaced ${plural(total, 'value')}:`;
+		counts.append(lead);
+		for (const { prefix, distinct, occurrences } of result.counts) {
+			const chip = document.createElement('span');
+			chip.className = 'chip mono';
+			chip.textContent = `${prefix} ×${distinct}${occurrences > distinct ? ` (${occurrences} places)` : ''}`;
+			counts.append(chip);
+		}
+	}
+
+	function showMapping(result: Redaction): void {
+		const list = $('mapping');
+		list.replaceChildren();
+		for (const [placeholder, original] of result.mapping) {
+			const dt = document.createElement('dt');
+			dt.className = 'mono';
+			dt.textContent = placeholder;
+			const dd = document.createElement('dd');
+			dd.textContent = original.length > 300 ? `${original.slice(0, 300)}…` : original;
+			list.append(dt, dd);
+		}
+		$('mapping-details').hidden = result.mapping.size === 0;
+	}
+
+	function updateRestore(): void {
+		const reply = val('reply');
+		const status = $('restore-status');
+		if (!current || reply.trim() === '') {
+			setVal('restored', '');
+			status.textContent = '';
+			return;
+		}
+		const result = restore(reply, current.mapping);
+		setVal('restored', result.text);
+		const parts = [
+			result.restored === 0
+				? 'No placeholders found in the reply.'
+				: `Restored ${plural(result.restored, 'placeholder')}.`,
+		];
+		if (result.unknown.length) {
+			parts.push(`Not from this text, left as they are: ${result.unknown.join(', ')}.`);
+		}
+		status.textContent = parts.join(' ');
+	}
+
+	// Option toggles are remembered; the text and custom terms are not, as they are private.
+	persist('redact', toggles);
+
+	live(
+		['input', 'custom', ...toggles],
+		() => {
+			const enabled = groups.filter((g) => checked(`group-${g}`));
+			current = redact(val('input'), { kinds: kindsFor(enabled), custom: parseCustomTerms(val('custom')) });
+			setVal('output', current.text);
+			showCounts(current);
+			showMapping(current);
+			updateRestore();
+		},
+		{ debounce: 120 },
+	);
+	live(['reply'], updateRestore, { debounce: 120 });
+</script>

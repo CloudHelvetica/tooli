@@ -1,0 +1,42 @@
+import { defineTool } from '~/lib/tool';
+
+export default defineTool({
+	title: 'Certificate Decoder',
+	description:
+		'Decode X.509 certificates, chains and CSRs: names, expiry, SANs, key type, usages and fingerprints — and check which certificate signed which.',
+	icon: 'file-badge',
+	category: 'crypto',
+	accepts: [
+		'.pem',
+		'.crt',
+		'.cer',
+		'.der',
+		'.csr',
+		'.p7b',
+		'.p7c',
+		'application/x-x509-ca-cert',
+		'application/pkix-cert',
+		'application/x-pem-file',
+		'application/pkcs10',
+		'application/x-pkcs7-certificates',
+	],
+	keywords: [
+		'x509',
+		'x.509',
+		'ssl',
+		'tls',
+		'https',
+		'pem',
+		'der',
+		'crt',
+		'csr',
+		'pkcs10',
+		'pkcs7',
+		'chain',
+		'expiry',
+		'san',
+		'fingerprint',
+		'openssl',
+	],
+	credits: [{ name: '@noble/hashes', url: 'https://github.com/paulmillr/noble-hashes' }],
+});
