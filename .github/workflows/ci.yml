@@ -32,3 +32,24 @@ jobs:
           npm install --no-save playwright
           npx playwright install --with-deps chromium
           npm run test:e2e
+
+  mcp:
+    name: MCP server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
+      # The package bundles the site's logic modules, so it needs the site's dependencies too.
+      - run: npm ci
+      - run: npm ci
+        working-directory: mcp
+      - run: npm run check
+        working-directory: mcp
+      - run: npm test
+        working-directory: mcp
