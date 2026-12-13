@@ -1,4 +1,5 @@
 ---
+import Icon from '~/components/Icon.astro';
 import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Input from '~/components/ui/Input.astro';
@@ -43,6 +44,13 @@ import Select from '~/components/ui/Select.astro';
 	</p>
 	<Notice />
 
+	<section id="pages-section" class="flex flex-col gap-2" hidden>
+		<p id="grid-hint" class="text-xs text-muted">
+			Click pages to add or remove them from the list; Shift-click to select a run of pages.
+		</p>
+		<div id="grid" class="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1.5" hidden></div>
+	</section>
+
 	<div class="tool-row items-center">
 		<Button id="split" variant="primary" icon="download" disabled>
 			<span id="split-label">Download PDF</span>
@@ -51,11 +59,36 @@ import Select from '~/components/ui/Select.astro';
 	</div>
 </div>
 
+<template id="page-template">
+	<button
+		type="button"
+		class="group relative flex flex-col items-center gap-1 rounded-lg border border-transparent p-1.5 text-xs transition hover:bg-surface-2 data-[state=dimmed]:opacity-40 data-[state=removed]:opacity-50 data-[state=selected]:border-accent data-[state=selected]:bg-accent-soft disabled:cursor-default disabled:hover:bg-transparent"
+	>
+		<span class="relative m-1 aspect-square w-[calc(100%-0.5rem)]">
+			<img data-img alt="" class="absolute inset-0 m-auto bg-white shadow-sm ring-1 ring-line" />
+			<span
+				class="absolute inset-0 hidden items-center justify-center text-danger group-data-[state=removed]:flex"
+				aria-hidden="true"
+			>
+				<Icon name="x" class="size-12 drop-shadow" />
+			</span>
+		</span>
+		<span data-label class="text-muted tabular-nums"></span>
+		<span
+			data-badge
+			class="absolute top-1 right-1 rounded-full bg-accent px-1.5 py-px text-[0.6875rem] font-semibold text-accent-fg tabular-nums"
+			hidden
+		></span>
+	</button>
+</template>
+
 <script>
 	import { $, attempt, clearError, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
 	import { formatBytes, splitName, uniqueNames } from '~/lib/file-utils';
 	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
-	import { loadPdf, pages } from '~/lib/pdf';
+	import { PageGrid } from '~/lib/page-grid';
+	import { formatPageList, loadPdf, pages, parsePageRanges, togglePage } from '~/lib/pdf';
+	import { closePdf, openPdf, pageSizes, type PDFDocumentProxy } from '~/lib/pdf-render';
 	import { createZip } from '~/lib/zip';
 	import { describePlan, planSplit, splitPdf, type SplitMode, type SplitPart } from './logic';
 
@@ -70,6 +103,104 @@ import Select from '~/components/ui/Select.astro';
 	let file: { name: string; bytes: Uint8Array; pages: number } | null = null;
 	let plan: SplitPart[] | undefined;
 	let busy = false;
+	let grid: PageGrid | undefined;
+	let rendered: PDFDocumentProxy | undefined;
+	/** The page clicked last, for Shift-click runs. */
+	let anchor: number | undefined;
+
+	/** Show on each thumbnail what the current plan does with that page. */
+	function decorate(mode: SplitMode): void {
+		if (!grid || !file) return;
+		const filesOf = new Map<number, number[]>();
+		const positionsOf = new Map<number, number[]>();
+		plan?.forEach((part, p) =>
+			part.pages.forEach((page, position) => {
+				filesOf.set(page, [...(filesOf.get(page) ?? []), p + 1]);
+				positionsOf.set(page, [...(positionsOf.get(page) ?? []), position + 1]);
+			}),
+		);
+		const single = plan?.length === 1 ? plan[0]!.pages : undefined;
+		// Only number pages when the new order differs from the original one.
+		const reordered = !!single && single.some((page, i) => i > 0 && page <= single[i - 1]!);
+		const removing = mode === 'remove';
+		// "One PDF per page" with no list takes every page: nothing worth marking.
+		const everyPage = mode === 'each' && !val('pages').trim();
+
+		for (const cell of grid.cells) {
+			const page = cell.index;
+			const files = filesOf.get(page);
+			let state = '';
+			let badge = '';
+			if (plan) {
+				if (removing) state = files ? '' : 'removed';
+				else if (!files) state = 'dimmed';
+				else if (mode !== 'every' && !everyPage) state = 'selected';
+				if (files && !removing && !everyPage) {
+					if (plan.length > 1) badge = files.join(', ');
+					else if (reordered) badge = `→ ${positionsOf.get(page)!.join(', ')}`;
+				}
+			}
+			cell.el.dataset.state = state;
+			cell.el.setAttribute('aria-pressed', String(state === 'selected' || state === 'removed'));
+			(cell.el as HTMLButtonElement).disabled = mode === 'every';
+			cell.badge.textContent = badge;
+			cell.badge.hidden = !badge;
+			const what = !plan
+				? ''
+				: removing
+					? files
+						? ''
+						: ' — removed'
+					: !files
+						? ' — left out'
+						: plan.length > 1 && !everyPage
+							? ` — in file ${files.join(', ')}`
+							: reordered
+								? ` — becomes page ${positionsOf.get(page)!.join(', ')}`
+								: '';
+			cell.el.title = `Page ${page + 1}${what}`;
+		}
+		$('grid-hint').hidden = mode === 'every';
+	}
+
+	function clickPage(index: number, event: MouseEvent): void {
+		if (!file || val('mode') === 'every') return;
+		const count = file.pages;
+		let list: number[] = [];
+		try {
+			list = parsePageRanges(val('pages'), count).pages;
+		} catch {
+			/* an unreadable list is replaced by the clicked pages */
+		}
+		const from = event.shiftKey && anchor !== undefined ? anchor : undefined;
+		anchor = index;
+		setVal('pages', formatPageList(togglePage(list, index, from)));
+		refresh();
+	}
+
+	async function showPages(bytes: Uint8Array): Promise<void> {
+		grid?.destroy();
+		grid = undefined;
+		anchor = undefined;
+		const previous = rendered;
+		rendered = undefined;
+		if (previous) void closePdf(previous);
+		try {
+			const doc = await openPdf(bytes);
+			if (file?.bytes !== bytes) {
+				void closePdf(doc);
+				return;
+			}
+			rendered = doc;
+			const template = $<HTMLTemplateElement>('page-template');
+			grid = new PageGrid($('grid'), template, doc, await pageSizes(doc), { onClick: clickPage });
+			$('pages-section').hidden = false;
+			decorate(val('mode') as SplitMode);
+		} catch {
+			// Previews are a convenience: splitting still works without them.
+			$('pages-section').hidden = true;
+		}
+	}
 
 	function updateButton(): void {
 		const button = $<HTMLButtonElement>('split');
@@ -96,6 +227,7 @@ import Select from '~/components/ui/Select.astro';
 			plan = attempt(() => planSplit(mode, val('pages'), count, Number(val('every'))));
 			setVal('preview', plan ? describePlan(plan) : '—');
 		}
+		decorate(mode);
 		updateButton();
 	}
 
@@ -112,6 +244,7 @@ import Select from '~/components/ui/Select.astro';
 			info.hidden = false;
 			setVal('status', '');
 			refresh();
+			void showPages(bytes);
 			if (files.length > 1) showError('Split works on one PDF at a time — using the first file.');
 		} catch (err) {
 			setVal('status', '');
