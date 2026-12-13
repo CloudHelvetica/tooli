@@ -32,6 +32,7 @@ export default defineTool({
 	icon: 'binary', // a Lucide icon name — https://lucide.dev/icons
 	category: 'encoding', // see CATEGORIES in src/lib/tool.ts
 	keywords: ['b64', 'atob', 'btoa'], // extra search terms
+	// accepts: ['application/pdf', '.pdf'],               // file types, for tools that open files
 	// network: 'Sends the domain to the resolver you pick', // only if it uses the network
 	// credits: [{ name: 'some-lib', url: 'https://…' }],    // third-party libraries
 });
@@ -73,7 +74,7 @@ import TextArea from '~/components/ui/TextArea.astro';
 ## The UI kit
 
 **Components** (`src/components/ui/`): `TextArea`, `Input`, `Select`, `Toggle`, `Button`, `Notice`,
-`Panel`, `FileDrop`. Each file documents its props at the top.
+`Panel`, `FileDrop`, `FileList`. Each file documents its props at the top.
 
 **Helpers** (`src/lib/dom.ts`):
 
@@ -90,11 +91,16 @@ import TextArea from '~/components/ui/TextArea.astro';
 
 **File tools** put a `<FileDrop id="drop" accept="…" multiple />` on the page and call
 `onFiles('drop', handler)`: files can be picked, dropped anywhere on the page, or pasted. Files are read
-with the File API and never uploaded. Shared modules:
+with the File API and never uploaded. Set `accepts` in `meta.ts` too: the tool is then offered on the
+/open page, in the installed app's _Open with_ menu and in the Android share sheet, and `onFiles`
+receives files sent from there without extra code. Shared modules:
 
 | Module                 | Use                                                                         |
 | :--------------------- | :-------------------------------------------------------------------------- |
 | `~/lib/files`          | `onFiles`, `readBytes`, `toBlob`, `nextFrame` (browser only)                |
+| `~/lib/file-list`      | `fileList()` for `<FileList>`: reorder (buttons or drag) and remove files   |
+| `~/lib/accepts`        | Match files against `accepts` lists                                         |
+| `~/lib/handoff`        | Pass files between pages through IndexedDB (used by `onFiles`)              |
 | `~/lib/file-utils`     | `formatBytes`, `sizeChange`, `withExtension`, `withSuffix`, `uniqueNames`   |
 | `~/lib/zip`            | `createZip` for "Download all", `crc32`                                     |
 | `~/lib/exif`           | Read EXIF tags; JPEG and PNG orientation                                    |
@@ -124,17 +130,20 @@ theme, so you never need `dark:` variants.
 - **Never put user input through `innerHTML`.** Use `textContent` and DOM nodes (the Markdown
   preview sanitises with DOMPurify first).
 - **Don't persist secrets** (tokens, passwords, large inputs) — only option fields.
+- **Works offline.** The service worker caches every page and asset at build time, so never fetch
+  code or data from a CDN. Files a library loads at run time are served from our own origin (see
+  `vendorAssets` in `astro.config.ts`).
 - **Small dependencies only.** Prefer platform APIs (Web Crypto, `Intl`, `URL`, `BigInt`). New
   libraries should be small, maintained and credited via `credits`.
 - Tabs, single quotes; `npm run format` fixes style.
 
 ## Checks
 
-| Command            | Runs                                                      |
-| :----------------- | :-------------------------------------------------------- |
-| `npm test`         | Unit tests                                                |
-| `npm run check`    | Type-checking                                             |
-| `npm run build`    | Production build (also validates every tool's metadata)   |
-| `npm run test:e2e` | Loads every built page in Chromium and fails on any error |
+| Command            | Runs                                                                           |
+| :----------------- | :----------------------------------------------------------------------------- |
+| `npm test`         | Unit tests                                                                     |
+| `npm run check`    | Type-checking                                                                  |
+| `npm run build`    | Production build (also validates every tool's metadata)                        |
+| `npm run test:e2e` | Loads every built page in Chromium, online and offline, and fails on any error |
 
 CI runs all four on every pull request.
