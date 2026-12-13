@@ -4,11 +4,13 @@ import {
 	createPdf,
 	describePages,
 	ENCRYPTED_MESSAGE,
+	formatPageList,
 	INVALID_MESSAGE,
 	loadPdf,
 	pageRuns,
 	pages,
 	parsePageRanges,
+	togglePage,
 } from './pdf';
 
 describe('parsePageRanges', () => {
@@ -76,6 +78,28 @@ describe('page descriptions', () => {
 	});
 });
 
+describe('page selection by clicking', () => {
+	it('appends a page or removes every copy of it, keeping order', () => {
+		expect(togglePage([], 2)).toEqual([2]);
+		expect(togglePage([4, 0, 1], 2)).toEqual([4, 0, 1, 2]);
+		expect(togglePage([4, 0, 4, 1], 4)).toEqual([0, 1]);
+	});
+
+	it('adds or removes a whole run with Shift-click', () => {
+		expect(togglePage([0], 4, 1)).toEqual([0, 1, 2, 3, 4]);
+		expect(togglePage([9], 3, 6)).toEqual([9, 6, 5, 4, 3]);
+		expect(togglePage([0, 1, 2, 3, 4, 5], 4, 2)).toEqual([0, 1, 5]);
+		expect(togglePage([2, 3], 5, 1)).toEqual([2, 3, 1, 4, 5]);
+	});
+
+	it('formats lists for the page field and round-trips through the parser', () => {
+		expect(formatPageList([0, 1, 2, 4, 7, 6])).toBe('1-3, 5, 8-7');
+		expect(formatPageList([])).toBe('');
+		const list = [4, 0, 1, 2, 9, 8];
+		expect(parsePageRanges(formatPageList(list), 10).pages).toEqual(list);
+	});
+});
+
 describe('loadPdf', () => {
 	it('loads a PDF', async () => {
 		const doc = await createPdf();
@@ -93,6 +117,9 @@ describe('loadPdf', () => {
 
 	it('rejects files that are not PDFs', async () => {
 		await expect(loadPdf(new TextEncoder().encode('hello'))).rejects.toThrow(INVALID_MESSAGE);
+		// A PDF header with nothing usable after it: pdf-lib loads it but has no page tree.
+		const headerOnly = new TextEncoder().encode('%PDF-1.7\nthis is not really a pdf\n');
+		await expect(loadPdf(headerOnly)).rejects.toThrow(INVALID_MESSAGE);
 	});
 
 	it('rejects encrypted PDFs', async () => {
