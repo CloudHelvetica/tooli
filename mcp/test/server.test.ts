@@ -61,6 +61,7 @@ describe('tooli MCP server', () => {
 				'inspect_image_metadata',
 				'json_format',
 				'jwt_decode',
+				'jwt_verify',
 				'number_base',
 				'pdf_metadata',
 				'qr_code',

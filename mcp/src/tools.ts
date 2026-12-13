@@ -30,6 +30,7 @@ import { searchStatuses, statusClass, CLASSES } from '~/tools/http-status/logic'
 import { jsonToXml, xmlToJson } from '~/tools/json-xml/logic';
 import { formatJson, jsonStats, parseJson } from '~/tools/json/logic';
 import { decodeJwt, summarizeJwt } from '~/tools/jwt/logic';
+import { verifyJwt } from '~/tools/jwt/verify';
 import { convertBase, parseNumber } from '~/tools/number-base/logic';
 import { entropyBits, generatePassword, strengthLabel } from '~/tools/password/logic';
 import { cleanPdf, FIELDS, readMetadata } from '~/tools/pdf-metadata/logic';
@@ -194,6 +195,41 @@ export function jwtDecode(token: string, now: Date = new Date()): JwtResult {
 		notBefore: iso(summary.notBefore),
 		expires: iso(summary.expires),
 		signatureVerified: false,
+	};
+}
+
+export interface JwtVerifyResult {
+	/** `valid` only when the signature checks out with the given key. */
+	signature: 'valid' | 'invalid' | 'unsupported' | 'error';
+	message: string;
+	warning?: string;
+	/** The decoded token, including expiry status from its time claims. */
+	token?: Omit<JwtResult, 'signatureVerified'>;
+}
+
+/**
+ * Verify a JWT's signature with an HMAC secret, or a public key as PEM, certificate, JWK or JWKS.
+ * Never trusts `alg: none`. Expiry is reported separately, from the time claims.
+ */
+export async function jwtVerify(
+	token: string,
+	key: string,
+	encoding: 'utf8' | 'base64' = 'utf8',
+	now: Date = new Date(),
+): Promise<JwtVerifyResult> {
+	const result = await verifyJwt(token, key, encoding);
+	let decoded: JwtResult | undefined;
+	try {
+		decoded = jwtDecode(token, now);
+	} catch {
+		// verifyJwt has already explained what is wrong with the token.
+	}
+	const { signatureVerified: _, ...rest } = decoded ?? ({} as JwtResult);
+	return {
+		signature: result.status,
+		message: result.message,
+		...(result.warning ? { warning: result.warning } : {}),
+		...(decoded ? { token: rest } : {}),
 	};
 }
 

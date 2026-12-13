@@ -1,3 +1,4 @@
+import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { afterAll, describe, expect, it } from 'vitest';
 import * as tooli from '../src/index';
@@ -69,6 +70,33 @@ describe('jwtDecode', () => {
 		expect(result.expires).toBe('2100-01-01T00:00:00.000Z');
 		expect(result.status).toBe('valid');
 		expect(result.signatureVerified).toBe(false);
+	});
+});
+
+describe('jwtVerify', () => {
+	const b64url = (value: string | Buffer) => Buffer.from(value).toString('base64url');
+	const body = (alg: string) =>
+		`${b64url(JSON.stringify({ alg, typ: 'JWT' }))}.${b64url(JSON.stringify({ sub: 'agent', exp: 4102444800 }))}`;
+
+	it('verifies an HMAC signature and rejects the wrong secret', async () => {
+		const unsigned = body('HS256');
+		const token = `${unsigned}.${createHmac('sha256', 'top secret').update(unsigned).digest('base64url')}`;
+		const good = await tooli.jwtVerify(token, 'top secret');
+		expect(good.signature).toBe('valid');
+		expect(good.token?.payload.sub).toBe('agent');
+		expect((await tooli.jwtVerify(token, 'wrong')).signature).toBe('invalid');
+	});
+
+	it('verifies an Ed25519 signature with a PEM public key', async () => {
+		const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+		const unsigned = body('EdDSA');
+		const token = `${unsigned}.${sign(null, Buffer.from(unsigned), privateKey).toString('base64url')}`;
+		const pem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+		expect((await tooli.jwtVerify(token, pem)).signature).toBe('valid');
+	});
+
+	it('never accepts alg none', async () => {
+		expect((await tooli.jwtVerify(`${body('none')}.`, 'anything')).signature).toBe('invalid');
 	});
 });
 

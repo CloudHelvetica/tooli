@@ -101,6 +101,25 @@ export function createServer(): McpServer {
 	);
 
 	server.registerTool(
+		'jwt_verify',
+		{
+			title: 'Verify a JWT signature',
+			description:
+				'Check a JSON Web Token\'s signature with an HMAC secret (HS256/384/512) or a public key as PEM, X.509 certificate, JWK or JWKS (RS*, PS*, ES*, EdDSA). Returns valid, invalid, unsupported or error, plus the decoded claims and expiry status. Tokens with alg "none" are never valid.',
+			inputSchema: {
+				token: z.string().describe('The token; a leading "Bearer " is ignored.'),
+				key: z.string().describe('The HMAC secret, or the public key, certificate, JWK or JWKS.'),
+				secret_encoding: z
+					.enum(['utf8', 'base64'])
+					.default('utf8')
+					.describe('How an HMAC secret is written. Ignored for public keys.'),
+			},
+			annotations: READ,
+		},
+		(args) => run(async () => json(await tools.jwtVerify(args.token, args.key, args.secret_encoding))),
+	);
+
+	server.registerTool(
 		'generate_ids',
 		{
 			title: 'Generate UUIDs, ULIDs or Nano IDs',

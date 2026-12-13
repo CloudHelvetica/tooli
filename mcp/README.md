@@ -13,6 +13,7 @@ Everything runs locally: no network access, no telemetry. File tools read the pa
 | `hash`                   | MD5, SHA-1, SHA-2, SHA-3, BLAKE2b and BLAKE3 of text, Base64 bytes or a file; HMACs; checksum matching.     |
 | `encode`                 | Base64 and Base64url, URL encoding, and HTML, XML, JSON, JavaScript, CSV, SQL and regex escaping.           |
 | `jwt_decode`             | A JWT's header, claims and expiry status. Does not verify the signature.                                    |
+| `jwt_verify`             | Checks a JWT's signature with an HMAC secret or a public key (PEM, certificate, JWK or JWKS).               |
 | `generate_ids`           | UUID v4 and v7, ULID and Nano ID from a cryptographic random source.                                        |
 | `generate_password`      | Random passwords with chosen character classes, and their entropy.                                          |
 | `cron`                   | A cron expression in plain English, plus its next run times.                                                |
