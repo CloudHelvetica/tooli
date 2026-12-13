@@ -1,0 +1,183 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" multiple label="Choose PDFs" />
+	<Notice />
+
+	<section id="files" class="card p-4 flex flex-col gap-3" hidden>
+		<header class="flex flex-wrap items-center justify-between gap-2">
+			<h2 class="text-sm font-semibold">Merge order</h2>
+			<span id="summary" class="text-xs text-muted"></span>
+		</header>
+		<ol id="list" class="flex flex-col gap-2"></ol>
+	</section>
+
+	<div class="tool-row items-center">
+		<Button id="merge" variant="primary" icon="combine" disabled>
+			Merge PDFs
+		</Button>
+		<Button id="clear" variant="ghost" icon="x" hidden>
+			Remove all
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+
+	<Notice
+		id="note"
+		variant="info"
+		text="Pages are copied exactly as they look, web links and comments included. Bookmarks aren't carried over, and form fields keep their look but can't be filled in any more."
+	/>
+</div>
+
+<template id="row">
+	<li class="flex items-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2">
+		<span data-index class="w-5 shrink-0 text-center text-xs font-semibold text-muted"></span>
+		<Icon name="file-text" class="size-5 shrink-0 text-accent" />
+		<div class="min-w-0 flex-1">
+			<p data-name class="truncate text-sm font-medium"></p>
+			<p data-detail class="text-xs text-muted"></p>
+		</div>
+		<div class="flex shrink-0 items-center">
+			<button type="button" class="btn btn-ghost btn-sm px-1.5" data-action="up">
+				<Icon name="arrow-up" class="size-4" />
+			</button>
+			<button type="button" class="btn btn-ghost btn-sm px-1.5" data-action="down">
+				<Icon name="arrow-down" class="size-4" />
+			</button>
+			<button type="button" class="btn btn-ghost btn-sm px-1.5 hover:text-danger" data-action="remove">
+				<Icon name="trash-2" class="size-4" />
+			</button>
+		</div>
+	</li>
+</template>
+
+<script>
+	import { $, clearError, download, on, setVal, showError } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { pages } from '~/lib/pdf';
+	import { countPages, mergePdfs } from './logic';
+
+	interface Item {
+		id: number;
+		name: string;
+		size: number;
+		bytes: Uint8Array;
+		pages: number;
+	}
+
+	const LABELS: Record<string, string> = { up: 'Move up', down: 'Move down', remove: 'Remove' };
+	let items: Item[] = [];
+	let nextId = 1;
+	let busy = false;
+
+	const list = $('list');
+	const template = $<HTMLTemplateElement>('row');
+	const totalPages = () => items.reduce((sum, item) => sum + item.pages, 0);
+
+	function updateControls(): void {
+		$<HTMLButtonElement>('merge').disabled = busy || items.length < 2;
+		$('clear').hidden = items.length === 0;
+	}
+
+	function render(focus?: { id: number; action: string }): void {
+		list.replaceChildren();
+		items.forEach((item, index) => {
+			const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+			row.querySelector('[data-index]')!.textContent = String(index + 1);
+			row.querySelector('[data-name]')!.textContent = item.name;
+			row.querySelector('[data-detail]')!.textContent = `${pages(item.pages)} · ${formatBytes(item.size)}`;
+			for (const button of row.querySelectorAll<HTMLButtonElement>('[data-action]')) {
+				const action = button.dataset.action!;
+				button.dataset.id = String(item.id);
+				button.title = LABELS[action]!;
+				button.setAttribute('aria-label', `${LABELS[action]}: ${item.name}`);
+				if (action === 'up') button.disabled = index === 0;
+				if (action === 'down') button.disabled = index === items.length - 1;
+			}
+			list.append(row);
+		});
+		$('files').hidden = items.length === 0;
+		setVal('summary', items.length ? `${items.length} files · ${pages(totalPages())} in total` : '');
+		setVal('status', items.length === 1 ? 'Add at least one more PDF to merge.' : '');
+		updateControls();
+
+		if (focus) {
+			const selector = (action: string) => `[data-id="${focus.id}"][data-action="${action}"]`;
+			const other = focus.action === 'up' ? 'down' : 'up';
+			const target =
+				list.querySelector<HTMLButtonElement>(`${selector(focus.action)}:not(:disabled)`) ??
+				list.querySelector<HTMLButtonElement>(selector(other));
+			target?.focus();
+		}
+	}
+
+	async function add(files: File[]): Promise<void> {
+		clearError();
+		const problems: string[] = [];
+		setVal('status', 'Reading…');
+		for (const file of files) {
+			try {
+				const bytes = await readBytes(file);
+				items.push({ id: nextId++, name: file.name, size: file.size, bytes, pages: await countPages(bytes) });
+			} catch (err) {
+				problems.push(`${file.name}: ${(err as Error).message}`);
+			}
+		}
+		render();
+		if (problems.length) showError(problems.join(' '));
+	}
+
+	list.addEventListener('click', (event) => {
+		const button = (event.target as Element).closest<HTMLButtonElement>('button[data-action]');
+		if (!button || busy) return;
+		const index = items.findIndex((item) => item.id === Number(button.dataset.id));
+		if (index === -1) return;
+		const action = button.dataset.action!;
+		const [item] = items.splice(index, 1);
+		if (action === 'remove') {
+			render();
+			const next = items[Math.min(index, items.length - 1)];
+			if (next)
+				list.querySelector<HTMLButtonElement>(`[data-id="${next.id}"][data-action="remove"]`)?.focus();
+			else $('drop-input').focus();
+			return;
+		}
+		items.splice(action === 'up' ? index - 1 : index + 1, 0, item!);
+		render({ id: item!.id, action });
+	});
+
+	on('clear', 'click', () => {
+		items = [];
+		clearError();
+		render();
+		$('drop-input').focus();
+	});
+
+	on('merge', 'click', async () => {
+		if (items.length < 2) return;
+		busy = true;
+		updateControls();
+		clearError();
+		setVal('status', 'Merging…');
+		await nextFrame();
+		try {
+			const merged = await mergePdfs(items.map((item) => item.bytes));
+			download('merged.pdf', toBlob(merged, 'application/pdf'));
+			setVal('status', `Merged ${pages(totalPages())} into merged.pdf (${formatBytes(merged.length)}).`);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			updateControls();
+		}
+	});
+
+	onFiles('drop', (files) => void add(files));
+</script>

@@ -1,0 +1,289 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept="image/*"
+		multiple
+		label="Choose images"
+		hint="or drop or paste them anywhere on this page"
+	/>
+	<Notice />
+
+	<div class="tool-row">
+		<Select
+			id="size"
+			label="Page size"
+			value="a4"
+			options={[
+				{ value: 'a4', label: 'A4' },
+				{ value: 'letter', label: 'US Letter' },
+				{ value: 'image', label: 'Same as image' },
+			]}
+		/>
+		<Select
+			id="orientation"
+			label="Orientation"
+			value="auto"
+			options={[
+				{ value: 'auto', label: 'Automatic' },
+				{ value: 'portrait', label: 'Portrait' },
+				{ value: 'landscape', label: 'Landscape' },
+			]}
+		/>
+		<Select
+			id="margin"
+			label="Margin"
+			value="none"
+			options={[
+				{ value: 'none', label: 'None' },
+				{ value: 'small', label: 'Small' },
+				{ value: 'large', label: 'Large' },
+			]}
+		/>
+	</div>
+
+	<section id="files" class="card p-4 flex flex-col gap-3" hidden>
+		<header class="flex flex-wrap items-center justify-between gap-2">
+			<h2 class="text-sm font-semibold">Page order</h2>
+			<span id="summary" class="text-xs text-muted"></span>
+		</header>
+		<ol id="list" class="flex flex-col gap-2"></ol>
+	</section>
+
+	<div class="tool-row items-center">
+		<Button id="create" variant="primary" icon="file-down" disabled>
+			Create PDF
+		</Button>
+		<Button id="clear" variant="ghost" icon="x" hidden>
+			Remove all
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+
+	<Notice
+		id="note"
+		variant="info"
+		text="JPEG and PNG images go in at full quality; other formats are converted to high-quality JPEG first. Photos are turned the right way up, and their camera data and location are left out."
+	/>
+</div>
+
+<template id="row">
+	<li class="flex items-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2">
+		<span data-index class="w-5 shrink-0 text-center text-xs font-semibold text-muted"></span>
+		<img data-thumb alt="" class="size-12 shrink-0 rounded-md border border-line bg-surface object-contain" />
+		<div class="min-w-0 flex-1">
+			<p data-name class="truncate text-sm font-medium"></p>
+			<p data-detail class="text-xs text-muted"></p>
+		</div>
+		<div class="flex shrink-0 items-center">
+			<button type="button" class="btn btn-ghost btn-sm px-1.5" data-action="up">
+				<Icon name="arrow-up" class="size-4" />
+			</button>
+			<button type="button" class="btn btn-ghost btn-sm px-1.5" data-action="down">
+				<Icon name="arrow-down" class="size-4" />
+			</button>
+			<button type="button" class="btn btn-ghost btn-sm px-1.5 hover:text-danger" data-action="remove">
+				<Icon name="trash-2" class="size-4" />
+			</button>
+		</div>
+	</li>
+</template>
+
+<script>
+	import { $, clearError, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { pages } from '~/lib/pdf';
+	import { imageKind, imagesToPdf, type ImageKind, type Layout } from './logic';
+
+	interface Item {
+		id: number;
+		name: string;
+		size: number;
+		bytes: Uint8Array;
+		kind: ImageKind;
+		converted: boolean;
+		url: string;
+		dims?: string;
+	}
+
+	const LABELS: Record<string, string> = { up: 'Move up', down: 'Move down', remove: 'Remove' };
+	let items: Item[] = [];
+	let nextId = 1;
+	let busy = false;
+
+	const list = $('list');
+	const template = $<HTMLTemplateElement>('row');
+
+	/** Decode any image the browser can show and re-encode it as JPEG on white. */
+	async function toJpeg(url: string): Promise<Uint8Array> {
+		const img = new Image();
+		img.src = url;
+		await img.decode();
+		const width = img.naturalWidth || 1024;
+		const height = img.naturalHeight || 1024;
+		const canvas = document.createElement('canvas');
+		canvas.width = width;
+		canvas.height = height;
+		const ctx = canvas.getContext('2d');
+		if (!ctx) throw new Error('Canvas is not available in this browser.');
+		ctx.fillStyle = '#fff';
+		ctx.fillRect(0, 0, width, height);
+		ctx.drawImage(img, 0, 0, width, height);
+		const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+		if (!blob) throw new Error('Could not convert the image.');
+		return readBytes(blob);
+	}
+
+	function detail(item: Item): string {
+		return [item.dims, formatBytes(item.size), item.converted ? 'converted to JPEG' : '']
+			.filter(Boolean)
+			.join(' · ');
+	}
+
+	function updateControls(): void {
+		$<HTMLButtonElement>('create').disabled = busy || items.length === 0;
+		$('clear').hidden = items.length === 0;
+		$<HTMLSelectElement>('orientation').disabled = val('size') === 'image';
+	}
+
+	function render(focus?: { id: number; action: string }): void {
+		list.replaceChildren();
+		items.forEach((item, index) => {
+			const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+			row.querySelector('[data-index]')!.textContent = String(index + 1);
+			row.querySelector('[data-name]')!.textContent = item.name;
+			const info = row.querySelector('[data-detail]')!;
+			info.textContent = detail(item);
+			const thumb = row.querySelector<HTMLImageElement>('[data-thumb]')!;
+			if (!item.dims) {
+				thumb.addEventListener('load', () => {
+					item.dims = `${thumb.naturalWidth} × ${thumb.naturalHeight}`;
+					info.textContent = detail(item);
+				});
+			}
+			thumb.src = item.url;
+			for (const button of row.querySelectorAll<HTMLButtonElement>('[data-action]')) {
+				const action = button.dataset.action!;
+				button.dataset.id = String(item.id);
+				button.title = LABELS[action]!;
+				button.setAttribute('aria-label', `${LABELS[action]}: ${item.name}`);
+				if (action === 'up') button.disabled = index === 0;
+				if (action === 'down') button.disabled = index === items.length - 1;
+			}
+			list.append(row);
+		});
+		$('files').hidden = items.length === 0;
+		setVal(
+			'summary',
+			items.length ? `${items.length} image${items.length === 1 ? '' : 's'} → ${pages(items.length)}` : '',
+		);
+		updateControls();
+
+		if (focus) {
+			const selector = (action: string) => `[data-id="${focus.id}"][data-action="${action}"]`;
+			const other = focus.action === 'up' ? 'down' : 'up';
+			const target =
+				list.querySelector<HTMLButtonElement>(`${selector(focus.action)}:not(:disabled)`) ??
+				list.querySelector<HTMLButtonElement>(selector(other));
+			target?.focus();
+		}
+	}
+
+	async function add(files: File[]): Promise<void> {
+		clearError();
+		const problems: string[] = [];
+		setVal('status', 'Reading…');
+		for (const file of files) {
+			const url = URL.createObjectURL(file);
+			try {
+				let bytes = await readBytes(file);
+				let kind = imageKind(bytes);
+				const converted = kind === null;
+				if (!kind) {
+					try {
+						bytes = await toJpeg(url);
+					} catch {
+						throw new Error("this browser can't open this kind of file as an image.");
+					}
+					kind = 'jpeg';
+				}
+				items.push({ id: nextId++, name: file.name, size: file.size, bytes, kind, converted, url });
+			} catch (err) {
+				URL.revokeObjectURL(url);
+				problems.push(`${file.name}: ${(err as Error).message}`);
+			}
+		}
+		setVal('status', '');
+		render();
+		if (problems.length) showError(problems.join(' '));
+	}
+
+	list.addEventListener('click', (event) => {
+		const button = (event.target as Element).closest<HTMLButtonElement>('button[data-action]');
+		if (!button || busy) return;
+		const index = items.findIndex((item) => item.id === Number(button.dataset.id));
+		if (index === -1) return;
+		const action = button.dataset.action!;
+		const [item] = items.splice(index, 1);
+		if (action === 'remove') {
+			URL.revokeObjectURL(item!.url);
+			render();
+			const next = items[Math.min(index, items.length - 1)];
+			if (next)
+				list.querySelector<HTMLButtonElement>(`[data-id="${next.id}"][data-action="remove"]`)?.focus();
+			else $('drop-input').focus();
+			return;
+		}
+		items.splice(action === 'up' ? index - 1 : index + 1, 0, item!);
+		render({ id: item!.id, action });
+	});
+
+	on('clear', 'click', () => {
+		for (const item of items) URL.revokeObjectURL(item.url);
+		items = [];
+		clearError();
+		setVal('status', '');
+		render();
+		$('drop-input').focus();
+	});
+
+	on('create', 'click', async () => {
+		if (!items.length) return;
+		busy = true;
+		updateControls();
+		clearError();
+		setVal('status', 'Creating PDF…');
+		await nextFrame();
+		try {
+			const layout: Layout = {
+				size: val('size') as Layout['size'],
+				orientation: val('orientation') as Layout['orientation'],
+				margin: val('margin') as Layout['margin'],
+			};
+			const pdf = await imagesToPdf(
+				items.map(({ bytes, kind, name }) => ({ bytes, kind, name })),
+				layout,
+			);
+			download('images.pdf', toBlob(pdf, 'application/pdf'));
+			setVal('status', `Saved images.pdf — ${pages(items.length)}, ${formatBytes(pdf.length)}.`);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			updateControls();
+		}
+	});
+
+	persist('images-to-pdf', ['size', 'orientation', 'margin']);
+	live(['size', 'orientation', 'margin'], updateControls);
+	onFiles('drop', (files) => void add(files));
+</script>

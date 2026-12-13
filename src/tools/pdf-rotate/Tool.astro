@@ -1,0 +1,114 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+
+	<div class="tool-row">
+		<Select
+			id="angle"
+			label="Rotate by"
+			value="90"
+			class="min-w-56"
+			options={[
+				{ value: '90', label: '90° clockwise' },
+				{ value: '180', label: '180°' },
+				{ value: '270', label: '90° anticlockwise' },
+			]}
+		/>
+		<Input id="pages" label="Pages (empty = all)" placeholder="All pages" mono class="flex-1 min-w-56" />
+	</div>
+	<p class="-mt-2 text-xs text-muted">
+		e.g. <code class="mono">1-3, 5</code> · <code class="mono">8-</code> to the end ·
+		<code class="mono">odd</code> · <code class="mono">even</code> · <code class="mono">last</code>
+	</p>
+
+	<p id="preview" class="output" role="status">
+		Choose a PDF to rotate.
+	</p>
+	<Notice />
+
+	<div class="tool-row items-center">
+		<Button id="rotate" variant="primary" icon="rotate-cw" disabled>
+			Rotate &amp; download
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+</div>
+
+<script>
+	import { $, attempt, clearError, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { loadPdf, pages } from '~/lib/pdf';
+	import { describeRotation, rotatePdf, selectPages, type Angle } from './logic';
+
+	let file: { name: string; bytes: Uint8Array; pages: number } | null = null;
+	let selected: number[] | undefined;
+	let busy = false;
+
+	function refresh(): void {
+		if (!file) {
+			selected = undefined;
+		} else {
+			const count = file.pages;
+			selected = attempt(() => selectPages(val('pages'), count));
+			setVal('preview', selected ? describeRotation(selected, count, Number(val('angle')) as Angle) : '—');
+		}
+		$<HTMLButtonElement>('rotate').disabled = busy || !selected;
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked) return;
+		setVal('status', 'Reading…');
+		try {
+			const bytes = await readBytes(picked);
+			const doc = await loadPdf(bytes);
+			file = { name: picked.name, bytes, pages: doc.getPageCount() };
+			const info = $('file-info');
+			info.textContent = `${picked.name} · ${pages(file.pages)} · ${formatBytes(picked.size)}`;
+			info.hidden = false;
+			setVal('status', '');
+			refresh();
+			if (files.length > 1) showError('Rotate works on one PDF at a time — using the first file.');
+		} catch (err) {
+			setVal('status', '');
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	on('rotate', 'click', async () => {
+		if (!file || !selected) return;
+		const { name, bytes } = file;
+		const list = selected;
+		busy = true;
+		refresh();
+		clearError();
+		setVal('status', 'Rotating…');
+		await nextFrame();
+		try {
+			const out = await rotatePdf(bytes, list, Number(val('angle')) as Angle);
+			const fileName = `${splitName(name)[0] || 'document'}-rotated.pdf`;
+			download(fileName, toBlob(out, 'application/pdf'));
+			setVal('status', `Saved ${fileName} (${formatBytes(out.length)}).`);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			refresh();
+		}
+	});
+
+	persist('pdf-rotate', ['angle']);
+	live(['angle', 'pages'], refresh);
+	onFiles('drop', (files) => void open(files));
+</script>

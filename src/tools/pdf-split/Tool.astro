@@ -1,0 +1,156 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+
+	<div class="tool-row">
+		<Select
+			id="mode"
+			label="What to do"
+			value="extract"
+			class="min-w-64"
+			options={[
+				{ value: 'extract', label: 'Extract pages into one PDF' },
+				{ value: 'remove', label: 'Remove pages' },
+				{ value: 'ranges', label: 'One PDF per range' },
+				{ value: 'each', label: 'One PDF per page' },
+				{ value: 'every', label: 'Split every N pages' },
+			]}
+		/>
+		<div id="pages-field" class="flex-1 min-w-56">
+			<Input id="pages" label="Pages" placeholder="e.g. 1-3, 5, 8-" mono />
+		</div>
+		<div id="every-field" hidden>
+			<Input id="every" label="Pages per file" type="number" min="1" step="1" value="2" class="w-36" />
+		</div>
+	</div>
+	<p id="hint" class="-mt-2 text-xs text-muted">
+		Separate with commas: <code class="mono">5</code> · <code class="mono">1-3</code> ·
+		<code class="mono">8-</code> to the end · <code class="mono">5-1</code> reversed ·
+		<code class="mono">odd</code> · <code class="mono">even</code> · <code class="mono">last</code>
+	</p>
+
+	<p id="preview" class="output" role="status">
+		Choose a PDF to see what will be produced.
+	</p>
+	<Notice />
+
+	<div class="tool-row items-center">
+		<Button id="split" variant="primary" icon="download" disabled>
+			<span id="split-label">Download PDF</span>
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+</div>
+
+<script>
+	import { $, attempt, clearError, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, splitName, uniqueNames } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { loadPdf, pages } from '~/lib/pdf';
+	import { createZip } from '~/lib/zip';
+	import { describePlan, planSplit, splitPdf, type SplitMode, type SplitPart } from './logic';
+
+	const HELP: Record<SplitMode, { label: string; placeholder: string }> = {
+		extract: { label: 'Pages to keep, in this order', placeholder: 'e.g. 1-3, 5, 8-' },
+		remove: { label: 'Pages to remove', placeholder: 'e.g. 2, 4-5' },
+		ranges: { label: 'One range per file', placeholder: 'e.g. 1-3, 4-6, 7-' },
+		each: { label: 'Only these pages (optional)', placeholder: 'All pages' },
+		every: { label: 'Pages', placeholder: '' },
+	};
+
+	let file: { name: string; bytes: Uint8Array; pages: number } | null = null;
+	let plan: SplitPart[] | undefined;
+	let busy = false;
+
+	function updateButton(): void {
+		const button = $<HTMLButtonElement>('split');
+		button.disabled = busy || !plan;
+		const label = plan && plan.length > 1 ? `Download ZIP (${plan.length} files)` : 'Download PDF';
+		setVal('split-label', label);
+	}
+
+	function refresh(): void {
+		if (!busy) setVal('status', '');
+		const mode = val('mode') as SplitMode;
+		$('every-field').hidden = mode !== 'every';
+		$('pages-field').hidden = mode === 'every';
+		$('hint').hidden = mode === 'every';
+		const field = $<HTMLInputElement>('pages');
+		field.placeholder = HELP[mode].placeholder;
+		document.querySelector('label[for="pages"]')!.textContent = HELP[mode].label;
+
+		if (!file) {
+			plan = undefined;
+			setVal('preview', 'Choose a PDF to see what will be produced.');
+		} else {
+			const { pages: count } = file;
+			plan = attempt(() => planSplit(mode, val('pages'), count, Number(val('every'))));
+			setVal('preview', plan ? describePlan(plan) : '—');
+		}
+		updateButton();
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked) return;
+		setVal('status', 'Reading…');
+		try {
+			const bytes = await readBytes(picked);
+			const doc = await loadPdf(bytes);
+			file = { name: picked.name, bytes, pages: doc.getPageCount() };
+			const info = $('file-info');
+			info.textContent = `${picked.name} · ${pages(file.pages)} · ${formatBytes(picked.size)}`;
+			info.hidden = false;
+			setVal('status', '');
+			refresh();
+			if (files.length > 1) showError('Split works on one PDF at a time — using the first file.');
+		} catch (err) {
+			setVal('status', '');
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	on('split', 'click', async () => {
+		if (!file || !plan) return;
+		const parts = plan;
+		const { name, bytes } = file;
+		const base = splitName(name)[0] || 'document';
+		busy = true;
+		updateButton();
+		clearError();
+		setVal('status', 'Splitting…');
+		await nextFrame();
+		try {
+			const outputs = await splitPdf(bytes, parts);
+			if (outputs.length === 1) {
+				const fileName = `${base}-${parts[0]!.label}.pdf`;
+				download(fileName, toBlob(outputs[0]!, 'application/pdf'));
+				setVal('status', `Saved ${fileName} (${formatBytes(outputs[0]!.length)}).`);
+			} else {
+				const names = uniqueNames(parts.map((p) => `${base}-${p.label}.pdf`));
+				const zip = createZip(outputs.map((data, i) => ({ name: names[i]!, data })));
+				download(`${base}-split.zip`, toBlob(zip, 'application/zip'));
+				setVal('status', `Saved ${outputs.length} PDFs in ${base}-split.zip (${formatBytes(zip.length)}).`);
+			}
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			updateButton();
+		}
+	});
+
+	persist('pdf-split', ['mode', 'every']);
+	live(['mode', 'pages', 'every'], refresh);
+	onFiles('drop', (files) => void open(files));
+</script>

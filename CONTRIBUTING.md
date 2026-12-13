@@ -73,7 +73,7 @@ import TextArea from '~/components/ui/TextArea.astro';
 ## The UI kit
 
 **Components** (`src/components/ui/`): `TextArea`, `Input`, `Select`, `Toggle`, `Button`, `Notice`,
-`Panel`. Each file documents its props at the top.
+`Panel`, `FileDrop`. Each file documents its props at the top.
 
 **Helpers** (`src/lib/dom.ts`):
 
@@ -87,6 +87,22 @@ import TextArea from '~/components/ui/TextArea.astro';
 | `persist(slug, ids)`              | Remember option fields in `localStorage`                      |
 | `copyText(text)` / `toast(msg)`   | Clipboard and confirmation                                    |
 | `download(name, content)`         | Save a file                                                   |
+
+**File tools** put a `<FileDrop id="drop" accept="…" multiple />` on the page and call
+`onFiles('drop', handler)`: files can be picked, dropped anywhere on the page, or pasted. Files are read
+with the File API and never uploaded. Shared modules:
+
+| Module                 | Use                                                                         |
+| :--------------------- | :-------------------------------------------------------------------------- |
+| `~/lib/files`          | `onFiles`, `readBytes`, `toBlob`, `nextFrame` (browser only)                |
+| `~/lib/file-utils`     | `formatBytes`, `sizeChange`, `withExtension`, `withSuffix`, `uniqueNames`   |
+| `~/lib/zip`            | `createZip` for "Download all", `crc32`                                     |
+| `~/lib/exif`           | Read EXIF tags; JPEG and PNG orientation                                    |
+| `~/lib/image-metadata` | Strip metadata from JPEG, PNG and WebP without re-encoding                  |
+| `~/lib/pdf`            | `loadPdf` (readable errors, no metadata stamping), `createPdf`, page ranges |
+
+Before heavy work, show a "Working…" state and `await nextFrame()` so it paints first.
+`~/lib/testing/images` builds byte-exact image fixtures for unit tests.
 
 **Declarative actions**: any element with `data-copy="<id>"`, `data-paste="<id>"` or
 `data-clear="<id>"` works without extra code.

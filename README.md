@@ -55,6 +55,7 @@ UI kit and conventions.
 | Styling     | [Tailwind CSS v4](https://tailwindcss.com) with semantic design tokens (light/dark)        |
 | Interaction | Plain TypeScript modules + a ~150-line helper (`src/lib/dom.ts`). No UI framework runtime. |
 | Icons       | [Lucide](https://lucide.dev), inlined at build time                                        |
+| PDF         | [pdf-lib](https://pdf-lib.js.org), loaded only by the PDF tools                            |
 | Tests       | [Vitest](https://vitest.dev) for logic, Playwright smoke test for pages                    |
 | Deploy      | GitHub Pages via Actions (`.github/workflows/deploy.yml`), or any static host              |
 
