@@ -10,11 +10,7 @@ import { SITE } from '~/site';
  */
 export const GET: APIRoute = () => {
 	const accept = manifestAccept(tools.flatMap((tool) => (tool.accepts ? [tool.accepts] : [])));
-	// A share target that took application/octet-stream would show up for almost every file.
-	const shareAccept = [
-		...Object.keys(accept).filter((type) => type !== 'application/octet-stream'),
-		...Object.values(accept).flat(),
-	];
+	const shareAccept = [...Object.keys(accept), ...Object.values(accept).flat()];
 	const manifest = {
 		id: url('/'),
 		name: SITE.name,

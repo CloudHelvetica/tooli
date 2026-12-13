@@ -77,7 +77,7 @@ describe('manifestAccept', () => {
 		expect(map['image/jpeg']).toEqual(['.jpeg', '.jpg']);
 		expect(map['image/heic']).toEqual(['.heic']);
 		expect(map['application/x-pem-file']).toEqual(['.pem']);
-		expect(map['application/octet-stream']).toEqual(['.env']);
+		expect(map['application/octet-stream']).toBeUndefined();
 		expect(Object.values(map).flat()).not.toContain('.svg');
 	});
 });

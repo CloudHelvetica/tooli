@@ -92,7 +92,7 @@ export function toolsFor<T extends { accepts?: readonly string[] }>(
 
 /**
  * The `accept` map for a manifest file handler (`{ "image/png": [".png"] }`) covering every
- * tool's accept list. Catch-alls are left out: Tooli should not offer to open every file.
+ * tool's accept list. Catch-alls and extensions of no well-known type are left out.
  */
 export function manifestAccept(lists: readonly (readonly string[])[]): Record<string, string[]> {
 	const map = new Map<string, Set<string>>();
@@ -110,8 +110,10 @@ export function manifestAccept(lists: readonly (readonly string[])[]): Record<st
 		if (pattern === 'image/*') {
 			for (const extension of IMAGE_TYPES) add(MIME_BY_EXTENSION[extension]!, extension);
 		} else if (pattern.startsWith('.')) {
+			// Only well-known types: "Open with Tooli" on every .docx or .env would be noise.
 			const extension = pattern.slice(1);
-			add(MIME_BY_EXTENSION[extension] ?? 'application/octet-stream', extension);
+			const type = MIME_BY_EXTENSION[extension];
+			if (type) add(type, extension);
 		} else if (!pattern.endsWith('/*')) {
 			for (const extension of extensionsFor(pattern)) add(pattern, extension);
 		}

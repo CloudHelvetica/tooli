@@ -1,5 +1,5 @@
 /* Tooli's service worker. Built into dist/sw.js by ./service-worker.ts, which fills in the constants. */
-/// <reference lib="webworker" />
+// @ts-nocheck — a template, not a module: the build fills in the constants below.
 
 const VERSION = '__VERSION__';
 /** The site's base path, with a trailing slash. */

@@ -34,5 +34,7 @@ export default defineConfig({
 	},
 	vite: {
 		plugins: [tailwindcss()],
+		// The HEIC decoder (libheif in WebAssembly, ~3.2 MB) is one lazily loaded chunk by design.
+		build: { chunkSizeWarningLimit: 3500 },
 	},
 });
