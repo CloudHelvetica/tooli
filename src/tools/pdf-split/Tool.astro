@@ -222,6 +222,11 @@ import Select from '~/components/ui/Select.astro';
 		if (!file) {
 			plan = undefined;
 			setVal('preview', 'Choose a PDF to see what will be produced.');
+		} else if (mode !== 'every' && !val('pages').trim()) {
+			// Nothing typed yet: a hint, not an error.
+			plan = undefined;
+			clearError();
+			setVal('preview', 'Type pages above, or click them below.');
 		} else {
 			const { pages: count } = file;
 			plan = attempt(() => planSplit(mode, val('pages'), count, Number(val('every'))));
