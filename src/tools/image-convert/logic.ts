@@ -1,14 +1,9 @@
 /** Pure helpers for the image converter: formats, target sizes, names. Decoding and encoding happen in the browser. */
 import { withExtension } from '~/lib/file-utils';
+import { FORMATS, type OutputFormat } from '~/lib/image-encode';
 
-export type OutputFormat = 'jpeg' | 'webp' | 'png';
+export { encoderQuality, FORMATS, type OutputFormat } from '~/lib/image-encode';
 export type FormatChoice = OutputFormat | 'same';
-
-export const FORMATS: Record<OutputFormat, { mime: string; ext: string; label: string; lossy: boolean }> = {
-	jpeg: { mime: 'image/jpeg', ext: 'jpg', label: 'JPEG', lossy: true },
-	webp: { mime: 'image/webp', ext: 'webp', label: 'WebP', lossy: true },
-	png: { mime: 'image/png', ext: 'png', label: 'PNG', lossy: false },
-};
 
 /** Browsers can encode JPEG, WebP and PNG. Other sources fall back to the closest of these. */
 export function resolveFormat(choice: FormatChoice, sourceType: string): OutputFormat {
@@ -19,6 +14,27 @@ export function resolveFormat(choice: FormatChoice, sourceType: string): OutputF
 	// Photos in formats browsers can't write stay lossy; graphics (GIF, BMP, SVG, ICO…) become PNG.
 	if (['image/avif', 'image/heic', 'image/heif', 'image/jxl'].includes(type)) return 'jpeg';
 	return 'png';
+}
+
+const TYPES_BY_EXTENSION: Record<string, string> = {
+	jpg: 'image/jpeg',
+	jpeg: 'image/jpeg',
+	png: 'image/png',
+	webp: 'image/webp',
+	avif: 'image/avif',
+	heic: 'image/heic',
+	heif: 'image/heif',
+	jxl: 'image/jxl',
+	gif: 'image/gif',
+	bmp: 'image/bmp',
+	svg: 'image/svg+xml',
+};
+
+/** The file's type, guessed from its extension when the browser doesn't know it (often HEIC on Windows). */
+export function sourceType(name: string, type: string): string {
+	if (type) return type;
+	const ext = name.toLowerCase().split('.').pop() ?? '';
+	return TYPES_BY_EXTENSION[ext] ?? '';
 }
 
 /** Parse a "max width/height" field: empty means no limit. */
@@ -45,12 +61,6 @@ export function fitWithin(
 		width: Math.max(1, Math.round(width * scale)),
 		height: Math.max(1, Math.round(height * scale)),
 	};
-}
-
-/** Quality slider (1–100) → the 0–1 value canvas encoders take. */
-export function encoderQuality(percent: number): number {
-	if (!Number.isFinite(percent)) return 0.8;
-	return Math.min(100, Math.max(1, Math.round(percent))) / 100;
 }
 
 export function outputName(name: string, format: OutputFormat): string {
