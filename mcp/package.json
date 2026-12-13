@@ -1,0 +1,40 @@
+{
+	"name": "tooli-mcp",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Tooli's exact, offline developer tools as a TypeScript library and an MCP server for coding agents.",
+	"type": "module",
+	"engines": {
+		"node": ">=22"
+	},
+	"bin": {
+		"tooli-mcp": "dist/cli.js"
+	},
+	"main": "dist/index.js",
+	"types": "dist/index.d.ts",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "node scripts/build.mjs",
+		"check": "tsc --noEmit",
+		"test": "vitest run",
+		"start": "node dist/cli.js"
+	},
+	"dependencies": {
+		"@modelcontextprotocol/sdk": "^1.32.2",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@types/node": "^22.20.8",
+		"esbuild": "^0.28.2",
+		"typescript": "^6.0.3",
+		"vitest": "^5.1.2"
+	}
+}
