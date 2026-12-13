@@ -19,7 +19,7 @@ describe('jwt', () => {
 			nbf: 1516239022,
 			exp: 4102444800,
 		});
-		expect(jwt.signature).toBe('0LapryKtgVCuvnul0TjBACxCFbjz0DnNRJdMrnQP-oc');
+		expect(jwt.signature).toBe('Zh6N391LaBBf0tl5oVeIUZumHpwvkGyz6fvQyM6SYpA');
 	});
 
 	it('ignores a Bearer prefix, whitespace and line breaks', () => {

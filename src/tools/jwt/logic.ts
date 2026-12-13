@@ -1,14 +1,19 @@
-/** A harmless demo token (HS256, made-up claims, expires in 2100). */
+/** A harmless demo token (HS256, made-up claims, expires in 2100), signed with SAMPLE_SECRET. */
 export const SAMPLE_JWT =
-	'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6Ilpvw6sgRXhhbXBsZSDinKgiLCJhZG1pbiI6dHJ1ZSwiaWF0IjoxNTE2MjM5MDIyLCJuYmYiOjE1MTYyMzkwMjIsImV4cCI6NDEwMjQ0NDgwMH0.0LapryKtgVCuvnul0TjBACxCFbjz0DnNRJdMrnQP-oc';
+	'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6Ilpvw6sgRXhhbXBsZSDinKgiLCJhZG1pbiI6dHJ1ZSwiaWF0IjoxNTE2MjM5MDIyLCJuYmYiOjE1MTYyMzkwMjIsImV4cCI6NDEwMjQ0NDgwMH0.Zh6N391LaBBf0tl5oVeIUZumHpwvkGyz6fvQyM6SYpA';
+
+/** The secret SAMPLE_JWT is signed with. */
+export const SAMPLE_SECRET = 'tooli-sample-secret-for-the-hs256-demo';
 
 type JsonObject = Record<string, unknown>;
 
 export interface DecodedJwt {
 	header: JsonObject;
 	payload: JsonObject;
-	/** The raw base64url signature segment (never verified). */
+	/** The raw base64url signature segment. */
 	signature: string;
+	/** `header.payload` exactly as in the token: the bytes the signature covers. */
+	signingInput: string;
 }
 
 /** Decode one base64url segment to text (UTF-8 safe). */
@@ -42,7 +47,8 @@ function decodeObject(segment: string, name: string): JsonObject {
 
 /**
  * Decode a JWT (JWS compact form) into its header and payload. The signature is
- * NOT verified. Surrounding whitespace and a leading "Bearer " are ignored.
+ * not verified here: see `verifyJwt` in ./verify. Surrounding whitespace and a
+ * leading "Bearer " are ignored.
  */
 export function decodeJwt(token: string): DecodedJwt {
 	const cleaned = token
@@ -62,6 +68,7 @@ export function decodeJwt(token: string): DecodedJwt {
 		header: decodeObject(header, 'header'),
 		payload: decodeObject(payload, 'payload'),
 		signature,
+		signingInput: `${header}.${payload}`,
 	};
 }
 
