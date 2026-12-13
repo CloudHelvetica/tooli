@@ -1,0 +1,526 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept=".zip,.jar,.war,.apk,.aab,.ipa,.docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.xpi,.whl,.nupkg,.vsix,.kmz,.cbz,application/zip"
+		label="Choose a ZIP"
+		hint="or drop it anywhere on this page — DOCX, JAR, APK, EPUB and other ZIP-based files work too"
+	/>
+	<Notice />
+
+	<section id="archive" class="flex flex-col gap-4" hidden>
+		<div class="flex flex-wrap items-start justify-between gap-3">
+			<div class="min-w-0 flex-1">
+				<p id="archive-name" class="font-semibold break-all"></p>
+				<p id="archive-stats" class="text-sm text-muted"></p>
+				<p id="archive-comment" class="mt-1 text-sm whitespace-pre-wrap break-words text-muted"></p>
+			</div>
+			<Button id="download-all" icon="download">
+				<span id="download-all-label">Download all (.zip)</span>
+			</Button>
+		</div>
+
+		<div
+			id="warnings"
+			class="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger"
+			role="alert"
+			hidden
+		>
+			<ul id="warning-list" class="flex flex-col gap-1.5"></ul>
+		</div>
+
+		<div class="tool-row">
+			<Input id="filter" label="Find files" placeholder="Part of a name or path" class="min-w-48 flex-1" />
+			<Button id="expand-all" variant="ghost" icon="chevrons-up-down">
+				Expand all
+			</Button>
+			<Button id="collapse-all" variant="ghost" icon="chevrons-down-up">
+				Collapse all
+			</Button>
+		</div>
+
+		<div class="card overflow-hidden">
+			<div
+				class="flex items-center gap-2 border-b border-line bg-surface-2 px-3 py-2 text-xs font-semibold text-muted"
+				aria-hidden="true"
+			>
+				<span class="flex-1">Name</span>
+				<span class="hidden w-20 text-right sm:block">Size</span>
+				<span class="hidden w-28 text-right md:block">Packed</span>
+				<span class="hidden w-36 lg:block">Modified</span>
+				<span class="w-8"></span>
+			</div>
+			<ul id="tree" class="text-sm"></ul>
+			<p id="tree-note" class="px-3 py-2 text-sm text-muted" hidden></p>
+		</div>
+
+		<section id="preview" class="card p-4 flex flex-col gap-3" aria-live="polite" hidden>
+			<div class="flex items-start gap-3">
+				<div class="min-w-0 flex-1">
+					<p id="preview-name" class="font-semibold break-all"></p>
+					<dl id="preview-info" class="kv mt-2"></dl>
+				</div>
+				<Button id="preview-download" size="sm" icon="download">
+					Download
+				</Button>
+				<Button id="preview-close" size="sm" variant="ghost" icon="x" aria-label="Close preview" />
+			</div>
+			<p id="preview-note" class="text-sm text-muted"></p>
+			<pre id="preview-text" class="output max-h-128 overflow-auto"></pre>
+			<img
+				id="preview-image"
+				alt=""
+				class="max-h-128 max-w-full self-start rounded-lg border border-line bg-surface-2 object-contain"
+			/>
+		</section>
+	</section>
+</div>
+
+<template id="row-template">
+	<li>
+		<div data-row class="flex items-center gap-2 border-b border-line py-1 pr-3 hover:bg-surface-2">
+			<button
+				type="button"
+				data-open
+				class="flex min-w-0 flex-1 items-center gap-1.5 rounded py-1 text-left focus-visible:outline-2"
+			>
+				<span data-chevron class="size-4 shrink-0 text-muted transition-transform">
+					<Icon name="chevron-right" class="size-4" />
+				</span>
+				<span data-folder-icon class="shrink-0 text-accent">
+					<Icon name="folder" class="size-4" />
+				</span>
+				<span data-file-icon class="shrink-0 text-muted">
+					<Icon name="file" class="size-4" />
+				</span>
+				<span data-name class="truncate"></span>
+				<span data-count class="shrink-0 text-xs text-muted"></span>
+				<span data-locked class="chip shrink-0 text-danger">
+					<Icon name="lock" class="size-3" /> Locked
+				</span>
+				<span data-unsupported class="chip shrink-0"></span>
+				<span data-link class="chip shrink-0">
+					<Icon name="link" class="size-3" /> Link
+				</span>
+				<span data-unsafe class="chip shrink-0 text-danger">
+					<Icon name="triangle-alert" class="size-3" /> Unsafe path
+				</span>
+			</button>
+			<span data-size class="hidden w-20 text-right tabular-nums text-muted sm:block"></span>
+			<span data-packed class="hidden w-28 text-right tabular-nums text-muted md:block"></span>
+			<span data-date class="hidden w-36 whitespace-nowrap tabular-nums text-muted lg:block"></span>
+			<button type="button" data-download class="btn btn-ghost btn-sm w-8 px-0">
+				<Icon name="download" class="size-3.5" />
+			</button>
+		</div>
+		<ul data-children hidden></ul>
+	</li>
+</template>
+
+<template id="warning-template">
+	<li class="flex items-start gap-2">
+		<Icon name="triangle-alert" class="size-4 mt-0.5 shrink-0" />
+		<span data-text></span>
+	</li>
+</template>
+
+<script>
+	import { $, clearError, debounce, download, on, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles, toBlob } from '~/lib/files';
+	import {
+		blobSource,
+		canExtract,
+		extract,
+		methodName,
+		readZip,
+		safePath,
+		type ByteSource,
+		type ZipArchive,
+	} from '~/lib/unzip';
+	import { createZip } from '~/lib/zip';
+	import {
+		buildTree,
+		downloadNames,
+		filesUnder,
+		formatDate,
+		initiallyOpen,
+		looksLikeText,
+		previewKind,
+		savedLabel,
+		search,
+		type TreeNode,
+	} from './logic';
+
+	const PREVIEW_LIMIT = 32 * 1024 * 1024;
+	const TEXT_LIMIT = 1024 * 1024;
+	const REPACK_LIMIT = 1.5 * 1024 ** 3;
+	const MAX_MATCHES = 500;
+
+	let file: File | undefined;
+	let source: ByteSource | undefined;
+	let archive: ZipArchive | undefined;
+	let root: TreeNode | undefined;
+	let open = new Set<string>();
+	let previewUrl: string | undefined;
+	let previewNode: TreeNode | undefined;
+	let loadId = 0;
+
+	const nodes = new WeakMap<HTMLElement, { node: TreeNode; depth: number }>();
+	const rowTemplate = $<HTMLTemplateElement>('row-template');
+	const warningTemplate = $<HTMLTemplateElement>('warning-template');
+	const part = <T extends HTMLElement = HTMLElement>(el: HTMLElement | DocumentFragment, name: string) =>
+		el.querySelector<T>(`[data-${name}]`)!;
+
+	const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+	function renderRow(node: TreeNode, depth: number, label = node.name): HTMLLIElement {
+		const li = rowTemplate.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+		const item = node.item;
+		const row = part(li, 'row');
+		row.style.paddingLeft = `${0.5 + depth * 1.25}rem`;
+		const openButton = part<HTMLButtonElement>(li, 'open');
+		part(li, 'name').textContent = label;
+		part(li, 'name').title = node.path;
+		part(li, 'chevron').style.visibility = node.folder ? '' : 'hidden';
+		part(li, 'folder-icon').hidden = !node.folder;
+		part(li, 'file-icon').hidden = node.folder;
+		part(li, 'count').textContent = node.folder ? `${node.files} file${node.files === 1 ? '' : 's'}` : '';
+		part(li, 'locked').hidden = !item || item.encryption === 'none';
+		const unsupported = !!item && !item.directory && item.encryption === 'none' && !canExtract(item);
+		part(li, 'unsupported').hidden = !unsupported;
+		part(li, 'unsupported').textContent = unsupported ? methodName(item.method) : '';
+		part(li, 'link').hidden = !item?.symlink;
+		part(li, 'unsafe').hidden = !item?.unsafe.length;
+		part(li, 'unsafe').title = item?.unsafe.join(', ') ?? '';
+		part(li, 'size').textContent = formatBytes(node.size);
+		const saved = savedLabel(node.size, node.compressedSize);
+		part(li, 'packed').textContent = `${formatBytes(node.compressedSize)}${saved ? ` (${saved})` : ''}`;
+		part(li, 'date').textContent = formatDate(item?.modified);
+		const downloadButton = part<HTMLButtonElement>(li, 'download');
+		downloadButton.setAttribute(
+			'aria-label',
+			`Download ${node.folder ? `${node.name} as a ZIP` : node.name}`,
+		);
+		downloadButton.title = node.folder ? 'Download folder (.zip)' : 'Download';
+		downloadButton.disabled = node.folder ? !filesUnder(node).some(canExtract) : !item || !canExtract(item);
+		if (node.folder) {
+			openButton.setAttribute('aria-expanded', 'false');
+			openButton.setAttribute('aria-label', `${node.name}, folder, ${node.files} files`);
+		}
+		nodes.set(li, { node, depth });
+		if (node.folder && open.has(node.path)) setExpanded(li, true);
+		return li;
+	}
+
+	function setExpanded(li: HTMLElement, expanded: boolean): void {
+		const { node, depth } = nodes.get(li)!;
+		const children = part(li, 'children');
+		if (expanded && !children.childElementCount) {
+			children.append(...node.children.map((child) => renderRow(child, depth + 1)));
+		}
+		children.hidden = !expanded;
+		part(li, 'open').setAttribute('aria-expanded', String(expanded));
+		part(li, 'chevron').classList.toggle('rotate-90', expanded);
+		if (expanded) open.add(node.path);
+		else open.delete(node.path);
+	}
+
+	function renderTree(): void {
+		if (!root || !archive) return;
+		const tree = $('tree');
+		const query = val('filter');
+		const note = $('tree-note');
+		if (query.trim()) {
+			const matches = search(archive.items, query);
+			tree.replaceChildren(
+				...matches.slice(0, MAX_MATCHES).map((item) => {
+					const path = item.name.replace(/\\/g, '/');
+					const node: TreeNode = {
+						name: path.split('/').filter(Boolean).at(-1) ?? path,
+						path,
+						folder: false,
+						item,
+						children: [],
+						files: 1,
+						size: item.size,
+						compressedSize: item.compressedSize,
+					};
+					return renderRow(node, 0, path);
+				}),
+			);
+			note.hidden = matches.length > 0 && matches.length <= MAX_MATCHES;
+			note.textContent = matches.length
+				? `Showing the first ${MAX_MATCHES} of ${matches.length.toLocaleString()} matches.`
+				: 'No files match.';
+			return;
+		}
+		note.hidden = root.children.length > 0;
+		note.textContent = 'This archive is empty.';
+		tree.replaceChildren(...root.children.map((child) => renderRow(child, 0)));
+	}
+
+	function renderArchive(): void {
+		if (!archive || !root || !file) return;
+		$('archive').hidden = false;
+		setVal('archive-name', file.name);
+		const folders = archive.items.filter((i) => i.directory).length;
+		const stats = [
+			`${root.files} file${root.files === 1 ? '' : 's'}`,
+			folders ? `${folders} folder${folders === 1 ? '' : 's'}` : '',
+			`${formatBytes(root.compressedSize)} packed → ${formatBytes(root.size)}`,
+			archive.zip64 ? 'ZIP64' : '',
+			archive.prefix
+				? `starts with ${formatBytes(archive.prefix)} of other data (e.g. a self-extracting program)`
+				: '',
+		].filter(Boolean);
+		setVal('archive-stats', stats.join(' · '));
+		$('archive-comment').hidden = !archive.comment;
+		setVal('archive-comment', archive.comment ? `Comment: ${archive.comment}` : '');
+
+		const warnings = [...archive.warnings];
+		const locked = archive.items.filter((i) => i.encryption !== 'none').length;
+		if (locked) {
+			warnings.push(
+				`${locked} ${locked === 1 ? 'file is' : 'files are'} password-protected. Opening those isn't supported here.`,
+			);
+		}
+		const unsupported = archive.items.filter(
+			(i) => !i.directory && i.encryption === 'none' && !canExtract(i),
+		);
+		if (unsupported.length) {
+			const methods = [...new Set(unsupported.map((i) => methodName(i.method)))].join(', ');
+			warnings.push(`${unsupported.length} use ${methods} compression, which browsers can't unpack.`);
+		}
+		$('warnings').hidden = warnings.length === 0;
+		$('warning-list').replaceChildren(
+			...warnings.map((text) => {
+				const li = warningTemplate.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+				part(li, 'text').textContent = text;
+				return li;
+			}),
+		);
+		$<HTMLButtonElement>('download-all').disabled = !archive.items.some(canExtract);
+		renderTree();
+	}
+
+	async function openFile(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked) return;
+		if (files.length > 1) showError('One ZIP at a time: showing the first file you chose.');
+		else clearError();
+		const id = ++loadId;
+		closePreview();
+		try {
+			const nextSource = blobSource(picked);
+			const nextArchive = await readZip(nextSource);
+			if (id !== loadId) return;
+			file = picked;
+			source = nextSource;
+			archive = nextArchive;
+			root = buildTree(archive.items);
+			open = initiallyOpen(root);
+			setVal('filter', '');
+			renderArchive();
+		} catch (err) {
+			if (id !== loadId) return;
+			$('archive').hidden = true;
+			archive = root = source = file = undefined;
+			showError(message(err));
+		}
+	}
+
+	function closePreview(): void {
+		if (previewUrl) URL.revokeObjectURL(previewUrl);
+		previewUrl = undefined;
+		previewNode = undefined;
+		$('preview').hidden = true;
+	}
+
+	async function preview(node: TreeNode): Promise<void> {
+		const item = node.item;
+		if (!item || !source) return;
+		closePreview();
+		previewNode = node;
+		const panel = $('preview');
+		panel.hidden = false;
+		setVal('preview-name', item.name);
+		const info: [string, string][] = [
+			['Size', `${formatBytes(item.size)} (${item.size.toLocaleString()} bytes)`],
+			['Packed', `${formatBytes(item.compressedSize)} · ${methodName(item.method)}`],
+			['Modified', formatDate(item.modified) || '—'],
+			['CRC-32', item.crc.toString(16).padStart(8, '0')],
+		];
+		if (item.encryption !== 'none')
+			info.push(['Encryption', item.encryption === 'aes' ? 'AES' : 'ZipCrypto / other']);
+		if (item.unsafe.length)
+			info.push(['Warning', `${item.unsafe.join(', ')} — downloads as "${safePath(item.name)}"`]);
+		if (item.comment) info.push(['Comment', item.comment]);
+		$('preview-info').replaceChildren(
+			...info.flatMap(([key, value]) => {
+				const dt = document.createElement('dt');
+				dt.textContent = key;
+				const dd = document.createElement('dd');
+				dd.textContent = value;
+				return [dt, dd];
+			}),
+		);
+		const text = $('preview-text');
+		const image = $<HTMLImageElement>('preview-image');
+		text.hidden = image.hidden = true;
+		$<HTMLButtonElement>('preview-download').disabled = !canExtract(item);
+		const note = (value: string) => {
+			setVal('preview-note', value);
+			$('preview-note').hidden = !value;
+		};
+		if (!canExtract(item)) return note("This file can't be opened here, so there is nothing to preview.");
+		if (item.size > PREVIEW_LIMIT) return note('Too large to preview. Download it instead.');
+		note('Opening…');
+		panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		let data: Uint8Array;
+		try {
+			data = await extract(source, item);
+		} catch (err) {
+			if (previewNode === node) note(message(err));
+			return;
+		}
+		if (previewNode !== node) return;
+		const { kind, mime } = previewKind(item.name);
+		if (kind === 'image') {
+			previewUrl = URL.createObjectURL(toBlob(data, mime!));
+			image.src = previewUrl;
+			image.alt = node.name;
+			image.hidden = false;
+			note('');
+			image.onerror = () => {
+				image.hidden = true;
+				note("This image couldn't be displayed.");
+			};
+		} else if (kind === 'text' || looksLikeText(data)) {
+			const shown = data.subarray(0, TEXT_LIMIT);
+			text.textContent = new TextDecoder().decode(shown);
+			text.hidden = false;
+			note(data.length > TEXT_LIMIT ? `Showing the first ${formatBytes(TEXT_LIMIT)}.` : '');
+		} else {
+			note('No preview for this kind of file. Download it to open it.');
+		}
+	}
+
+	async function downloadNode(node: TreeNode, button?: HTMLButtonElement): Promise<void> {
+		if (!source) return;
+		const current = source;
+		if (!node.folder) {
+			if (!node.item) return;
+			try {
+				const data = await extract(current, node.item);
+				download(safePath(node.name) || 'file', toBlob(data, 'application/octet-stream'));
+			} catch (err) {
+				showError(message(err));
+			}
+			return;
+		}
+		const items = filesUnder(node).filter(canExtract);
+		const skipped = node.files - items.length;
+		const total = items.reduce((sum, i) => sum + i.size, 0);
+		if (total > REPACK_LIMIT) {
+			return showError(
+				`That is ${formatBytes(total)} uncompressed — too much to repack in a browser tab. Download smaller folders or single files.`,
+			);
+		}
+		if (button) button.disabled = true;
+		const names = downloadNames(node, items);
+		const entries = [];
+		const failed: string[] = [];
+		try {
+			for (const [n, item] of items.entries()) {
+				if (node === root) setVal('download-all-label', `Extracting ${n + 1} of ${items.length}…`);
+				else if (button) button.title = `Extracting ${n + 1} of ${items.length}…`;
+				try {
+					entries.push({ name: names[n]!, data: await extract(current, item), date: item.modified });
+				} catch (err) {
+					failed.push(message(err));
+				}
+			}
+			if (!entries.length) {
+				showError(failed[0] ?? 'There are no files here that can be extracted.');
+				return;
+			}
+			const zip = createZip(entries);
+			const base = node === root ? (file?.name.replace(/\.[^.]+$/, '') ?? 'archive') : node.name;
+			download(
+				`${safePath(base) || 'files'}${node === root ? '-files' : ''}.zip`,
+				toBlob(zip, 'application/zip'),
+			);
+			const problems = [
+				skipped
+					? `${skipped} file${skipped === 1 ? ' was' : 's were'} skipped (password-protected or unsupported compression).`
+					: '',
+				failed.length ? `${failed.length} could not be extracted: ${failed[0]}` : '',
+			].filter(Boolean);
+			if (problems.length) showError(problems.join(' '));
+			else clearError();
+		} catch (err) {
+			showError(message(err));
+		} finally {
+			setVal('download-all-label', 'Download all (.zip)');
+			if (button) {
+				button.disabled = false;
+				if (node !== root) button.title = 'Download folder (.zip)';
+			}
+		}
+	}
+
+	onFiles('drop', (files) => void openFile(files));
+
+	$('tree').addEventListener('click', (event) => {
+		const target = event.target as HTMLElement;
+		const li = target.closest<HTMLLIElement>('li');
+		const entry = li && nodes.get(li);
+		if (!li || !entry) return;
+		if (target.closest('[data-download]')) {
+			void downloadNode(entry.node, target.closest<HTMLButtonElement>('[data-download]')!);
+		} else if (target.closest('[data-open]')) {
+			if (entry.node.folder) setExpanded(li, part(li, 'children').hidden !== false);
+			else void preview(entry.node);
+		}
+	});
+
+	on('filter', 'input', debounce(renderTree, 150));
+	on('expand-all', 'click', () => {
+		if (!root || !archive) return;
+		const count = archive.items.length;
+		if (count > 5000) {
+			showError(
+				`This archive has ${count.toLocaleString()} entries — open folders one by one, or use Find files.`,
+			);
+			return;
+		}
+		const walk = (node: TreeNode) => {
+			if (!node.folder) return;
+			open.add(node.path);
+			node.children.forEach(walk);
+		};
+		walk(root);
+		setVal('filter', '');
+		renderTree();
+	});
+	on('collapse-all', 'click', () => {
+		open = new Set(['']);
+		setVal('filter', '');
+		renderTree();
+	});
+	on('download-all', 'click', () => {
+		if (root) void downloadNode(root, $<HTMLButtonElement>('download-all'));
+	});
+	on('preview-close', 'click', closePreview);
+	on('preview-download', 'click', () => {
+		if (previewNode) void downloadNode(previewNode);
+	});
+</script>
