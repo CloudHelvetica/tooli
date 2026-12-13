@@ -1,0 +1,134 @@
+---
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Input
+			id="input"
+			label="IPv4 address / CIDR"
+			value="192.168.1.10/24"
+			placeholder="192.168.1.10/24 or 10.0.0.1 255.255.0.0"
+			class="grow basis-64"
+			mono
+		/>
+		<Input id="mask" label="Mask (optional)" placeholder="/24 or 255.255.255.0" class="basis-48" mono />
+	</div>
+	<Notice />
+	<div id="results" class="tool-stack">
+		<Panel title="Subnet">
+			<dl id="details" class="kv"></dl>
+		</Panel>
+		<Panel title="Binary">
+			<dl id="binary" class="kv mono text-xs sm:text-sm"></dl>
+			<p class="text-xs text-muted">Network bits are highlighted; the rest are host bits.</p>
+		</Panel>
+		<Panel title="Split into subnets">
+			<div class="tool-row items-end">
+				<Select id="split" label="New prefix" options={[]} class="basis-72" />
+				<span id="split-summary" class="text-sm text-muted pb-2"></span>
+			</div>
+			<div class="overflow-x-auto rounded-lg border border-line">
+				<table class="w-full text-left text-sm">
+					<thead class="bg-surface-2 text-xs text-muted">
+						<tr>
+							<th class="px-3 py-2 font-semibold">#</th>
+							<th class="px-3 py-2 font-semibold">Subnet</th>
+							<th class="px-3 py-2 font-semibold">Usable range</th>
+							<th class="px-3 py-2 font-semibold">Broadcast</th>
+						</tr>
+					</thead>
+					<tbody id="split-body" class="mono"></tbody>
+				</table>
+			</div>
+			<p id="split-note" class="text-xs text-muted" hidden></p>
+		</Panel>
+	</div>
+	<p class="text-xs text-muted">
+		A /31 is treated as a point-to-point link with two usable addresses (RFC 3021) and a /32 as a single host.
+	</p>
+</div>
+
+<script>
+	import { $, attempt, clearError, live, on, val } from '~/lib/dom';
+	import { describe, split, type Subnet } from './logic';
+
+	let current: Subnet | null = null;
+
+	function text(tag: string, content: string, className = ''): HTMLElement {
+		const el = document.createElement(tag);
+		el.textContent = content;
+		if (className) el.className = className;
+		return el;
+	}
+
+	function fillSplitOptions(prefix: number): void {
+		const select = $<HTMLSelectElement>('split');
+		const previous = Number(select.value);
+		select.replaceChildren();
+		for (let p = prefix + 1; p <= 32; p++) {
+			const option = text(
+				'option',
+				`/${p} — ${(2 ** (p - prefix)).toLocaleString('en-US')} × ${(2 ** (32 - p)).toLocaleString('en-US')} addresses`,
+			) as HTMLOptionElement;
+			option.value = String(p);
+			select.append(option);
+		}
+		select.value = String(previous > prefix && previous <= 32 ? previous : Math.min(32, prefix + 2));
+		select.disabled = prefix >= 32;
+	}
+
+	function renderSplit(): void {
+		const body = $('split-body');
+		const note = $('split-note');
+		body.replaceChildren();
+		note.hidden = true;
+		if (!current) return;
+		if (current.prefix >= 32) {
+			$('split-summary').textContent = 'A /32 cannot be split further.';
+			return;
+		}
+		const newPrefix = Number(val('split'));
+		const { count, rows } = split(current.network, current.prefix, newPrefix);
+		$('split-summary').textContent = `${count.toLocaleString('en-US')} subnets of /${newPrefix}`;
+		rows.forEach((row, i) => {
+			const tr = document.createElement('tr');
+			tr.className = 'border-t border-line';
+			for (const cell of [String(i + 1), row.cidr, row.range, row.broadcast])
+				tr.append(text('td', cell, 'px-3 py-2 whitespace-nowrap'));
+			body.append(tr);
+		});
+		if (count > rows.length) {
+			note.textContent = `Showing the first ${rows.length} of ${count.toLocaleString('en-US')} subnets.`;
+			note.hidden = false;
+		}
+	}
+
+	function render(): void {
+		const empty = !val('input').trim();
+		if (empty) clearError();
+		const details = empty ? undefined : attempt(() => describe(val('input'), val('mask')));
+		$('results').hidden = !details;
+		current = details?.subnet ?? null;
+		if (!details) return;
+
+		$('details').replaceChildren(
+			...details.rows.flatMap((row) => [text('dt', row.label), text('dd', row.value, 'mono')]),
+		);
+		$('binary').replaceChildren(
+			...details.binary.flatMap(({ label, bits: [net, host] }) => {
+				const dd = document.createElement('dd');
+				dd.append(text('span', net, 'text-accent font-semibold'), text('span', host, 'text-muted'));
+				return [text('dt', label, 'font-sans'), dd];
+			}),
+		);
+		fillSplitOptions(details.subnet.prefix);
+		renderSplit();
+	}
+
+	live(['input', 'mask'], render);
+	on('split', 'change', renderSplit);
+</script>

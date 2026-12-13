@@ -1,0 +1,58 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import { MODES } from './logic';
+---
+
+<div class="tool-stack">
+	<div class="tool-row items-end">
+		<Select id="mode" label="Format" options={MODES.map(({ value, label }) => ({ value, label }))} />
+		<Select
+			id="direction"
+			label="Direction"
+			options={[
+				{ value: 'escape', label: 'Escape' },
+				{ value: 'unescape', label: 'Unescape' },
+			]}
+		/>
+		<Button id="swap" icon="arrow-up-down" class="ml-auto">
+			Use output as input
+		</Button>
+	</div>
+	<p id="hint" class="text-xs text-muted -mt-2"></p>
+	<div class="tool-split">
+		<TextArea
+			id="input"
+			label="Input"
+			rows={8}
+			value={'He said "Hello, world!"\nPath: C:\\temp\\new <b>bold</b> & \'quotes\' 😀'}
+			placeholder="Type or paste text…"
+			paste
+			clear
+		/>
+		<TextArea id="output" label="Output" rows={8} readonly copy />
+	</div>
+	<Notice />
+</div>
+
+<script>
+	import { attempt, live, on, persist, setVal, val } from '~/lib/dom';
+	import { convert, MODES, type Direction, type Mode } from './logic';
+
+	function render(): void {
+		const mode = val('mode') as Mode;
+		setVal('hint', MODES.find((m) => m.value === mode)?.hint ?? '');
+		setVal('output', attempt(() => convert(val('input'), mode, val('direction') as Direction)) ?? '');
+	}
+
+	on('swap', 'click', () => {
+		setVal('input', val('output'));
+		setVal('direction', val('direction') === 'escape' ? 'unescape' : 'escape');
+		render();
+	});
+
+	persist('string-escape', ['mode', 'direction']);
+	live(['input', 'mode', 'direction'], render);
+</script>

@@ -66,14 +66,33 @@ import { ALGORITHMS } from './logic';
 			</div>
 		))}
 	</div>
+	<Input
+		id="expected"
+		label="Verify: paste an expected hash (hex or Base64)"
+		placeholder="e.g. 315f5bdb76d078c43b8ac0064e4a0164612b1fce77c869345bfc94c75894edd3"
+		mono
+	/>
+	<Notice id="verify-result" variant="success" />
+	<Notice id="verify-error" />
 </div>
 
 <script>
 	import { $, attempt, on, persist, setVal, showError, clearError, val } from '~/lib/dom';
-	import { digestAll, type Encoding } from './logic';
+	import { digestAll, matchDigest, type DigestRow, type Encoding } from './logic';
 
 	const MAX_FILE_BYTES = 256 * 1024 * 1024;
 	let fileBytes: Uint8Array | null = null;
+
+	let lastRows: DigestRow[] = [];
+
+	function verify(): void {
+		clearError('verify-result');
+		const encoding = val('encoding') as Encoding;
+		const matches = attempt(() => matchDigest(val('expected'), lastRows, encoding), 'verify-error');
+		if (!matches || !val('expected').trim()) return;
+		if (matches.length) showError(`Matches ${matches.join(', ')}.`, 'verify-result');
+		else showError('No algorithm above produced this hash.', 'verify-error');
+	}
 
 	function render(): void {
 		const rows = attempt(() =>
@@ -82,6 +101,7 @@ import { ALGORITHMS } from './logic';
 				hmacKey: val('hmac-key'),
 			}),
 		);
+		lastRows = rows ?? [];
 		const keyed = val('hmac-key') !== '';
 		let hiddenCount = 0;
 		for (const row of rows ?? []) {
@@ -99,6 +119,7 @@ import { ALGORITHMS } from './logic';
 				'hmac-note',
 			);
 		else clearError('hmac-note');
+		verify();
 	}
 
 	function clearFile(): void {
@@ -139,6 +160,7 @@ import { ALGORITHMS } from './logic';
 	persist('hash', ['encoding']);
 
 	for (const id of ['encoding', 'hmac-key']) on(id, 'input', render);
+	on('expected', 'input', verify);
 	on('input', 'input', () => {
 		// Typing switches back to hashing the text.
 		if (fileBytes) clearFile();

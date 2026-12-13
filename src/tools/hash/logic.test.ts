@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALGORITHMS, digestAll } from './logic';
+import { ALGORITHMS, digestAll, matchDigest, parseDigest } from './logic';
 
 function digests(...args: Parameters<typeof digestAll>): Record<string, string | null> {
 	return Object.fromEntries(digestAll(...args).map((row) => [row.id, row.value]));
@@ -64,5 +64,23 @@ describe('hash', () => {
 
 	it('rejects an unknown encoding', () => {
 		expect(() => digestAll('abc', { encoding: 'base32' as never })).toThrow(/Unknown output encoding/);
+	});
+
+	it('verifies an expected digest in hex or Base64 whatever the output encoding', () => {
+		const hexRows = digestAll('abc');
+		const b64Rows = digestAll('abc', { encoding: 'base64' });
+		const sha256Hex = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+		expect(matchDigest(sha256Hex, hexRows, 'hex')).toEqual(['SHA-256']);
+		expect(matchDigest(sha256Hex.toUpperCase(), b64Rows, 'base64')).toEqual(['SHA-256']);
+		expect(matchDigest(`0x${sha256Hex}`, hexRows, 'hex')).toEqual(['SHA-256']);
+		expect(matchDigest('90:01:50:98:3c:d2:4f:b0:d6:96:3f:7d:28:e1:7f:72', hexRows, 'hex')).toEqual(['MD5']);
+		expect(matchDigest('ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=', hexRows, 'hex')).toEqual(['SHA-256']);
+		expect(matchDigest('ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0', hexRows, 'hex')).toEqual(['SHA-256']);
+		expect(matchDigest('00'.repeat(32), hexRows, 'hex')).toEqual([]);
+		expect(matchDigest('   ', hexRows, 'hex')).toEqual([]);
+	});
+
+	it('rejects an expected digest that is neither hex nor Base64', () => {
+		expect(() => parseDigest('not a hash!')).toThrow(/not valid hex or Base64/);
 	});
 });

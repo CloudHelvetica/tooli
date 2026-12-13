@@ -1,0 +1,155 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Icon from '~/components/Icon.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+---
+
+<div class="tool-stack">
+	<Input
+		id="input"
+		label="URL"
+		value="https://user:pa%24%24word@api.example.com:8443/v1/search/caf%C3%A9?q=hello%20world&tags=a&tags=b&debug#results"
+		placeholder="https://example.com/path?query=value#fragment"
+		mono
+	/>
+	<Notice id="assumed" variant="info" />
+	<Notice />
+	<div id="results" class="tool-stack">
+		<Panel title="Parts">
+			<dl id="parts" class="kv"></dl>
+		</Panel>
+		<Panel title="Path segments">
+			<ol id="segments" class="flex flex-wrap gap-2 text-sm"></ol>
+		</Panel>
+		<Panel title="Query parameters">
+			<Button id="add-param" icon="plus" size="sm" variant="ghost" slot="actions">
+				Add parameter
+			</Button>
+			<p id="params-empty" class="text-sm text-muted">
+				No query parameters.
+			</p>
+			<div id="params" class="flex flex-col gap-2"></div>
+		</Panel>
+		<Panel title="Rebuilt URL">
+			<div class="flex items-center gap-1" slot="actions">
+				<button type="button" class="btn btn-ghost btn-sm" data-copy="rebuilt">
+					<Icon name="copy" class="size-3.5" /> Copy
+				</button>
+				<Button id="apply" icon="arrow-up-down" size="sm" variant="ghost">
+					Use as input
+				</Button>
+			</div>
+			<output id="rebuilt" class="output block break-all"></output>
+		</Panel>
+	</div>
+</div>
+
+<script>
+	import { $, attempt, clearError, live, on, setVal, showError, val } from '~/lib/dom';
+	import { parseUrl, rebuildUrl, type Param } from './logic';
+
+	let href = '';
+	let params: Param[] = [];
+
+	function el<K extends keyof HTMLElementTagNameMap>(
+		tag: K,
+		text = '',
+		className = '',
+	): HTMLElementTagNameMap[K] {
+		const node = document.createElement(tag);
+		if (text) node.textContent = text;
+		if (className) node.className = className;
+		return node;
+	}
+
+	function updateRebuilt(): void {
+		if (href) setVal('rebuilt', rebuildUrl(href, params));
+	}
+
+	function field(value: string, label: string, onInput: (v: string) => void): HTMLInputElement {
+		const input = el('input', '', 'input mono');
+		input.type = 'text';
+		input.value = value;
+		input.spellcheck = false;
+		input.setAttribute('aria-label', label);
+		input.addEventListener('input', () => onInput(input.value));
+		return input;
+	}
+
+	function renderParams(): void {
+		$('params-empty').hidden = params.length > 0;
+		$('params').replaceChildren(
+			...params.map((param, index) => {
+				const row = el('div', '', 'grid grid-cols-[1fr_2fr_auto] gap-2 items-center');
+				const key = field(param.key, `Parameter ${index + 1} name`, (v) => {
+					param.key = v;
+					param.edited = true;
+					updateRebuilt();
+				});
+				const value = field(param.value, `Parameter ${index + 1} value`, (v) => {
+					param.value = v;
+					param.edited = true;
+					updateRebuilt();
+				});
+				if (param.malformed) value.title = 'Contains malformed percent-encoding; shown as-is.';
+				const remove = el('button', '×', 'btn btn-ghost btn-sm text-lg leading-none');
+				remove.type = 'button';
+				remove.setAttribute('aria-label', `Remove parameter ${index + 1}`);
+				remove.addEventListener('click', () => {
+					params.splice(params.indexOf(param), 1);
+					renderParams();
+					updateRebuilt();
+				});
+				row.append(key, value, remove);
+				return row;
+			}),
+		);
+	}
+
+	function render(): void {
+		const empty = !val('input').trim();
+		if (empty) clearError();
+		const parsed = empty ? undefined : attempt(() => parseUrl(val('input')));
+		$('results').hidden = !parsed;
+		if (parsed?.assumed) showError('No scheme was given, so https:// was assumed.', 'assumed');
+		else clearError('assumed');
+		href = parsed?.href ?? '';
+		if (!parsed) return;
+
+		$('parts').replaceChildren(
+			...parsed.parts.flatMap((part) => {
+				const dd = el('dd', '', 'mono break-all');
+				dd.append(el('span', part.value || '—', part.value ? '' : 'text-muted'));
+				if (part.note) dd.append(el('span', ` (${part.note})`, 'font-sans text-xs text-muted'));
+				return [el('dt', part.label), dd];
+			}),
+		);
+
+		const segments = parsed.segments.map((segment, i) => {
+			const li = el('li', `${i + 1}. ${segment.text}`, 'chip mono');
+			if (segment.malformed) li.title = 'Malformed percent-encoding; shown as-is.';
+			return li;
+		});
+		$('segments').replaceChildren(...(segments.length ? segments : [el('li', 'None', 'text-muted')]));
+
+		params = parsed.params;
+		renderParams();
+		updateRebuilt();
+	}
+
+	on('add-param', 'click', () => {
+		params.push({ key: '', value: '', raw: '', hasEq: true, edited: true, malformed: false });
+		renderParams();
+		$('params').lastElementChild?.querySelector('input')?.focus();
+	});
+	on('apply', 'click', () => {
+		const rebuilt = val('rebuilt') || $('rebuilt').textContent || '';
+		if (!rebuilt) return;
+		setVal('input', rebuilt);
+		render();
+	});
+
+	live(['input'], render);
+</script>

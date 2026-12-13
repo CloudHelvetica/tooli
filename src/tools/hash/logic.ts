@@ -86,3 +86,33 @@ export function digestAll(
 		return { id: algorithm.id, label: algorithm.label, value };
 	});
 }
+
+/** Decode a pasted digest written as hex (`0x`, spaces and colons allowed) or Base64. */
+export function parseDigest(text: string): Uint8Array {
+	const compact = text.trim().replace(/^0x/i, '').replace(/[\s:]/g, '');
+	if (/^[0-9a-f]+$/i.test(compact) && compact.length % 2 === 0) {
+		const bytes = new Uint8Array(compact.length / 2);
+		for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(compact.slice(i * 2, i * 2 + 2), 16);
+		return bytes;
+	}
+	const base64 = compact.replace(/-/g, '+').replace(/_/g, '/');
+	if (/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+		try {
+			const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
+			return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+		} catch {
+			// Fall through to the error below.
+		}
+	}
+	throw new Error('The expected hash is not valid hex or Base64.');
+}
+
+/**
+ * Return the labels of the rows whose digest equals `expected` (hex or Base64,
+ * whatever `encoding` the rows use). An empty `expected` matches nothing.
+ */
+export function matchDigest(expected: string, rows: readonly DigestRow[], encoding: Encoding): string[] {
+	if (!expected.trim()) return [];
+	const wanted = encodeBytes(parseDigest(expected), encoding);
+	return rows.filter((row) => row.value === wanted).map((row) => row.label);
+}
