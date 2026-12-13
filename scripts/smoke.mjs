@@ -66,7 +66,10 @@ for (const slug of ['', ...slugs]) {
 	if ((await page.locator('h1').count()) < 1) errors.push('page has no <h1>');
 	if (slug) {
 		// Poke the first editable field so live handlers run at least once with input.
-		const field = page.locator('main textarea:not([readonly]), main input[type=text]').first();
+		// The UI kit's <Input> renders no type attribute, which also means "text".
+		const field = page
+			.locator('main textarea:not([readonly]), main input[type=text], main input:not([type])')
+			.first();
 		if (await field.count()) await field.fill('Hello, Tooli! 123').catch(() => {});
 		await page.waitForTimeout(150);
 	}

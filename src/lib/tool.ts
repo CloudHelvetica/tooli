@@ -18,6 +18,8 @@ export const CATEGORIES = {
 	generators: { label: 'Generators', icon: 'sparkles' },
 	web: { label: 'Web & Network', icon: 'globe' },
 	time: { label: 'Date & Time', icon: 'clock' },
+	files: { label: 'Files & Images', icon: 'file-image' },
+	pdf: { label: 'PDF', icon: 'file-text' },
 } as const;
 
 export type CategoryId = keyof typeof CATEGORIES;
