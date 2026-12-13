@@ -6,6 +6,7 @@ export default defineTool({
 		'Extract, remove or reorder pages, or split a PDF into several files by range, page or page count.',
 	icon: 'scissors',
 	category: 'pdf',
+	accepts: ['application/pdf', '.pdf'],
 	keywords: [
 		'extract pages',
 		'remove pages',

@@ -6,6 +6,7 @@ export default defineTool({
 		'Strip GPS location, camera details and other hidden metadata from JPEG, PNG and WebP images — without re-compressing them.',
 	icon: 'map-pin-off',
 	category: 'files',
+	accepts: ['image/jpeg', 'image/png', 'image/webp'],
 	keywords: [
 		'exif',
 		'gps',

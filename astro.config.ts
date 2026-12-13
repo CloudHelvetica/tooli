@@ -1,6 +1,7 @@
 import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
+import { vendorAssets } from './src/integrations/vendor-assets';
 
 // `SITE_URL` / `BASE_PATH` let any host (GitHub Pages, Netlify, a subfolder…)
 // build the site without touching code.
@@ -12,7 +13,16 @@ export default defineConfig({
 	base,
 	trailingSlash: 'ignore',
 	output: 'static',
-	integrations: [sitemap()],
+	integrations: [
+		sitemap(),
+		// Data files pdf.js fetches at run time, served from our own origin so PDFs render offline.
+		vendorAssets({
+			'vendor/pdfjs/cmaps': 'node_modules/pdfjs-dist/cmaps',
+			'vendor/pdfjs/standard_fonts': 'node_modules/pdfjs-dist/standard_fonts',
+			'vendor/pdfjs/wasm': 'node_modules/pdfjs-dist/wasm',
+			'vendor/pdfjs/iccs': 'node_modules/pdfjs-dist/iccs',
+		}),
+	],
 	// Old URLs from v1 keep working. Destinations are not base-prefixed by Astro.
 	redirects: {
 		'/character_counter': withBase('/text-stats'),

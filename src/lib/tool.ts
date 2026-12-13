@@ -39,6 +39,12 @@ export interface ToolMeta {
 	 * user instead of the default "runs locally" badge. Describe who receives what.
 	 */
 	network?: string;
+	/**
+	 * File types the tool opens, as in an `<input accept>`: MIME types, `image/*` wildcards or
+	 * `.ext`. Lists the tool in "Open with Tooli" and the share sheet for those files; the tool
+	 * must read files through `onFiles()` from `~/lib/files`, which receives them.
+	 */
+	accepts?: string[];
 	/** Third-party libraries to credit on the tool page. */
 	credits?: { name: string; url: string }[];
 }

@@ -6,6 +6,7 @@ export default defineTool({
 		'Convert images to JPEG, WebP or PNG, shrink their file size and resize them — without uploading them anywhere.',
 	icon: 'image-down',
 	category: 'files',
+	accepts: ['image/*'],
 	keywords: [
 		'compress',
 		'compressor',

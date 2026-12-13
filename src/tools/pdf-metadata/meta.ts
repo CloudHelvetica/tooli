@@ -6,6 +6,7 @@ export default defineTool({
 		'See and remove the hidden author, software, dates and XMP data in a PDF, or edit the title and other fields.',
 	icon: 'file-lock',
 	category: 'pdf',
+	accepts: ['application/pdf', '.pdf'],
 	keywords: [
 		'pdf metadata',
 		'remove author',

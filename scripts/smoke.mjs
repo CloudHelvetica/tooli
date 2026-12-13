@@ -24,6 +24,9 @@ if (!existsSync(root)) {
 const TYPES = {
 	'.html': 'text/html',
 	'.js': 'text/javascript',
+	'.mjs': 'text/javascript',
+	'.wasm': 'application/wasm',
+	'.webmanifest': 'application/manifest+json',
 	'.css': 'text/css',
 	'.svg': 'image/svg+xml',
 	'.json': 'application/json',
