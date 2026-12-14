@@ -11,15 +11,21 @@ const TYPES: Record<string, string> = {
 	'.json': 'application/json',
 };
 
+const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
+
 /**
- * Serves folders from `node_modules` at fixed URLs under the site's base path, for libraries
- * that fetch data files at run time (pdf.js fonts, character maps and decoders). In dev a
- * middleware reads them in place; a build copies them into the output, so the site never
- * depends on a CDN.
+ * Serves files from `node_modules` at fixed URLs under the site's base path, for libraries
+ * that fetch code or data at run time (pdf.js fonts, character maps and decoders; the OCR
+ * engine and its language data). Each entry maps a URL path to a folder, served whole, or to
+ * a single file, so a package's other files stay out of the site. In dev a middleware reads
+ * them in place; a build copies them into the output, so the site never depends on a CDN.
  *
- *   vendorAssets({ 'vendor/pdfjs/cmaps': 'node_modules/pdfjs-dist/cmaps' })
+ *   vendorAssets({
+ *     'vendor/pdfjs/cmaps': 'node_modules/pdfjs-dist/cmaps',
+ *     'vendor/tesseract/worker.min.js': 'node_modules/tesseract.js/dist/worker.min.js',
+ *   })
  */
-export function vendorAssets(folders: Record<string, string>): AstroIntegration {
+export function vendorAssets(entries: Record<string, string>): AstroIntegration {
 	let root = process.cwd();
 	let base = '/';
 	return {
@@ -34,11 +40,17 @@ export function vendorAssets(folders: Record<string, string>): AstroIntegration 
 					const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
 					if (!path.startsWith(base)) return next();
 					const relative = path.slice(base.length);
-					for (const [prefix, from] of Object.entries(folders)) {
-						if (!relative.startsWith(`${prefix}/`)) continue;
-						const dir = resolve(root, from);
-						const file = normalize(join(dir, relative.slice(prefix.length + 1)));
-						if (!file.startsWith(dir + sep) || !existsSync(file) || !statSync(file).isFile()) break;
+					for (const [prefix, from] of Object.entries(entries)) {
+						const source = resolve(root, from);
+						let file: string;
+						if (relative === prefix && isFile(source)) {
+							file = source;
+						} else if (relative.startsWith(`${prefix}/`)) {
+							file = normalize(join(source, relative.slice(prefix.length + 1)));
+							if (!file.startsWith(source + sep) || !isFile(file)) break;
+						} else {
+							continue;
+						}
 						res.setHeader('content-type', TYPES[extname(file)] ?? 'application/octet-stream');
 						createReadStream(file).pipe(res);
 						return;
@@ -48,7 +60,7 @@ export function vendorAssets(folders: Record<string, string>): AstroIntegration 
 			},
 			'astro:build:done': ({ dir }) => {
 				const out = fileURLToPath(dir);
-				for (const [prefix, from] of Object.entries(folders)) {
+				for (const [prefix, from] of Object.entries(entries)) {
 					// A folder another integration builds may be missing (e.g. the download failed).
 					if (existsSync(resolve(root, from)))
 						cpSync(resolve(root, from), join(out, prefix), { recursive: true });

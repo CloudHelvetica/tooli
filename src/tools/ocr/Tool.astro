@@ -1,0 +1,813 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import FileList from '~/components/ui/FileList.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept="image/*,.heic,.heif,.pdf,application/pdf"
+		multiple
+		label="Choose images or a PDF"
+		hint="or drop or paste scans, photos and screenshots, or a PDF, anywhere on this page"
+	>
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+	<Notice id="info" variant="info" />
+
+	<section id="pdf-section" class="flex flex-col gap-3" hidden>
+		<div class="tool-row">
+			<Input id="pages" label="Pages (empty = all)" placeholder="All pages" mono class="min-w-40 flex-1" />
+			<Select
+				id="dpi"
+				label="Resolution"
+				value="300"
+				class="w-56"
+				options={[
+					{ value: '200', label: '200 dpi (faster)' },
+					{ value: '300', label: '300 dpi (recommended)' },
+					{ value: '400', label: '400 dpi (small print)' },
+				]}
+			/>
+			<Toggle id="skip-text" label="Skip pages that already have text" checked />
+		</div>
+		<Notice id="pages-error" />
+		<p class="-mt-1 text-xs text-muted">
+			Click pages to choose them; Shift-click to choose a run. “Text” marks pages that already have text you
+			can select.
+		</p>
+		<div id="grid" class="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1.5" hidden></div>
+	</section>
+
+	<section id="images-section" class="card flex flex-col gap-3 p-4" hidden>
+		<header class="flex flex-wrap items-center justify-between gap-2">
+			<h2 class="text-sm font-semibold">Images, in page order</h2>
+			<span id="images-summary" class="text-xs text-muted"></span>
+		</header>
+		<FileList id="list">
+			<img
+				data-thumb
+				alt=""
+				class="size-12 shrink-0 rounded-md border border-line bg-surface object-contain"
+			/>
+		</FileList>
+	</section>
+
+	<p id="plan" class="output" role="status">
+		Choose images or a PDF to read their text.
+	</p>
+
+	<div class="tool-row items-center">
+		<Button id="start" variant="primary" icon="scan-text" disabled>
+			<span id="start-label">Recognise text</span>
+		</Button>
+		<Button id="cancel" icon="x" hidden>
+			Cancel
+		</Button>
+		<Button id="clear" variant="ghost" icon="trash-2" hidden>
+			Start over
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+	<progress
+		id="progress"
+		class="h-1.5 w-full accent-(--accent)"
+		max="1"
+		value="0"
+		hidden
+		aria-label="Progress"
+	></progress>
+
+	<section id="results" class="tool-stack" hidden>
+		<ol
+			id="page-results"
+			class="card flex max-h-96 flex-col divide-y divide-line overflow-y-auto px-4"
+			aria-label="Pages"
+		></ol>
+		<div class="flex flex-wrap items-end justify-between gap-3">
+			<p id="summary" class="text-sm text-muted" role="status"></p>
+			<Select
+				id="page-break"
+				label="Between pages"
+				value="blank"
+				class="w-52"
+				options={[
+					{ value: 'blank', label: 'A blank line' },
+					{ value: 'marker', label: '--- Page 2 ---' },
+					{ value: 'formfeed', label: 'Page break (form feed)' },
+				]}
+			/>
+		</div>
+		<TextArea id="output" label="Text" readonly copy rows={16} mono={false} />
+		<div class="tool-row items-center">
+			<Button id="save-pdf" variant="primary" icon="file-down" disabled>
+				Download searchable PDF
+			</Button>
+			<Button id="save-text" icon="download" disabled>
+				Download .txt
+			</Button>
+			<span id="save-status" class="text-sm text-muted" role="status"></span>
+		</div>
+		<Notice id="dropped" variant="info" />
+	</section>
+
+	<Notice
+		id="note"
+		variant="info"
+		text="Recognises English: other languages written in the Latin alphabet come out roughly, without their accents, and other scripts aren't recognised. It works best on sharp, upright scans — sideways or upside-down pages aren't turned. The text recognition engine (about 6 MB) downloads the first time you use it and then works offline; your files never leave your device."
+	/>
+</div>
+
+<template id="page-template">
+	<button
+		type="button"
+		class="group relative flex flex-col items-center gap-1 rounded-lg border border-transparent p-1.5 text-xs transition hover:bg-surface-2 data-[state=dimmed]:opacity-40 data-[state=selected]:border-accent data-[state=selected]:bg-accent-soft"
+	>
+		<span class="relative m-1 aspect-square w-[calc(100%-0.5rem)]">
+			<img data-img alt="" class="absolute inset-0 m-auto bg-white shadow-sm ring-1 ring-line" />
+		</span>
+		<span data-label class="text-muted tabular-nums"></span>
+		<span
+			data-badge
+			class="absolute top-1 right-1 rounded-full bg-accent px-1.5 py-px text-[0.6875rem] font-semibold text-accent-fg"
+			hidden
+		></span>
+	</button>
+</template>
+
+<template id="result-template">
+	<li class="flex flex-col gap-1.5 py-2.5">
+		<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+			<span data-label class="min-w-0 text-sm font-medium break-all"></span>
+			<span data-chip class="chip" hidden></span>
+			<span data-status class="text-xs text-muted"></span>
+		</div>
+		<progress data-progress class="h-1 w-full accent-(--accent)" max="1" value="0" hidden></progress>
+		<details data-details hidden>
+			<summary class="cursor-pointer text-xs font-medium text-accent">Show the text</summary>
+			<p data-text class="mt-1.5 text-sm break-words whitespace-pre-wrap"></p>
+		</details>
+	</li>
+</template>
+
+<script>
+	import {
+		$,
+		attempt,
+		checked,
+		clearError,
+		download,
+		live,
+		on,
+		persist,
+		setVal,
+		showError,
+		val,
+	} from '~/lib/dom';
+	import { fileList } from '~/lib/file-list';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { PageGrid } from '~/lib/page-grid';
+	import { loadPdf } from '~/lib/pdf';
+	import {
+		ENCRYPTED_MESSAGE,
+		formatPageList,
+		pages,
+		pageSet,
+		parsePageRanges,
+		togglePage,
+	} from '~/lib/pdf-pages';
+	import {
+		closePdf,
+		openPdf,
+		pageSizes,
+		pageText,
+		releaseCanvas,
+		renderPage,
+		type PageSize,
+		type PDFDocumentProxy,
+	} from '~/lib/pdf-render';
+	import type { RenderTask } from 'pdfjs-dist';
+	import { imageKind } from '../images-to-pdf/logic';
+	import { joinPages, pageText as layoutText, toRuns, type PageBreak } from '../pdf-to-text/logic';
+	import { Cancelled, LOAD_FAILED, OcrEngine, type Stage } from './engine';
+	import {
+		confidenceLevel,
+		describeDropped,
+		describePlan,
+		imageDensity,
+		imagesPdf,
+		pageDpi,
+		planPages,
+		readLines,
+		readScale,
+		searchablePdf,
+		TEXT_MIN,
+		textAmount,
+		tidyText,
+		wordStats,
+		type OcrPage,
+	} from './logic';
+	import { canvasToPgm, imageSize, imageToPgm, toJpeg } from './raster';
+
+	interface ImageItem {
+		id: number;
+		name: string;
+		size: number;
+		/** JPEG or PNG: other formats are converted when added. */
+		bytes: Uint8Array;
+		url: string;
+		/** Size as displayed, in pixels. */
+		width: number;
+		height: number;
+		/** Pixels per inch of its PDF page. */
+		dpi: number;
+		converted: boolean;
+	}
+
+	interface PdfSource {
+		name: string;
+		size: number;
+		bytes: Uint8Array;
+		doc: PDFDocumentProxy;
+		sizes: PageSize[];
+		/** Letters and digits of each page's own text, and that text laid out in lines. */
+		amounts: number[];
+		texts: string[];
+		/** pdf-lib can open it, so a searchable copy can be saved. */
+		writable: boolean;
+	}
+
+	/** One page of the output: a PDF page or an image. */
+	interface Entry {
+		/** Key of its result in `done`. */
+		key: string;
+		label: string;
+		/** Page number in the output. */
+		number: number;
+		/** Read it, or keep the text it already has. */
+		kind: 'read' | 'keep';
+		index?: number;
+		item?: ImageItem;
+		row?: HTMLLIElement;
+	}
+
+	type Mode = 'pdf' | 'images' | null;
+
+	const engine = new OcrEngine();
+	/** What Tesseract read, by entry key, kept until another file is opened. */
+	const done = new Map<string, OcrPage>();
+	/** Pages that couldn't be read in the last run, with why. */
+	const failed = new Map<string, string>();
+	let mode: Mode = null;
+	let pdf: PdfSource | null = null;
+	let grid: PageGrid | undefined;
+	let anchor: number | undefined;
+	let entries: Entry[] = [];
+	let busy = false;
+	let stopping = false;
+	let renderTask: RenderTask | undefined;
+	/** Bumped whenever another file is opened, so older work stops. */
+	let generation = 0;
+	let nextId = 1;
+
+	const dpi = () => Number(val('dpi'));
+	const pdfKey = (index: number) => `pdf:${index}:${dpi()}`;
+	const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+	const part = <T extends HTMLElement = HTMLElement>(el: HTMLElement, name: string) =>
+		el.querySelector<T>(`[data-${name}]`)!;
+	const percent = (n: number) => `${Math.round(n)}%`;
+	const pending = () => entries.filter((e) => e.kind === 'read' && !done.has(e.key));
+
+	// ----- Images -----
+
+	const list = fileList<ImageItem>('list', {
+		detail: (item) =>
+			[`${item.width} × ${item.height}`, formatBytes(item.size), item.converted ? 'converted to JPEG' : '']
+				.filter(Boolean)
+				.join(' · '),
+		locked: () => busy,
+		emptyFocus: 'drop-input',
+		decorate(row, item) {
+			row.querySelector<HTMLImageElement>('[data-thumb]')!.src = item.url;
+		},
+		onRemove: (item) => URL.revokeObjectURL(item.url),
+		onChange(items) {
+			if (mode === 'images' && !items.length) mode = null;
+			setVal('images-summary', items.length ? `${items.length} image${items.length === 1 ? '' : 's'}` : '');
+			refresh();
+		},
+	});
+
+	async function addImages(files: File[]): Promise<void> {
+		if (mode !== 'images') reset('images');
+		const mine = generation;
+		const problems: string[] = [];
+		const added: ImageItem[] = [];
+		for (const [n, file] of files.entries()) {
+			setVal(
+				'status',
+				files.length > 1 ? `Opening images… ${n + 1} of ${files.length}` : 'Opening the image…',
+			);
+			try {
+				let bytes = await readBytes(file);
+				const converted = !imageKind(bytes);
+				if (converted) bytes = await toJpeg(bytes, (status) => setVal('status', status));
+				const { width, height } = await imageSize(bytes);
+				const dpi = pageDpi(width, height, imageDensity(bytes));
+				const url = URL.createObjectURL(toBlob(bytes, converted ? 'image/jpeg' : ''));
+				added.push({
+					id: nextId++,
+					name: file.name,
+					size: file.size,
+					bytes,
+					url,
+					width,
+					height,
+					dpi,
+					converted,
+				});
+			} catch (err) {
+				problems.push(`${file.name}: ${(err as Error).message.replace(/^./, (c) => c.toLowerCase())}`);
+			}
+			if (mine !== generation) return;
+		}
+		setVal('status', '');
+		if (added.length) list.add(added);
+		if (problems.length) showError(problems.join(' '));
+	}
+
+	// ----- PDFs -----
+
+	async function openPdfFile(file: File): Promise<void> {
+		reset('pdf');
+		const mine = generation;
+		setVal('status', 'Opening the PDF…');
+		try {
+			const bytes = await readBytes(file);
+			const doc = await openPdf(bytes);
+			const sizes = await pageSizes(doc);
+			const amounts: number[] = [];
+			const texts: string[] = [];
+			for (let i = 0; i < doc.numPages; i++) {
+				if (mine !== generation) return void closePdf(doc);
+				setVal('status', `Looking for text… page ${i + 1} of ${doc.numPages}`);
+				const page = await pageText(doc, i);
+				amounts.push(textAmount(page.items.map((item) => item.str).join('')));
+				texts.push(layoutText(toRuns(page.items, page.toView), 'lines'));
+			}
+			let writable = true;
+			try {
+				await loadPdf(bytes);
+			} catch (err) {
+				writable = false;
+				showError(
+					(err as Error).message === ENCRYPTED_MESSAGE
+						? "This PDF is encrypted, so its text can be read but a searchable copy can't be saved."
+						: 'This PDF can be read but not rewritten here, so only its text can be saved, not a searchable copy.',
+					'info',
+				);
+			}
+			if (mine !== generation) return void closePdf(doc);
+			pdf = { name: file.name, size: file.size, bytes, doc, sizes, amounts, texts, writable };
+			const info = $('file-info');
+			info.textContent = `${file.name} · ${pages(sizes.length)} · ${formatBytes(file.size)}`;
+			info.hidden = false;
+			grid = new PageGrid($('grid'), $<HTMLTemplateElement>('page-template'), doc, sizes, {
+				onClick: clickPage,
+			});
+			$('pdf-section').hidden = false;
+			setVal('status', '');
+			refresh();
+		} catch (err) {
+			if (mine !== generation) return;
+			reset(null);
+			showError(`${file.name}: ${(err as Error).message}`);
+		}
+	}
+
+	function clickPage(index: number, event: MouseEvent): void {
+		if (!pdf || busy) return;
+		let current: number[] = [];
+		try {
+			current = parsePageRanges(val('pages'), pdf.sizes.length).pages;
+		} catch {
+			/* an unreadable list is replaced by the clicked pages */
+		}
+		const from = event.shiftKey && anchor !== undefined ? anchor : undefined;
+		anchor = index;
+		setVal('pages', formatPageList(togglePage(current, index, from)));
+		refresh();
+	}
+
+	// ----- Choosing what to read -----
+
+	/** Forget the current file(s) and results; `next` is what is being opened. */
+	function reset(next: Mode): void {
+		if (busy) {
+			cancel();
+			setBusy(false);
+		}
+		generation++;
+		mode = next;
+		done.clear();
+		failed.clear();
+		entries = [];
+		grid?.destroy();
+		grid = undefined;
+		anchor = undefined;
+		if (pdf) void closePdf(pdf.doc);
+		pdf = null;
+		if (next !== 'images' && list.items.length) list.clear();
+		for (const id of ['error', 'info', 'dropped', 'pages-error']) clearError(id);
+		$('file-info').hidden = true;
+		$('pdf-section').hidden = true;
+		setVal('save-status', '');
+		setVal('status', '');
+		refresh();
+	}
+
+	/** The entries the current file(s) and options give, or undefined if the page list is wrong. */
+	function plan(): Entry[] | undefined {
+		if (mode === 'images') {
+			return list.items.map((item, i) => ({
+				key: `image:${item.id}`,
+				label: item.name,
+				number: i + 1,
+				kind: 'read',
+				item,
+			}));
+		}
+		if (mode !== 'pdf' || !pdf) return [];
+		const source = pdf;
+		const selected = attempt(() => pageSet(val('pages'), source.sizes.length), 'pages-error');
+		if (!selected) return undefined;
+		const { read } = planPages(selected, source.amounts, checked('skip-text'));
+		const reading = new Set(read);
+		return selected.map((index) => ({
+			key: reading.has(index) ? pdfKey(index) : `keep:${index}`,
+			label: `Page ${index + 1}`,
+			number: index + 1,
+			kind: reading.has(index) ? 'read' : 'keep',
+			index,
+		}));
+	}
+
+	function describe(): string {
+		if (mode === 'images') {
+			const n = list.items.length;
+			return n === 1
+				? 'Reads the image.'
+				: `Reads ${n} images, in this order. The searchable PDF has a page for each.`;
+		}
+		if (mode !== 'pdf' || !pdf) return 'Choose images or a PDF to read their text.';
+		const read = entries.filter((e) => e.kind === 'read').map((e) => e.index!);
+		const skip = entries.filter((e) => e.kind === 'keep').map((e) => e.index!);
+		return describePlan({ read, skip }, pdf.sizes.length);
+	}
+
+	function refresh(): void {
+		if (busy) return;
+		const next = plan();
+		entries = next ?? [];
+		setVal('plan', next ? describe() : '—');
+		$('images-section').hidden = mode !== 'images';
+		$('clear').hidden = !mode;
+		markGrid();
+		const left = pending().length;
+		const unit = mode === 'images' ? 'image' : 'page';
+		setVal(
+			'start-label',
+			left && left < entries.filter((e) => e.kind === 'read').length
+				? `Read the other ${left} ${unit}${left === 1 ? '' : 's'}`
+				: 'Recognise text',
+		);
+		$<HTMLButtonElement>('start').disabled = !left;
+		showResults();
+	}
+
+	function markGrid(): void {
+		if (!grid || !pdf) return;
+		const source = pdf;
+		const explicit = val('pages').trim() !== '';
+		const states = new Map(entries.map((e) => [e.index!, e]));
+		for (const cell of grid.cells) {
+			const entry = states.get(cell.index);
+			const hasText = source.amounts[cell.index]! >= TEXT_MIN;
+			cell.el.dataset.state = !entry || entry.kind === 'keep' ? 'dimmed' : explicit ? 'selected' : '';
+			cell.el.setAttribute('aria-pressed', String(explicit && !!entry));
+			const read = entry && done.has(entry.key);
+			cell.badge.textContent = read ? 'Read' : hasText ? 'Text' : '';
+			cell.badge.hidden = !read && !hasText;
+		}
+	}
+
+	// ----- Results -----
+
+	function textOf(entry: Entry): string {
+		if (entry.kind === 'keep') return pdf?.texts[entry.index!] ?? '';
+		return done.get(entry.key)?.text ?? '';
+	}
+
+	/** Rebuild the page list, text and summary from the entries and what has been read. */
+	function showResults(): void {
+		const rows = $('page-results');
+		const template = $<HTMLTemplateElement>('result-template');
+		const shown = entries.some((e) => e.kind === 'keep' || done.has(e.key) || failed.has(e.key));
+		$('results').hidden = !shown && !busy;
+		rows.replaceChildren(
+			...entries.map((entry) => {
+				entry.row = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+				part(entry.row, 'label').textContent = entry.label;
+				showEntry(entry);
+				return entry.row;
+			}),
+		);
+		showText();
+	}
+
+	function showEntry(entry: Entry, status?: string, progress?: number): void {
+		const row = entry.row;
+		if (!row) return;
+		const result = done.get(entry.key);
+		const chip = part(row, 'chip');
+		const bar = part<HTMLProgressElement>(row, 'progress');
+		const text = entry.kind === 'keep' ? textOf(entry) : (result?.text ?? '');
+		chip.hidden = !result;
+		if (result) {
+			const level = confidenceLevel(result.confidence);
+			chip.textContent = `${percent(result.confidence)} confidence`;
+			chip.className = `chip ${level === 'good' ? 'text-success' : level === 'poor' ? 'text-danger' : ''}`;
+			chip.title =
+				level === 'poor' ? 'Low confidence: the scan may be blurry, small, faint or not upright.' : '';
+		}
+		let line = status ?? '';
+		if (status === undefined) {
+			if (result) {
+				const { words, doubtful } = wordStats(result);
+				line = `${words} word${words === 1 ? '' : 's'}${doubtful ? `, ${doubtful} uncertain` : ''}`;
+				if (!words) line = 'No text found';
+			} else if (entry.kind === 'keep') line = 'Already has text: kept as it is';
+			else if (failed.has(entry.key)) line = failed.get(entry.key)!;
+			else line = 'Not read yet';
+		}
+		const note = part(row, 'status');
+		note.textContent = line;
+		note.classList.toggle('text-danger', status === undefined && failed.has(entry.key) && !result);
+		bar.hidden = progress === undefined;
+		if (progress !== undefined) bar.value = progress;
+		part(row, 'details').hidden = !text;
+		part(row, 'text').textContent = text;
+	}
+
+	let output = '';
+
+	function showText(): void {
+		const parts = entries.map((entry) => ({ entry, text: textOf(entry) })).filter((p) => p.text);
+		output = joinPages(
+			parts.map((p) => p.text),
+			parts.map((p) => p.entry.number),
+			val('page-break') as PageBreak,
+		);
+		setVal('output', output);
+		const read = entries.map((e) => done.get(e.key)).filter((r): r is OcrPage => !!r);
+		const words = read.reduce((sum, page) => sum + wordStats(page).words, 0);
+		const mean = words
+			? read.reduce((sum, page) => sum + page.confidence * wordStats(page).words, 0) / words
+			: 0;
+		const unit = mode === 'images' ? 'image' : 'page';
+		setVal(
+			'summary',
+			read.length
+				? `Read ${read.length} ${unit}${read.length === 1 ? '' : 's'} · ${new Intl.NumberFormat('en').format(words)} word${words === 1 ? '' : 's'}${words ? ` · ${percent(mean)} average confidence` : ''}`
+				: '',
+		);
+		$<HTMLButtonElement>('save-text').disabled = busy || !output;
+		$<HTMLButtonElement>('save-pdf').disabled = busy || !read.length || (mode === 'pdf' && !pdf?.writable);
+	}
+
+	// ----- Reading -----
+
+	const progressBar = $<HTMLProgressElement>('progress');
+
+	function setBusy(value: boolean): void {
+		busy = value;
+		$('cancel').hidden = !value;
+		$<HTMLButtonElement>('start').disabled = value;
+		$<HTMLButtonElement>('cancel').disabled = false;
+		progressBar.hidden = !value;
+		for (const id of ['pages', 'dpi', 'skip-text']) $<HTMLInputElement>(id).disabled = value;
+	}
+
+	/** Render or decode one entry and return what Tesseract needs: grey pixels and their scale. */
+	async function pixels(entry: Entry): Promise<{ pgm: Uint8Array; scale: number }> {
+		if (entry.item) {
+			const { item } = entry;
+			const { width, height } = item;
+			const { pgm, scale } = await imageToPgm(item.bytes, width, height, readScale(width, height));
+			return { pgm, scale: (scale * item.dpi) / 72 };
+		}
+		const canvas = document.createElement('canvas');
+		try {
+			const rendered = await renderPage(pdf!.doc, entry.index!, {
+				scale: dpi() / 72,
+				canvas,
+				onTask: (task) => (renderTask = task),
+			});
+			return { pgm: canvasToPgm(canvas), scale: rendered.scale };
+		} finally {
+			renderTask = undefined;
+			releaseCanvas(canvas);
+		}
+	}
+
+	/** Scroll the page list (not the page) so a row is in view. */
+	function reveal(row: HTMLElement | undefined): void {
+		const box = $('page-results');
+		if (!row) return;
+		const r = row.getBoundingClientRect();
+		const b = box.getBoundingClientRect();
+		if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - 8;
+	}
+
+	async function start(): Promise<void> {
+		const todo = pending();
+		if (busy || !todo.length) return;
+		const mine = generation;
+		const started = performance.now();
+		clearError();
+		clearError('dropped');
+		setVal('save-status', '');
+		failed.clear();
+		setBusy(true);
+		stopping = false;
+		showResults();
+		let finished = 0;
+		let stopped = false;
+		const overall = (fraction: number) => (progressBar.value = (finished + fraction) / todo.length);
+		overall(0);
+		for (const [n, entry] of todo.entries()) {
+			const where = todo.length > 1 ? ` (${n + 1} of ${todo.length})` : '';
+			try {
+				reveal(entry.row);
+				showEntry(entry, entry.item ? 'Preparing the image…' : 'Rendering…', 0);
+				setVal('status', `${entry.item ? 'Preparing' : 'Rendering'} ${entry.label}${where}…`);
+				await nextFrame();
+				const { pgm, scale } = await pixels(entry);
+				if (stopping) throw new Cancelled();
+				overall(0.05);
+				const result = await engine.recognise(pgm, scale * 72, (stage: Stage, fraction: number) => {
+					if (stage === 'loading') {
+						showEntry(entry, 'Loading the text recognition engine…', 0);
+						setVal('status', 'Loading the text recognition engine…');
+						return;
+					}
+					showEntry(entry, `Recognising… ${percent(fraction * 100)}`, fraction);
+					setVal('status', `Recognising ${entry.label}${where}… ${percent(fraction * 100)}`);
+					overall(0.05 + 0.95 * fraction);
+				});
+				if (mine !== generation) return;
+				done.set(entry.key, {
+					scale,
+					lines: readLines(result.blocks),
+					text: tidyText(result.text),
+					confidence: result.confidence,
+				});
+			} catch (err) {
+				if (mine !== generation) return;
+				if (err instanceof Cancelled || stopping) {
+					stopped = true;
+					break;
+				}
+				const message = (err as Error).message;
+				if (message === LOAD_FAILED) {
+					showError(message);
+					stopped = true;
+					break;
+				}
+				failed.set(entry.key, message);
+			}
+			finished++;
+			overall(0);
+			showEntry(entry);
+			markGrid();
+			showText();
+		}
+		if (mine !== generation) return;
+		setBusy(false);
+		const seconds = Math.round((performance.now() - started) / 1000);
+		const read = todo.filter((e) => done.has(e.key)).length;
+		const unit = mode === 'images' ? 'image' : 'page';
+		const count = `${read} ${unit}${read === 1 ? '' : 's'}`;
+		setVal(
+			'status',
+			stopped && stopping
+				? `Stopped after ${count}. The text read so far is kept.`
+				: stopped
+					? ''
+					: `Read ${count} in ${seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`}${failed.size ? `; ${failed.size} couldn't be read` : ''}.`,
+		);
+		refresh();
+	}
+
+	function cancel(): void {
+		if (!busy) return;
+		stopping = true;
+		$<HTMLButtonElement>('cancel').disabled = true;
+		setVal('status', 'Stopping…');
+		renderTask?.cancel();
+		engine.cancel();
+	}
+
+	// ----- Saving -----
+
+	const baseName = () => {
+		const name = mode === 'pdf' ? pdf?.name : list.items[0]?.name;
+		return splitName(name ?? '')[0] || 'document';
+	};
+
+	on('save-text', 'click', () => {
+		if (!output) return;
+		const name = `${baseName()}.txt`;
+		download(name, output, 'text/plain;charset=utf-8');
+		setVal('save-status', `Saved ${name}.`);
+	});
+
+	on('save-pdf', 'click', async () => {
+		if (busy) return;
+		const button = $<HTMLButtonElement>('save-pdf');
+		button.disabled = true;
+		clearError('dropped');
+		setVal('save-status', 'Making the PDF…');
+		await nextFrame();
+		try {
+			let made: { bytes: Uint8Array; dropped: string[] };
+			let name: string;
+			if (mode === 'pdf' && pdf) {
+				const results = entries
+					.filter((e) => done.has(e.key))
+					.map((e) => ({ index: e.index!, page: done.get(e.key)! }));
+				made = await searchablePdf(pdf.bytes, results);
+				name = `${baseName()}-searchable.pdf`;
+			} else {
+				made = await imagesPdf(
+					list.items.map((item) => ({
+						bytes: item.bytes,
+						dpi: item.dpi,
+						page: done.get(`image:${item.id}`),
+						name: item.name,
+					})),
+				);
+				name = list.items.length === 1 ? `${baseName()}.pdf` : 'scans.pdf';
+			}
+			download(name, toBlob(made.bytes, 'application/pdf'));
+			setVal('save-status', `Saved ${name} (${formatBytes(made.bytes.length)}).`);
+			if (made.dropped.length) showError(describeDropped(made.dropped), 'dropped');
+		} catch (err) {
+			setVal('save-status', '');
+			showError((err as Error).message);
+		} finally {
+			button.disabled = false;
+		}
+	});
+
+	// ----- Wiring -----
+
+	function open(files: File[]): void {
+		if (busy) {
+			showError('Wait for the text recognition to finish, or cancel it, before opening other files.');
+			return;
+		}
+		clearError();
+		const pdfFile = files.find(isPdf);
+		if (pdfFile) {
+			void openPdfFile(pdfFile);
+			if (files.length > 1)
+				showError(
+					'Opened the PDF on its own — a PDF and images, or several PDFs, are read one file at a time.',
+					'info',
+				);
+		} else {
+			void addImages(files);
+		}
+	}
+
+	on('start', 'click', () => void start());
+	on('cancel', 'click', cancel);
+	on('clear', 'click', () => {
+		reset(null);
+		$('drop-input').focus();
+	});
+	on('page-break', 'change', showText);
+
+	persist('ocr', ['dpi', 'skip-text', 'page-break']);
+	live(['pages', 'dpi', 'skip-text'], refresh);
+	onFiles('drop', open);
+</script>

@@ -9,6 +9,7 @@ import { vendorAssets } from './src/integrations/vendor-assets';
 // build the site without touching code.
 const base = process.env.BASE_PATH || '/';
 const withBase = (path: string) => `${base.replace(/\/$/, '')}${path}`;
+const TESSERACT_CORE = 'node_modules/tesseract.js-core';
 
 export default defineConfig({
 	site: process.env.SITE_URL || 'https://tooli.tools',
@@ -19,13 +20,24 @@ export default defineConfig({
 		sitemap(),
 		// The Linux sandbox's kernel and RAM disk, built from Alpine Linux; see the integration.
 		linuxImage(),
-		// Data files pdf.js fetches at run time, served from our own origin so PDFs render offline.
+		// Files libraries fetch at run time, served from our own origin so they work offline.
 		vendorAssets({
+			// pdf.js's data, so PDFs render offline.
 			'vendor/pdfjs/cmaps': 'node_modules/pdfjs-dist/cmaps',
 			'vendor/pdfjs/standard_fonts': 'node_modules/pdfjs-dist/standard_fonts',
 			'vendor/pdfjs/wasm': 'node_modules/pdfjs-dist/wasm',
 			'vendor/pdfjs/iccs': 'node_modules/pdfjs-dist/iccs',
 			'vendor/linux': LINUX_IMAGE_DIR,
+			// The OCR engine (see src/tools/ocr/engine.ts): tesseract.js's worker, Tesseract in
+			// WebAssembly with SIMD plus a build for browsers without it (the worker loads the
+			// .wasm from its own folder), and the English model (LSTM only, ~3 MB compressed).
+			'vendor/tesseract/worker.min.js': 'node_modules/tesseract.js/dist/worker.min.js',
+			'vendor/tesseract/tesseract-core-simd-lstm.js': `${TESSERACT_CORE}/tesseract-core-simd-lstm.js`,
+			'vendor/tesseract/tesseract-core-simd-lstm.wasm': `${TESSERACT_CORE}/tesseract-core-simd-lstm.wasm`,
+			'vendor/tesseract/tesseract-core-lstm.js': `${TESSERACT_CORE}/tesseract-core-lstm.js`,
+			'vendor/tesseract/tesseract-core-lstm.wasm': `${TESSERACT_CORE}/tesseract-core-lstm.wasm`,
+			'vendor/tesseract/eng.traineddata.gz':
+				'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
 		}),
 		// Offline support and the installed app's file and share handling; see src/integrations/sw-template.js.
 		serviceWorker(),

@@ -98,12 +98,12 @@ import TextArea from '~/components/ui/TextArea.astro';
 				if (empty.length === list.length) {
 					setVal('summary', 'No text found.');
 					showError(
-						'These pages have no text to copy — they are probably scanned images. Reading text from images (OCR) isn’t supported yet.',
+						'These pages have no text to copy — they are probably scanned images. The OCR tool can read text from scans.',
 						'scanned',
 					);
 				} else if (empty.length) {
 					showError(
-						`${describePages(empty).replace(/^./, (c) => c.toUpperCase())} ${empty.length === 1 ? 'has' : 'have'} no text, probably because ${empty.length === 1 ? 'it is a scanned image' : 'they are scanned images'}.`,
+						`${describePages(empty).replace(/^./, (c) => c.toUpperCase())} ${empty.length === 1 ? 'has' : 'have'} no text, probably because ${empty.length === 1 ? 'it is a scanned image' : 'they are scanned images'}. The OCR tool can read text from scans.`,
 						'scanned',
 					);
 				}
