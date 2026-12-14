@@ -7,7 +7,18 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const CATEGORIES = ['encoding', 'data', 'text', 'crypto', 'generators', 'web', 'time', 'files', 'pdf'];
+const CATEGORIES = [
+	'encoding',
+	'data',
+	'text',
+	'crypto',
+	'generators',
+	'web',
+	'time',
+	'files',
+	'pdf',
+	'media',
+];
 const [slug, titleArg, category = 'text'] = process.argv.slice(2);
 
 if (!slug || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) {
