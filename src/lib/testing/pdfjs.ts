@@ -94,3 +94,17 @@ export async function rawTextPages(bytes: Uint8Array): Promise<RawTextPage[]> {
 		await doc.loadingTask.destroy();
 	}
 }
+
+/** Open a PDF with pdf.js's Node build, run `fn` on the document and close it again. */
+export async function withPdfJs<T>(
+	bytes: Uint8Array,
+	fn: (doc: import('pdfjs-dist').PDFDocumentProxy) => Promise<T>,
+): Promise<T> {
+	const pdfjs = await load();
+	const doc = await pdfjs.getDocument({ data: bytes.slice(), verbosity: 0, useSystemFonts: false }).promise;
+	try {
+		return await fn(doc);
+	} finally {
+		await doc.loadingTask.destroy();
+	}
+}

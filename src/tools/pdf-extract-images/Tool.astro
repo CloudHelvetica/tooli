@@ -1,0 +1,380 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+
+	<div id="editor" class="tool-stack" hidden>
+		<div class="tool-row items-end">
+			<Select
+				id="min-size"
+				label="Leave out images smaller than"
+				value="0"
+				class="w-56"
+				options={[
+					{ value: '0', label: 'Show every image' },
+					...[16, 32, 64, 128, 256].map((n) => ({ value: String(n), label: `${n} × ${n} pixels` })),
+				]}
+			/>
+			<div class="flex flex-1 flex-wrap items-center justify-end gap-2">
+				<span id="status" class="text-sm text-muted" role="status"></span>
+				<Button id="cancel" variant="ghost" icon="x" hidden>
+					Cancel
+				</Button>
+				<Button id="download-all" variant="primary" icon="download" disabled>
+					<span id="download-all-label">Download all</span>
+				</Button>
+			</div>
+		</div>
+		<progress id="progress" class="h-1.5 w-full accent-(--accent)" max="1" value="0" hidden></progress>
+		<p id="summary" class="output" role="status"></p>
+		<div id="groups" class="flex flex-col gap-6"></div>
+		<Notice
+			id="note"
+			variant="info"
+			text="JPEG and JPEG 2000 images are saved exactly as they are stored in the PDF. Other images are saved as lossless PNG files, with their transparency. Images drawn inline in the page's content, and the page's text and drawings, aren't included."
+		/>
+	</div>
+</div>
+
+<template id="group-template">
+	<section class="flex flex-col gap-2">
+		<h2 data-heading class="text-sm font-semibold"></h2>
+		<ul data-list class="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3"></ul>
+	</section>
+</template>
+
+<template id="card-template">
+	<li class="card flex min-w-0 flex-col overflow-hidden">
+		<div class="relative flex aspect-[4/3] items-center justify-center border-b border-line p-2 [background:repeating-conic-gradient(var(--surface-2)_0_25%,var(--surface)_0_50%)_50%/16px_16px]">
+			<img data-img alt="" class="max-h-full max-w-full object-contain" hidden />
+			<span data-placeholder class="text-muted" aria-hidden="true">
+				<Icon name="image" class="size-8 opacity-40" />
+			</span>
+			<span
+				data-format
+				class="absolute top-1.5 left-1.5 rounded-md bg-surface/90 px-1.5 py-px text-[0.6875rem] font-semibold text-muted shadow-sm"
+			></span>
+		</div>
+		<div class="flex flex-1 flex-col gap-1 p-3">
+			<p data-size class="text-sm font-semibold tabular-nums"></p>
+			<p data-detail class="text-xs text-muted"></p>
+			<p data-note class="text-xs text-muted" hidden></p>
+			<p data-problem class="text-xs text-danger" hidden></p>
+			<div class="mt-auto pt-2">
+				<button type="button" data-download class="btn btn-sm w-full">
+					<Icon name="download" class="size-3.5" />
+					<span data-download-label>Download</span>
+				</button>
+			</div>
+		</div>
+	</li>
+</template>
+
+<script>
+	import type { PDFDocument } from 'pdf-lib';
+	import { $, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { onFiles, readBytes, toBlob } from '~/lib/files';
+	import { loadPdf, pages } from '~/lib/pdf';
+	import { encodePng } from '~/lib/png';
+	import { canvasToBlob, releaseCanvas } from '~/lib/pdf-render';
+	import { createZip, type ZipEntry } from '~/lib/zip';
+	import { browserCodecs } from './codecs';
+	import {
+		bigEnough,
+		decodeImage,
+		describeScan,
+		extractImage,
+		fileNames,
+		findImages,
+		MIME,
+		storedBytes,
+		thumbnail,
+		type ImageScan,
+		type PdfImage,
+	} from './logic';
+
+	const LABELS = { jpg: 'JPG', jp2: 'JP2', j2k: 'J2K', png: 'PNG' } as const;
+	const PREVIEW = 320;
+
+	let file: { name: string; doc: PDFDocument; scan: ImageScan } | null = null;
+	let shown: PdfImage[] = [];
+	let names: string[] = [];
+	let busy = false;
+	let job: AbortController | undefined;
+	let generation = 0;
+	const urls: string[] = [];
+	const base = () => splitName(file?.name ?? '')[0] || 'document';
+
+	const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+	// ----- Previews -----
+
+	const queue: { img: HTMLImageElement; image: PdfImage; card: HTMLElement }[] = [];
+	let pumping = false;
+	const observer = new IntersectionObserver(
+		(entries) => {
+			for (const entry of entries) {
+				if (!entry.isIntersecting) continue;
+				observer.unobserve(entry.target);
+				const card = entry.target as HTMLElement;
+				const image = shown.find((i) => String(i.id) === card.dataset.id);
+				if (image) queue.push({ img: card.querySelector('[data-img]')!, image, card });
+			}
+			void pump();
+		},
+		{ rootMargin: '400px' },
+	);
+
+	async function previewBlob(doc: PDFDocument, image: PdfImage): Promise<Blob> {
+		const canvas = document.createElement('canvas');
+		try {
+			if (image.output === 'jpg') {
+				// The browser decodes ordinary JPEGs itself, straight to preview size.
+				const blob = toBlob(storedBytes(doc, image), 'image/jpeg');
+				const scale = Math.min(1, PREVIEW / Math.max(image.width, image.height));
+				const bitmap = await createImageBitmap(blob, {
+					resizeWidth: Math.max(1, Math.round(image.width * scale)),
+					resizeHeight: Math.max(1, Math.round(image.height * scale)),
+					resizeQuality: 'medium',
+				});
+				canvas.width = bitmap.width;
+				canvas.height = bitmap.height;
+				canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+				bitmap.close();
+			} else {
+				const pixels = await decodeImage(doc, image, await browserCodecs(), PREVIEW);
+				const small = thumbnail(pixels, PREVIEW);
+				canvas.width = small.width;
+				canvas.height = small.height;
+				canvas
+					.getContext('2d')!
+					.putImageData(
+						new ImageData(small.data as Uint8ClampedArray<ArrayBuffer>, small.width, small.height),
+						0,
+						0,
+					);
+			}
+			return await canvasToBlob(canvas, 'image/png');
+		} finally {
+			releaseCanvas(canvas);
+		}
+	}
+
+	async function pump(): Promise<void> {
+		if (pumping) return;
+		pumping = true;
+		const mine = generation;
+		try {
+			while (queue.length && mine === generation) {
+				const { img, image, card } = queue.shift()!;
+				if (!file || image.problem) continue;
+				try {
+					const blob = await previewBlob(file.doc, image);
+					if (mine !== generation) return;
+					const href = URL.createObjectURL(blob);
+					urls.push(href);
+					img.src = href;
+					img.hidden = false;
+					card.querySelector<HTMLElement>('[data-placeholder]')!.hidden = true;
+				} catch {
+					// No preview: the download may still work (it doesn't need decoding for JPEG and JPEG 2000).
+				}
+				await pause();
+			}
+		} finally {
+			pumping = false;
+			if (queue.length && mine === generation) void pump();
+		}
+	}
+
+	// ----- The list -----
+
+	function card(image: PdfImage, index: number): HTMLElement {
+		const template = $<HTMLTemplateElement>('card-template');
+		const el = (template.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+		el.dataset.id = String(image.id);
+		const q = <T extends HTMLElement>(selector: string) => el.querySelector<T>(selector)!;
+		const img = q<HTMLImageElement>('[data-img]');
+		img.alt = `Image ${index + 1} on page ${image.pages[0]! + 1}, ${image.width} by ${image.height} pixels`;
+		q('[data-format]').textContent = image.problem ? '—' : LABELS[image.output];
+		q('[data-size]').textContent = `${image.width} × ${image.height} px`;
+		const where = image.pages.length > 1 ? ` · on ${image.pages.length} pages` : '';
+		q('[data-detail]').textContent =
+			`${image.encoding} · ${image.colorSpace} · ${formatBytes(image.bytes)}${where}`;
+		if (image.note) {
+			q('[data-note]').textContent = image.note;
+			q('[data-note]').hidden = false;
+		}
+		const button = q<HTMLButtonElement>('[data-download]');
+		if (image.problem) {
+			q('[data-problem]').textContent = `Can't be saved: ${image.problem}.`;
+			q('[data-problem]').hidden = false;
+			button.disabled = true;
+			q('[data-download-label]').textContent = 'Not available';
+		} else {
+			q('[data-download-label]').textContent = `Download ${LABELS[image.output]}`;
+			button.setAttribute('aria-label', `Download ${names[index]}`);
+			button.addEventListener('click', () => void saveOne(image, index, button));
+		}
+		return el;
+	}
+
+	function render(): void {
+		if (!file) return;
+		generation++;
+		queue.length = 0;
+		observer.disconnect();
+		for (const href of urls.splice(0)) URL.revokeObjectURL(href);
+		const min = Number(val('min-size'));
+		shown = bigEnough(file.scan.images, min);
+		names = fileNames(base(), shown);
+		setVal('summary', describeScan(file.scan, shown));
+		const groups = new Map<number, HTMLElement[]>();
+		shown.forEach((image, index) => {
+			const page = image.pages[0]!;
+			if (!groups.has(page)) groups.set(page, []);
+			groups.get(page)!.push(card(image, index));
+		});
+		const template = $<HTMLTemplateElement>('group-template');
+		const sections = [...groups].map(([page, cards]) => {
+			const section = (template.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+			section.querySelector('[data-heading]')!.textContent =
+				`Page ${page + 1} · ${cards.length} image${cards.length === 1 ? '' : 's'}`;
+			section.querySelector('[data-list]')!.append(...cards);
+			for (const el of cards) observer.observe(el);
+			return section;
+		});
+		$('groups').replaceChildren(...sections);
+		updateControls();
+	}
+
+	function savable(): PdfImage[] {
+		return shown.filter((image) => !image.problem);
+	}
+
+	function updateControls(): void {
+		const count = savable().length;
+		$<HTMLButtonElement>('download-all').disabled = busy || count === 0;
+		$<HTMLSelectElement>('min-size').disabled = busy;
+		setVal('download-all-label', count > 1 ? `Download all (${count}) as ZIP` : 'Download all');
+	}
+
+	// ----- Saving -----
+
+	async function saveOne(image: PdfImage, index: number, button: HTMLButtonElement): Promise<void> {
+		if (!file || busy) return;
+		const { doc } = file;
+		const name = names[index]!;
+		button.disabled = true;
+		clearError();
+		try {
+			const bytes = await extractImage(doc, image, await browserCodecs(), encodePng);
+			download(name, toBlob(bytes, MIME[image.output]));
+			setVal('status', `Saved ${name} (${formatBytes(bytes.length)}).`);
+		} catch (err) {
+			showError(`${name}: ${(err as Error).message}`);
+		} finally {
+			button.disabled = false;
+		}
+	}
+
+	on('download-all', 'click', async () => {
+		if (!file || busy) return;
+		const { doc } = file;
+		const list = savable();
+		if (!list.length) return;
+		if (list.length === 1) {
+			const index = shown.indexOf(list[0]!);
+			const button = document.querySelector<HTMLButtonElement>(`[data-id="${list[0]!.id}"] [data-download]`)!;
+			return saveOne(list[0]!, index, button);
+		}
+		busy = true;
+		job = new AbortController();
+		const { signal } = job;
+		updateControls();
+		clearError();
+		$('cancel').hidden = false;
+		const progress = $<HTMLProgressElement>('progress');
+		progress.value = 0;
+		progress.hidden = false;
+		const entries: ZipEntry[] = [];
+		const failed: string[] = [];
+		try {
+			const codecs = await browserCodecs();
+			for (const [n, image] of list.entries()) {
+				if (signal.aborted) break;
+				setVal('status', `Saving image ${n + 1} of ${list.length}…`);
+				progress.value = n / list.length;
+				await pause();
+				const name = names[shown.indexOf(image)]!;
+				try {
+					entries.push({ name, data: await extractImage(doc, image, codecs, encodePng) });
+				} catch {
+					failed.push(name);
+				}
+			}
+			if (signal.aborted) {
+				setVal('status', 'Cancelled.');
+				return;
+			}
+			const zip = createZip(entries);
+			const zipName = `${base()}-images.zip`;
+			download(zipName, toBlob(zip, 'application/zip'));
+			setVal('status', `Saved ${entries.length} images in ${zipName} (${formatBytes(zip.length)}).`);
+			if (failed.length)
+				showError(
+					`${failed.length} image${failed.length === 1 ? " couldn't" : "s couldn't"} be read and ${failed.length === 1 ? 'was' : 'were'} left out: ${failed.join(', ')}.`,
+				);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			job = undefined;
+			$('cancel').hidden = true;
+			progress.hidden = true;
+			updateControls();
+		}
+	});
+
+	on('cancel', 'click', () => job?.abort());
+
+	// ----- Opening -----
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked || busy) return;
+		clearError();
+		setVal('status', 'Looking for images…');
+		try {
+			const bytes = await readBytes(picked);
+			const doc = await loadPdf(bytes);
+			const scan = findImages(doc);
+			file = { name: picked.name, doc, scan };
+			const info = $('file-info');
+			info.textContent = `${picked.name} · ${pages(scan.pageCount)} · ${formatBytes(picked.size)}`;
+			info.hidden = false;
+			setVal('status', '');
+			$('editor').hidden = false;
+			render();
+			if (files.length > 1) showError('This tool works on one PDF at a time — using the first file.');
+		} catch (err) {
+			setVal('status', '');
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	persist('pdf-extract-images', ['min-size']);
+	on('min-size', 'change', render);
+	onFiles('drop', (files) => void open(files));
+</script>
