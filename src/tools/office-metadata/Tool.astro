@@ -1,0 +1,434 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import meta from './meta';
+import { GROUPS } from './logic';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept={meta.accepts!.join(',')}
+		multiple
+		label="Choose documents"
+		hint="or drop Word, Excel, PowerPoint or OpenDocument files anywhere on this page"
+	/>
+
+	<details id="options" class="card p-4" open>
+		<summary class="cursor-pointer select-none text-sm font-semibold">What to remove</summary>
+		<fieldset class="mt-3 flex flex-col gap-3">
+			<legend class="sr-only">What to remove</legend>
+			<div class="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+				{GROUPS.map((group) => (
+					<label class="flex cursor-pointer items-start gap-2 text-sm select-none">
+						<input
+							id={`group-${group.id}`}
+							type="checkbox"
+							checked={group.clean}
+							class="mt-0.5 size-4 shrink-0 cursor-pointer accent-(--accent)"
+						/>
+						<span>
+							{group.label}
+							<span class="block text-xs text-muted">{group.hint}</span>
+						</span>
+					</label>
+				))}
+			</div>
+			<div class="flex flex-wrap gap-2">
+				<Button id="choose-all" size="sm" variant="ghost" icon="list-checks">
+					All
+				</Button>
+				<Button id="choose-defaults" size="sm" variant="ghost" icon="rotate-ccw">
+					Defaults
+				</Button>
+			</div>
+		</fieldset>
+	</details>
+
+	<Notice />
+	<p class="flex items-start gap-2 text-xs text-muted">
+		<Icon name="shield-check" class="mt-px size-4 shrink-0" />
+		<span>
+			Only the hidden information changes: the text, figures and pictures stay exactly as they are. Your
+			documents are cleaned by your browser and never leave this device.
+		</span>
+	</p>
+
+	<div id="summary" class="flex flex-wrap items-center justify-between gap-3" hidden>
+		<p id="summary-text" class="text-sm text-muted"></p>
+		<div class="flex gap-2">
+			<Button id="clear-all" variant="ghost" icon="x">
+				Clear
+			</Button>
+			<Button id="download-all" variant="primary" icon="download">
+				<span id="download-all-label">Download all</span>
+			</Button>
+		</div>
+	</div>
+	<ul id="results" class="flex flex-col gap-3"></ul>
+</div>
+
+<template id="row-template">
+	<li class="card flex flex-col gap-3 p-4">
+		<div class="flex items-start gap-3">
+			<span class="grid size-10 shrink-0 place-items-center rounded-lg border border-line bg-surface-2 text-muted">
+				<span data-kind="unknown">
+					<Icon name="file" class="size-5" />
+				</span>
+				<span data-kind="text" hidden>
+					<Icon name="file-text" class="size-5" />
+				</span>
+				<span data-kind="sheet" hidden>
+					<Icon name="file-spreadsheet" class="size-5" />
+				</span>
+				<span data-kind="slides" hidden>
+					<Icon name="presentation" class="size-5" />
+				</span>
+			</span>
+			<div class="min-w-0 flex-1">
+				<p data-name class="font-semibold break-all"></p>
+				<p data-sizes class="text-xs text-muted"></p>
+			</div>
+			<button type="button" class="btn btn-sm" data-download disabled>
+				<Icon name="download" class="size-3.5" /> Download
+			</button>
+			<button type="button" class="btn btn-ghost btn-sm" data-remove aria-label="Remove">
+				<Icon name="x" class="size-3.5" />
+			</button>
+		</div>
+		<p data-working class="flex items-center gap-2 text-sm text-muted" role="status">
+			<Icon name="loader-circle" class="size-4 shrink-0 animate-spin" />
+			<span data-working-text>Reading…</span>
+		</p>
+		<p data-status class="flex items-start gap-2 text-sm" hidden>
+			<Icon name="circle-check" class="mt-0.5 size-4 shrink-0 text-success" />
+			<span data-status-text></span>
+		</p>
+		<ul data-warnings class="flex flex-col gap-1 text-sm" hidden></ul>
+		<details data-details class="text-sm" hidden>
+			<summary class="cursor-pointer text-muted select-none hover:text-fg" data-details-summary></summary>
+			<div data-groups class="mt-3 flex flex-col gap-4"></div>
+		</details>
+		<p data-error class="flex items-start gap-2 text-sm text-danger" hidden>
+			<Icon name="circle-alert" class="mt-0.5 size-4 shrink-0" />
+			<span data-error-text></span>
+		</p>
+	</li>
+</template>
+
+<template id="warning-template">
+	<li class="flex items-start gap-2">
+		<Icon name="triangle-alert" class="mt-0.5 size-4 shrink-0 text-danger" />
+		<span data-text></span>
+	</li>
+</template>
+
+<script>
+	import { $, checked, download, on, persist, setVal, clearError, showError } from '~/lib/dom';
+	import { formatBytes, uniqueNames } from '~/lib/file-utils';
+	import { onFiles, toBlob } from '~/lib/files';
+	import { createZipBlob } from '~/lib/zip';
+	import { EXTENSIONS, GROUPS, type Format, type Group, type GroupSummary } from './logic';
+	import type { Reply, Request } from './worker';
+
+	/** Larger files are refused: the file and its cleaned copy are both held in memory. */
+	const MAX_BYTES = 500 * 1024 * 1024;
+
+	const MIME: Record<Format, string> = {
+		docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+		xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+		pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+		odt: 'application/vnd.oasis.opendocument.text',
+		ods: 'application/vnd.oasis.opendocument.spreadsheet',
+		odp: 'application/vnd.oasis.opendocument.presentation',
+	};
+	const KIND: Record<Format, string> = {
+		docx: 'text',
+		odt: 'text',
+		xlsx: 'sheet',
+		ods: 'sheet',
+		pptx: 'slides',
+		odp: 'slides',
+	};
+
+	interface Cleaned {
+		blob: Blob;
+		removed: number;
+		pseudonyms: Map<string, string>;
+		left: string[];
+	}
+
+	interface Item {
+		id: number;
+		file: File;
+		el: HTMLLIElement;
+		state: 'reading' | 'cleaning' | 'done' | 'error';
+		format?: Format;
+		groups: GroupSummary[];
+		warnings: string[];
+		/** The latest cleaning asked for; older answers are ignored. */
+		seq: number;
+		result?: Cleaned;
+		error?: string;
+	}
+
+	const items: Item[] = [];
+	let nextId = 1;
+	let nextSeq = 1;
+	let worker: Worker | null = null;
+	const list = $('results');
+	const template = $<HTMLTemplateElement>('row-template');
+	const warningTemplate = $<HTMLTemplateElement>('warning-template');
+	const groupIds = GROUPS.map((g) => `group-${g.id}`);
+
+	const part = <T extends HTMLElement = HTMLElement>(el: HTMLElement, name: string) =>
+		el.querySelector<T>(`[data-${name}]`)!;
+	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+	const chosen = (): Group[] => GROUPS.filter((g) => checked(`group-${g.id}`)).map((g) => g.id);
+
+	// ----- Worker -----
+
+	function send(request: Request): void {
+		if (!worker) {
+			worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+			worker.onmessage = (event: MessageEvent<Reply>) => receive(event.data);
+			worker.onerror = () => {
+				// The worker stopped (usually out of memory) and forgot every document it held.
+				worker?.terminate();
+				worker = null;
+				for (const item of items) {
+					if (item.state === 'error') continue;
+					item.state = 'error';
+					item.result = undefined;
+					item.error = 'Something went wrong while cleaning this file. Remove it and add it again.';
+					renderItem(item);
+				}
+				renderSummary();
+			};
+		}
+		worker.postMessage(request);
+	}
+
+	function receive(reply: Reply): void {
+		const item = items.find((i) => i.id === reply.id);
+		if (!item) return;
+		if (reply.type === 'opened') {
+			item.format = reply.format;
+			item.groups = reply.groups;
+			item.warnings = reply.warnings;
+			clean(item);
+			return;
+		}
+		if ('seq' in reply && reply.seq !== item.seq) return;
+		if (reply.type === 'cleaned') {
+			item.state = 'done';
+			item.error = undefined;
+			item.result = {
+				blob: toBlob(reply.bytes, MIME[item.format!]),
+				removed: reply.removed,
+				pseudonyms: new Map(reply.pseudonyms),
+				left: reply.left,
+			};
+		} else {
+			item.state = 'error';
+			item.result = undefined;
+			item.error = reply.message;
+		}
+		renderItem(item);
+		renderSummary();
+	}
+
+	function clean(item: Item): void {
+		item.state = 'cleaning';
+		item.seq = nextSeq++;
+		send({ type: 'clean', id: item.id, seq: item.seq, groups: chosen() });
+		renderItem(item);
+		renderSummary();
+	}
+
+	// ----- Rendering -----
+
+	function renderItem(item: Item): void {
+		const { el, file, format, state, result } = item;
+		part(el, 'name').textContent = file.name;
+		for (const icon of el.querySelectorAll<HTMLElement>('[data-kind]')) {
+			icon.hidden = icon.dataset.kind !== (format ? KIND[format] : 'unknown');
+		}
+		const sizes = [format ? EXTENSIONS[format] : '', formatBytes(file.size)];
+		if (result && result.blob.size !== file.size) sizes[1] += ` → ${formatBytes(result.blob.size)}`;
+		part(el, 'sizes').textContent = sizes.filter(Boolean).join(' · ');
+
+		part<HTMLButtonElement>(el, 'download').disabled = !result || state !== 'done';
+		part(el, 'working').hidden = state !== 'reading' && state !== 'cleaning';
+		part(el, 'working-text').textContent = state === 'reading' ? 'Reading…' : 'Cleaning…';
+		part(el, 'error').hidden = state !== 'error';
+		part(el, 'error-text').textContent = item.error ?? '';
+
+		const warnings = part(el, 'warnings');
+		warnings.hidden = item.warnings.length === 0 || state === 'error';
+		warnings.replaceChildren(
+			...item.warnings.map((text) => {
+				const li = warningTemplate.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+				part(li, 'text').textContent = text;
+				return li;
+			}),
+		);
+
+		const status = part(el, 'status');
+		status.hidden = state !== 'done';
+		if (result) {
+			const icon = status.querySelector('svg')!;
+			icon.classList.toggle('text-success', result.left.length === 0);
+			icon.classList.toggle('text-danger', result.left.length > 0);
+			part(el, 'status-text').textContent = statusText(item, result);
+		}
+		renderGroups(item);
+	}
+
+	function statusText(item: Item, result: Cleaned): string {
+		if (result.left.length) {
+			return `The cleaned copy still holds some of what it should not: ${result.left.join(', ')}. Please don't rely on it.`;
+		}
+		if (item.groups.length === 0) return 'No hidden personal information found.';
+		if (chosen().length === 0) return 'Nothing is chosen under “What to remove”, so the file is unchanged.';
+		const replaced = result.pseudonyms.size;
+		const { removed } = result;
+		if (!removed && !replaced) return 'None of the chosen information was found, so the file is unchanged.';
+		const done = [];
+		if (removed) done.push(`${plural(removed, 'detail')} removed`);
+		if (replaced) done.push(`${plural(replaced, 'name')} replaced`);
+		return `${done.join(', ')}. Checked: the cleaned copy holds none of it.`;
+	}
+
+	function renderGroups(item: Item): void {
+		const box = part(item.el, 'groups');
+		part(item.el, 'details').hidden = item.groups.length === 0 || item.state === 'error';
+		part(item.el, 'details-summary').textContent =
+			`What it holds: ${plural(item.groups.length, 'kind')} of hidden information`;
+		const groups = new Set(chosen());
+		const sections: HTMLElement[] = [];
+		for (const summary of item.groups) {
+			const group = GROUPS.find((g) => g.id === summary.group)!;
+			const section = document.createElement('section');
+			section.className = 'flex flex-col gap-2';
+			const heading = document.createElement('h3');
+			heading.className = 'flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold';
+			heading.append(group.label);
+			const chip = document.createElement('span');
+			const cleaning = groups.has(group.id);
+			chip.className = cleaning ? 'chip border-success/40 text-success' : 'chip';
+			chip.textContent = cleaning ? group.action.charAt(0).toUpperCase() + group.action.slice(1) : 'Kept';
+			heading.append(chip);
+			const dl = document.createElement('dl');
+			dl.className = 'kv';
+			for (const row of summary.rows) {
+				const dt = document.createElement('dt');
+				dt.textContent = row.label;
+				const dd = document.createElement('dd');
+				let value = row.value;
+				const pseudonym =
+					cleaning && group.id === 'reviewers' ? item.result?.pseudonyms.get(row.value) : undefined;
+				if (pseudonym) value += ` → ${pseudonym}`;
+				if (row.count > 1) value += ` (×${row.count})`;
+				dd.textContent = value;
+				dl.append(dt, dd);
+			}
+			section.append(heading, dl);
+			if (summary.more) {
+				const more = document.createElement('p');
+				more.className = 'text-xs text-muted';
+				more.textContent = `and ${summary.more} more`;
+				section.append(more);
+			}
+			sections.push(section);
+		}
+		box.replaceChildren(...sections);
+	}
+
+	function renderSummary(): void {
+		$('summary').hidden = items.length === 0;
+		const done = items.filter((i) => i.state === 'done');
+		const busy = items.some((i) => i.state === 'reading' || i.state === 'cleaning');
+		const parts = [plural(items.length, 'file')];
+		const failed = items.filter((i) => i.state === 'error').length;
+		if (done.length) parts.push(`${done.length} cleaned`);
+		if (failed) parts.push(`${failed} could not be cleaned`);
+		setVal('summary-text', parts.join(' · '));
+		$<HTMLButtonElement>('download-all').disabled = busy || done.length === 0;
+		setVal('download-all-label', done.length > 1 ? 'Download all (.zip)' : 'Download');
+	}
+
+	// ----- Files -----
+
+	function removeItem(item: Item): void {
+		send({ type: 'forget', id: item.id });
+		item.el.remove();
+		items.splice(items.indexOf(item), 1);
+		renderSummary();
+	}
+
+	function addFiles(files: File[]): void {
+		clearError();
+		const tooBig = files.filter((f) => f.size > MAX_BYTES);
+		if (tooBig.length) showError(`Skipped ${tooBig.map((f) => f.name).join(', ')}: larger than 500 MB.`);
+		const accepted = files.filter((f) => f.size <= MAX_BYTES);
+		// Show the details straight away for a single document; for several, the list stays short.
+		const open = accepted.length === 1 && items.length === 0;
+		for (const file of accepted) {
+			const el = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+			part<HTMLDetailsElement>(el, 'details').open = open;
+			const item: Item = { id: nextId++, file, el, state: 'reading', groups: [], warnings: [], seq: 0 };
+			part(el, 'download').addEventListener('click', () => {
+				if (item.result) download(file.name, item.result.blob);
+			});
+			part(el, 'remove').addEventListener('click', () => removeItem(item));
+			part(el, 'remove').setAttribute('aria-label', `Remove ${file.name}`);
+			list.append(el);
+			items.push(item);
+			renderItem(item);
+			send({ type: 'open', id: item.id, file });
+		}
+		renderSummary();
+	}
+
+	let settingAll = false;
+
+	function optionsChanged(): void {
+		if (settingAll) return;
+		for (const item of items) if (item.format) clean(item);
+	}
+
+	function setGroups(pick: (clean: boolean) => boolean): void {
+		settingAll = true;
+		for (const group of GROUPS) {
+			const box = $<HTMLInputElement>(`group-${group.id}`);
+			box.checked = pick(group.clean);
+			// Lets persist() save the choice.
+			box.dispatchEvent(new Event('change', { bubbles: true }));
+		}
+		settingAll = false;
+		optionsChanged();
+	}
+
+	persist('office-metadata', groupIds);
+	onFiles('drop', addFiles);
+	for (const id of groupIds) on(id, 'change', optionsChanged);
+	on('choose-all', 'click', () => setGroups(() => true));
+	on('choose-defaults', 'click', () => setGroups((clean) => clean));
+	on('clear-all', 'click', () => {
+		for (const item of [...items]) removeItem(item);
+		clearError();
+	});
+	on('download-all', 'click', async () => {
+		const done = items.filter((i) => i.state === 'done' && i.result);
+		if (done.length === 1) {
+			download(done[0]!.file.name, done[0]!.result!.blob);
+			return;
+		}
+		const names = uniqueNames(done.map((i) => i.file.name));
+		const zip = await createZipBlob(done.map((i, n) => ({ name: names[n]!, data: i.result!.blob })));
+		download('cleaned-documents.zip', zip);
+	});
+</script>

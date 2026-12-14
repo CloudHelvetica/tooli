@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { concatBytes, crc32, createZip } from './zip';
+import { bytesSource, extract, readZip } from './unzip';
+import { concatBytes, crc32, crc32Blob, createZip, createZipBlob, deflate } from './zip';
 
 const text = (s: string) => new TextEncoder().encode(s);
 
@@ -65,10 +66,54 @@ describe('createZip', () => {
 	});
 });
 
+describe('createZipBlob', () => {
+	const date = new Date(2024, 4, 17, 13, 45, 30);
+	const big = new Uint8Array(300_000).map((_, i) => (i * 7) & 0xff);
+
+	it('writes the same archive as createZip, from Blobs', async () => {
+		const entries = [
+			{ name: 'a.txt', data: text('hello'), date },
+			{ name: 'big.bin', data: big, date },
+		];
+		const fractions: number[] = [];
+		const blob = await createZipBlob(
+			entries.map((e) => ({ ...e, data: new Blob([e.data]) })),
+			(f) => fractions.push(f),
+		);
+		expect(blob.type).toBe('application/zip');
+		expect(new Uint8Array(await blob.arrayBuffer())).toEqual(createZip(entries));
+		expect(fractions.at(-1)).toBe(1);
+	});
+
+	it('computes a Blob’s CRC in chunks', async () => {
+		expect(await crc32Blob(new Blob([big]))).toBe(crc32(big));
+	});
+});
+
 describe('concatBytes', () => {
 	it('joins arrays', () => {
 		expect([...concatBytes([new Uint8Array([1, 2]), new Uint8Array(), new Uint8Array([3])])]).toEqual([
 			1, 2, 3,
 		]);
+	});
+});
+
+describe('deflated entries', () => {
+	it('writes deflated data when it is smaller, and stored data otherwise', async () => {
+		const xml = text('<row><c>1</c></row>'.repeat(500));
+		const tiny = text('ab');
+		const zip = createZip([
+			{ name: 'big.xml', data: xml, deflated: await deflate(xml) },
+			{ name: 'tiny.txt', data: tiny, deflated: await deflate(tiny) },
+		]);
+		expect(zip.length).toBeLessThan(xml.length / 10);
+		const source = bytesSource(zip);
+		const { items } = await readZip(source);
+		expect(items.map((i) => [i.name, i.method, i.size])).toEqual([
+			['big.xml', 8, xml.length],
+			['tiny.txt', 0, 2],
+		]);
+		expect(await extract(source, items[0]!)).toEqual(xml);
+		expect(await extract(source, items[1]!)).toEqual(tiny);
 	});
 });

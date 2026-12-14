@@ -1,0 +1,472 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import { ALGORITHMS, DIGITS, PERIODS } from './logic';
+---
+
+<div class="tool-stack">
+	<section
+		id="scan"
+		class="card flex flex-col gap-3 p-4 transition-colors data-dragging:border-accent data-dragging:bg-accent-soft"
+		aria-label="Secret"
+	>
+		<div class="flex flex-col gap-1.5">
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<label class="label" for="secret">
+					Setup key or otpauth:// link
+				</label>
+				<div class="flex items-center gap-1">
+					<input id="scan-input" type="file" accept="image/*" class="peer sr-only" />
+					<label
+						for="scan-input"
+						class="btn btn-ghost btn-sm cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-accent"
+					>
+						<Icon name="scan-qr-code" class="size-3.5" /> Read a QR code image
+					</label>
+					<button type="button" class="btn btn-ghost btn-sm" data-paste="secret">
+						<Icon name="clipboard-paste" class="size-3.5" /> Paste
+					</button>
+				</div>
+			</div>
+			<div class="flex gap-2">
+				<input
+					id="secret"
+					type="password"
+					class="input mono"
+					placeholder="JBSW Y3DP EHPK 3PXP or otpauth://totp/…"
+					autocomplete="off"
+					spellcheck="false"
+					autocapitalize="off"
+				/>
+				<Button
+					id="show"
+					icon="eye"
+					class="btn-icon shrink-0"
+					aria-label="Show the secret"
+					aria-pressed="false"
+				/>
+			</div>
+			<p class="text-xs text-muted">
+				You can also paste or drop a screenshot of the QR code anywhere on this page.
+			</p>
+		</div>
+		<Select id="account" label="Account" options={[]} class="max-w-md" />
+	</section>
+	<Notice />
+
+	<section
+		id="result"
+		class="card flex flex-col items-center gap-3 p-6 text-center"
+		aria-labelledby="code-label"
+	>
+		<p id="code-label" class="min-h-5 text-sm font-medium text-muted">
+			Your code will appear here
+		</p>
+		<div class="flex flex-wrap items-center justify-center gap-x-5 gap-y-3">
+			<button
+				type="button"
+				id="code"
+				class="mono cursor-pointer rounded-lg px-2 text-5xl font-semibold tracking-wide tabular-nums text-fg/30 hover:bg-surface-2 sm:text-6xl"
+				aria-live="polite"
+				aria-label="One-time code (click to copy)"
+				title="Copy"
+				disabled
+			>
+				––– –––
+			</button>
+			<div id="countdown" class="flex items-center gap-2" hidden>
+				<svg viewBox="0 0 36 36" class="size-11 -rotate-90" aria-hidden="true">
+					<circle cx="18" cy="18" r="15.5" fill="none" stroke="var(--line)" stroke-width="4"></circle>
+					<circle
+						id="ring"
+						cx="18"
+						cy="18"
+						r="15.5"
+						fill="none"
+						stroke="var(--accent)"
+						stroke-width="4"
+						stroke-linecap="round"
+						stroke-dasharray="97.4"
+						stroke-dashoffset="0"
+					></circle>
+				</svg>
+				<span id="seconds" class="w-10 text-left text-sm font-semibold tabular-nums"></span>
+			</div>
+		</div>
+		<div class="flex flex-wrap items-center justify-center gap-2">
+			<Button id="copy-code" icon="copy" disabled>
+				Copy code
+			</Button>
+			<Button id="next-counter" icon="plus" hidden>
+				Next code
+			</Button>
+		</div>
+		<p id="next" class="min-h-5 text-sm text-muted"></p>
+		<p id="clock" class="text-xs text-muted"></p>
+	</section>
+
+	<section class="card flex flex-col gap-3 p-4" aria-labelledby="settings-title">
+		<div class="flex flex-wrap items-baseline justify-between gap-2">
+			<h2 id="settings-title" class="text-sm font-semibold">
+				Code settings
+			</h2>
+			<p class="text-xs text-muted">Set by otpauth:// links; most services use the defaults.</p>
+		</div>
+		<div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+			<Select
+				id="type"
+				label="Type"
+				value="totp"
+				options={[
+					{ value: 'totp', label: 'Time-based' },
+					{ value: 'hotp', label: 'Counter-based' },
+				]}
+			/>
+			<Select
+				id="algorithm"
+				label="Algorithm"
+				value="SHA1"
+				options={ALGORITHMS.map((a) => ({ value: a, label: a.replace('SHA', 'SHA-') }))}
+			/>
+			<Select id="digits" label="Digits" value="6" options={DIGITS.map((d) => String(d))} />
+			<Select
+				id="period"
+				label="New code every"
+				value="30"
+				options={PERIODS.map((p) => ({ value: String(p), label: `${p} seconds` }))}
+			/>
+			<Input id="counter" label="Counter" type="number" min="0" step="1" value="0" />
+		</div>
+	</section>
+
+	<section class="card flex flex-col gap-4 p-4" aria-labelledby="new-title">
+		<div class="flex flex-col gap-1">
+			<h2 id="new-title" class="text-sm font-semibold">
+				Create a new 2FA secret
+			</h2>
+			<p class="text-sm text-muted">
+				For your own app or server: a random 160-bit secret with the settings every authenticator app supports
+				(SHA-1, 6 digits, every 30 seconds).
+			</p>
+		</div>
+		<div class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+			<Input id="new-issuer" label="Service name" placeholder="My App" />
+			<Input id="new-account" label="Account" placeholder="jane@example.com" />
+			<Button id="generate" variant="primary" icon="dices">
+				Generate secret
+			</Button>
+		</div>
+		<div id="new" class="grid gap-4 sm:grid-cols-[auto_1fr]" hidden>
+			<!-- Always black on white, whatever the theme: phone cameras need the contrast. -->
+			<div class="w-fit self-start rounded-lg border border-line bg-white p-2">
+				<svg
+					id="new-qr"
+					role="img"
+					aria-label="QR code of the otpauth link"
+					xmlns="http://www.w3.org/2000/svg"
+					shape-rendering="crispEdges"
+					class="block size-48"
+				></svg>
+			</div>
+			<div class="flex min-w-0 flex-col gap-3">
+				<Input id="new-secret" label="Setup key" readonly mono copy />
+				<Input id="new-link" label="otpauth:// link" readonly mono copy />
+				<div class="flex flex-wrap gap-2">
+					<Button id="new-svg" size="sm" icon="download">
+						Download QR code (SVG)
+					</Button>
+					<Button id="new-try" size="sm" icon="timer">
+						Show its codes above
+					</Button>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<Notice
+		id="note"
+		variant="info"
+		text="Codes are worked out on this device from the secret and this device’s clock, so make sure the clock is right. The secret never leaves this page and isn’t saved: close the tab and it’s gone."
+	/>
+</div>
+
+<script>
+	import { $, clearError, copyText, download, on, setVal, showError, toast, val } from '~/lib/dom';
+	import { onFiles } from '~/lib/files';
+	import { imagePixels } from './image';
+	import {
+		accountLabel,
+		base32Decode,
+		base32Encode,
+		buildOtpauth,
+		DEFAULTS,
+		formatCode,
+		generateSecret,
+		groupSecret,
+		hotp,
+		parseInput,
+		qrPath,
+		qrSvg,
+		readQr,
+		totp,
+		type Algorithm,
+		type OtpAccount,
+	} from './logic';
+
+	const RING = 97.4;
+	let accounts: OtpAccount[] = [];
+	let current: OtpAccount | null = null;
+	let shown = '';
+	let newLink = '';
+
+	const field = (id: string) => $<HTMLInputElement | HTMLSelectElement>(id);
+	const fireChange = (id: string) => field(id).dispatchEvent(new Event('change'));
+
+	/** The account in use, with the settings fields applied. */
+	function active(): OtpAccount | null {
+		if (!current) return null;
+		const counter = Number(val('counter'));
+		return {
+			...current,
+			type: val('type') as OtpAccount['type'],
+			algorithm: val('algorithm') as Algorithm,
+			digits: Number(val('digits')),
+			period: Number(val('period')),
+			counter: Number.isSafeInteger(counter) && counter >= 0 ? counter : 0,
+		};
+	}
+
+	function readSecret(): void {
+		const text = val('secret');
+		const select = $<HTMLSelectElement>('account');
+		accounts = [];
+		current = null;
+		if (!text.trim()) {
+			clearError();
+			select.closest('div')!.hidden = true;
+			render();
+			return;
+		}
+		try {
+			accounts = parseInput(text, {
+				type: val('type') as OtpAccount['type'],
+				algorithm: val('algorithm') as Algorithm,
+				digits: Number(val('digits')),
+				period: Number(val('period')),
+				counter: Number(val('counter')) || 0,
+			});
+			clearError();
+		} catch (err) {
+			showError((err as Error).message);
+		}
+		select.replaceChildren(
+			...accounts.map((account, i) => {
+				const option = document.createElement('option');
+				option.value = String(i);
+				option.textContent = accountLabel(account) || `Account ${i + 1}`;
+				return option;
+			}),
+		);
+		select.closest('div')!.hidden = accounts.length < 2;
+		if (accounts.length > 1) toast(`${accounts.length} accounts in this export: pick one below the key`);
+		choose(0, /^otpauth/i.test(text.trim()));
+	}
+
+	/** Use account `index`; links set the settings fields, plain keys keep them. */
+	function choose(index: number, fromLink: boolean): void {
+		current = accounts[index] ?? null;
+		if (current && fromLink) {
+			const values: Record<string, string> = {
+				type: current.type,
+				algorithm: current.algorithm,
+				digits: String(current.digits),
+				period: String(current.period),
+				counter: String(current.counter),
+			};
+			for (const [id, value] of Object.entries(values)) {
+				// Periods other than the listed ones (e.g. 15 s) get their own option.
+				if (id === 'period' && ![...$<HTMLSelectElement>('period').options].some((o) => o.value === value)) {
+					const option = document.createElement('option');
+					option.value = value;
+					option.textContent = `${value} seconds`;
+					$<HTMLSelectElement>('period').append(option);
+				}
+				field(id).value = value;
+			}
+		}
+		render();
+	}
+
+	function render(): void {
+		const account = active();
+		const hotpMode = val('type') === 'hotp';
+		$('countdown').hidden = !account || hotpMode;
+		$('next-counter').hidden = !account || !hotpMode;
+		field('period').closest('div')!.classList.toggle('opacity-50', hotpMode);
+		field('period').disabled = hotpMode;
+		field('counter').closest('div')!.classList.toggle('opacity-50', !hotpMode);
+		field('counter').disabled = !hotpMode;
+		const codeButton = $<HTMLButtonElement>('code');
+		codeButton.disabled = !account;
+		$<HTMLButtonElement>('copy-code').disabled = !account;
+		codeButton.classList.toggle('text-fg/30', !account);
+		if (!account) {
+			shown = '';
+			codeButton.textContent = '––– –––';
+			setVal('code-label', 'Your code will appear here');
+			setVal('next', '');
+			setVal('clock', '');
+			return;
+		}
+		setVal('code-label', accountLabel(account) || (hotpMode ? 'Counter-based code' : 'Time-based code'));
+		tick();
+	}
+
+	/** Refresh the time-based code and countdown. */
+	function tick(): void {
+		const account = active();
+		if (!account) return;
+		const codeButton = $('code');
+		if (account.type === 'hotp') {
+			shown = hotp(account.secret, account.counter, account.algorithm, account.digits);
+			codeButton.textContent = formatCode(shown);
+			setVal(
+				'next',
+				`Counter ${account.counter}. Use “Next code” after each code you use, like the app would.`,
+			);
+			setVal('clock', '');
+			return;
+		}
+		const now = Date.now();
+		const { code, remaining } = totp(account.secret, now, account);
+		shown = code;
+		if (codeButton.textContent !== formatCode(code)) codeButton.textContent = formatCode(code);
+		const next = totp(account.secret, now + account.period * 1000, account).code;
+		setVal('next', `Next code: ${formatCode(next)}`);
+		const seconds = Math.ceil(remaining);
+		setVal('seconds', `${seconds} s`);
+		const ring = $('ring');
+		ring.setAttribute('stroke-dashoffset', String(RING * (1 - remaining / account.period)));
+		ring.setAttribute('stroke', seconds <= 5 ? 'var(--danger)' : 'var(--accent)');
+		const time = new Date(now);
+		setVal(
+			'clock',
+			`This device’s clock: ${time.toLocaleTimeString()} (${time.toISOString().slice(11, 19)} UTC)`,
+		);
+	}
+
+	async function readImage(files: File[]): Promise<void> {
+		const image = files.find((f) => f.type.startsWith('image/'));
+		if (!image) {
+			showError('Choose an image of the QR code (PNG, JPEG or a screenshot).');
+			return;
+		}
+		try {
+			const { data, width, height } = await imagePixels(image);
+			const text = readQr(data, width, height);
+			if (!text) {
+				showError(
+					'No QR code was found in this image. Crop it closer to the code, or type the setup key instead.',
+				);
+				return;
+			}
+			if (!/^otpauth(-migration)?:/i.test(text)) {
+				showError(
+					`This QR code isn’t a 2FA setup code: it says “${text.slice(0, 80)}${text.length > 80 ? '…' : ''}”.`,
+				);
+				return;
+			}
+			setVal('secret', text);
+			readSecret();
+			toast('QR code read');
+		} catch (err) {
+			showError((err as Error).message);
+		}
+	}
+
+	// ----- New secret -----
+
+	function makeNew(): void {
+		const secret = generateSecret();
+		const account: OtpAccount = {
+			...DEFAULTS,
+			secret: base32Decode(secret),
+			issuer: val('new-issuer').trim(),
+			account: val('new-account').trim(),
+		};
+		newLink = buildOtpauth(account);
+		setVal('new-secret', groupSecret(base32Encode(account.secret)));
+		setVal('new-link', newLink);
+		const { path, size } = qrPath(newLink);
+		const svg = $('new-qr');
+		svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+		const ns = 'http://www.w3.org/2000/svg';
+		const background = document.createElementNS(ns, 'rect');
+		background.setAttribute('width', String(size));
+		background.setAttribute('height', String(size));
+		background.setAttribute('fill', '#fff');
+		const modules = document.createElementNS(ns, 'path');
+		modules.setAttribute('d', path);
+		modules.setAttribute('fill', '#000');
+		svg.replaceChildren(background, modules);
+		$('new').hidden = false;
+	}
+
+	// ----- Wiring -----
+
+	on('secret', 'input', readSecret);
+	on('account', 'change', () => choose(Number(val('account')), true));
+	for (const id of ['type', 'algorithm', 'digits', 'period', 'counter']) {
+		on(id, 'change', render);
+		on(id, 'input', render);
+	}
+	on('show', 'click', () => {
+		const button = $('show');
+		const showing = button.getAttribute('aria-pressed') !== 'true';
+		button.setAttribute('aria-pressed', String(showing));
+		$<HTMLInputElement>('secret').type = showing ? 'text' : 'password';
+	});
+	const copyCode = () => shown && void copyText(shown, 'Code copied');
+	on('code', 'click', copyCode);
+	on('copy-code', 'click', copyCode);
+	on('next-counter', 'click', () => {
+		setVal('counter', String((Number(val('counter')) || 0) + 1));
+		fireChange('counter');
+	});
+	on('generate', 'click', makeNew);
+	for (const id of ['new-issuer', 'new-account']) {
+		// Keep the link and QR code in step with the names, with the same secret.
+		on(id, 'input', () => {
+			if ($('new').hidden) return;
+			const secret = base32Decode(val('new-secret'));
+			newLink = buildOtpauth({
+				...DEFAULTS,
+				secret,
+				issuer: val('new-issuer').trim(),
+				account: val('new-account').trim(),
+			});
+			setVal('new-link', newLink);
+			const { path, size } = qrPath(newLink);
+			$('new-qr').setAttribute('viewBox', `0 0 ${size} ${size}`);
+			$('new-qr').querySelector('rect')!.setAttribute('width', String(size));
+			$('new-qr').querySelector('rect')!.setAttribute('height', String(size));
+			$('new-qr').querySelector('path')!.setAttribute('d', path);
+		});
+	}
+	on('new-svg', 'click', () => newLink && download('2fa-qr-code.svg', qrSvg(newLink), 'image/svg+xml'));
+	on('new-try', 'click', () => {
+		setVal('secret', newLink);
+		readSecret();
+		$('result').scrollIntoView({ behavior: 'smooth', block: 'center' });
+	});
+
+	$<HTMLSelectElement>('account').closest('div')!.hidden = true;
+	onFiles('scan', (files) => void readImage(files));
+	render();
+	setInterval(() => {
+		if (current && val('type') === 'totp' && !document.hidden) tick();
+	}, 250);
+</script>

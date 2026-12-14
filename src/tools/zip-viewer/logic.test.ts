@@ -26,6 +26,8 @@ function item(name: string, size = 10, compressedSize = size): ZipItem {
 		comment: '',
 		offset: 0,
 		unsafe: [],
+		flags: 0,
+		record: new Uint8Array(),
 	};
 }
 

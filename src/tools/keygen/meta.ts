@@ -1,0 +1,37 @@
+import { defineTool } from '~/lib/tool';
+
+export default defineTool({
+	title: 'Key & Certificate Generator',
+	description:
+		'Generate SSH keys (Ed25519 or RSA, with an optional passphrase) and X.509 certificates: self-signed certificates and signing requests (CSRs) with alternative names and key usages.',
+	icon: 'key-square',
+	category: 'crypto',
+	keywords: [
+		'ssh-keygen',
+		'ssh',
+		'ed25519',
+		'rsa',
+		'ecdsa',
+		'openssh',
+		'id_ed25519',
+		'id_rsa',
+		'authorized_keys',
+		'x509',
+		'x.509',
+		'csr',
+		'pkcs10',
+		'pkcs8',
+		'self-signed',
+		'certificate',
+		'tls',
+		'ssl',
+		'https',
+		'san',
+		'openssl',
+		'pem',
+		'private key',
+		'public key',
+		'fingerprint',
+	],
+	credits: [{ name: '@noble/hashes', url: 'https://github.com/paulmillr/noble-hashes' }],
+});

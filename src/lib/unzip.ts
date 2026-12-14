@@ -44,6 +44,10 @@ export interface ZipItem {
 	offset: number;
 	/** Reasons this entry's path is unsafe to extract as-is. */
 	unsafe: string[];
+	/** General-purpose flags (bit 3: sizes follow the data in a data descriptor). */
+	flags: number;
+	/** The entry's raw central directory record, for tools that rewrite the archive (see zip-edit). */
+	record: Uint8Array;
 }
 
 export interface ZipArchive {
@@ -326,6 +330,8 @@ export async function readZip(source: ByteSource): Promise<ZipArchive> {
 			comment: decodeName(cd.subarray(nameStart + nameLength + extraLength, next), (flags & 0x0800) !== 0),
 			offset,
 			unsafe,
+			flags,
+			record: cd.subarray(at, next),
 		});
 		at = next;
 	}
