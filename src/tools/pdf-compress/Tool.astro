@@ -1,0 +1,432 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { LEVELS, RESOLUTIONS } from './logic';
+
+const DEFAULT = 'recommended';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+
+	<div id="editor" class="tool-stack" hidden>
+		<section class="card flex flex-col gap-3 p-4" aria-labelledby="space-title">
+			<h2 id="space-title" class="text-sm font-semibold">
+				What takes up space
+			</h2>
+			<div id="bar" class="flex h-3 overflow-hidden rounded-full bg-surface-2" aria-hidden="true"></div>
+			<ul id="parts" class="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2"></ul>
+			<p id="space-hint" class="text-sm text-muted"></p>
+		</section>
+		<Notice
+			id="signed-note"
+			variant="info"
+			text="This PDF is digitally signed. Compressing changes the file, so the signature won't be valid in the compressed copy."
+		/>
+
+		<section class="card flex flex-col gap-4 p-4">
+			<fieldset class="flex flex-col gap-2">
+				<legend class="label mb-1.5">Compression</legend>
+				<div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+					{Object.entries(LEVELS).map(([value, level]) => (
+						<label class="flex cursor-pointer flex-col gap-1 rounded-lg border border-line p-3 transition-colors hover:border-accent/50 has-checked:border-accent has-checked:bg-accent-soft">
+							<span class="flex items-center gap-2 text-sm font-semibold">
+								<input
+									type="radio"
+									name="level-choice"
+									value={value}
+									checked={value === DEFAULT}
+									class="accent-(--accent)"
+								/>
+								{level.label}
+							</span>
+							<span class="text-xs text-muted">{level.hint}</span>
+						</label>
+					))}
+				</div>
+				<input id="level" type="hidden" value={DEFAULT} />
+			</fieldset>
+
+			<div id="image-settings" class="tool-row items-end">
+				<Select
+					id="dpi"
+					label="Image resolution"
+					value={String(LEVELS[DEFAULT].dpi)}
+					class="w-48"
+					options={RESOLUTIONS.map((dpi) => ({
+						value: String(dpi),
+						label: dpi ? `Up to ${dpi} dpi` : 'Keep every pixel',
+					}))}
+				/>
+				<div class="flex w-56 flex-col gap-1.5">
+					<div class="flex items-center justify-between">
+						<label class="label" for="quality">
+							JPEG quality
+						</label>
+						<output id="quality-value" for="quality" class="text-xs font-semibold tabular-nums">
+							{LEVELS[DEFAULT].quality}
+						</output>
+					</div>
+					<input
+						id="quality"
+						type="range"
+						min="30"
+						max="95"
+						step="5"
+						value={String(LEVELS[DEFAULT].quality)}
+						class="h-9 w-full accent-(--accent)"
+					/>
+				</div>
+				<p id="custom-label" class="h-9 text-sm leading-9 text-muted" hidden>
+					Custom settings
+				</p>
+			</div>
+			<Toggle
+				id="extras"
+				label="Also remove hidden extras: XMP metadata, page thumbnails and app data"
+				checked
+			/>
+		</section>
+
+		<div class="tool-row items-center">
+			<Button id="compress" variant="primary" icon="shrink">
+				Compress PDF
+			</Button>
+			<span id="status" class="text-sm text-muted" role="status"></span>
+		</div>
+		<progress id="progress" class="h-1.5 w-full accent-(--accent)" max="1" value="0" hidden></progress>
+
+		<section id="result" class="card flex flex-col gap-3 p-4" hidden aria-live="polite">
+			<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+				<p id="result-size" class="text-2xl font-semibold tabular-nums"></p>
+				<p id="result-change" class="text-sm font-medium"></p>
+			</div>
+			<p id="result-detail" class="text-sm text-muted"></p>
+			<div class="tool-row">
+				<Button id="download" variant="primary" icon="download">
+					Download compressed PDF
+				</Button>
+			</div>
+		</section>
+
+		<section id="compare" class="card flex flex-col gap-3 p-3" hidden>
+			<header class="flex flex-wrap items-center justify-between gap-2">
+				<h2 class="text-sm font-semibold">Before and after</h2>
+				<div class="flex items-center gap-2">
+					<Button id="prev" variant="ghost" size="sm" icon="chevron-left" aria-label="Previous page" />
+					<span id="compare-label" class="text-xs text-muted tabular-nums"></span>
+					<Button id="next" variant="ghost" size="sm" icon="chevron-right" aria-label="Next page" />
+				</div>
+			</header>
+			<div class="grid gap-3 sm:grid-cols-2">
+				<figure class="flex min-w-0 flex-col gap-1.5">
+					<figcaption class="text-xs font-medium text-muted">Original</figcaption>
+					<canvas id="before" class="h-auto w-full bg-white shadow-sm ring-1 ring-line"></canvas>
+				</figure>
+				<figure class="flex min-w-0 flex-col gap-1.5">
+					<figcaption class="text-xs font-medium text-muted">Compressed</figcaption>
+					<canvas id="after" class="h-auto w-full bg-white shadow-sm ring-1 ring-line"></canvas>
+				</figure>
+			</div>
+		</section>
+
+		<Notice
+			id="note"
+			variant="info"
+			text="Text and drawings stay exactly as they are: only images are resized or re-encoded, and duplicate or wasted data removed. Scanned pages are images, so they shrink the most."
+		/>
+	</div>
+</div>
+
+<script>
+	import { $, checked, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, sizeChange, splitName } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { loadPdf, pages } from '~/lib/pdf';
+	import { closePdf, openPdf, renderPage, type PDFDocumentProxy } from '~/lib/pdf-render';
+	import { canvasCodec } from './codec';
+	import {
+		breakdown,
+		compressPdf,
+		describeResult,
+		LEVELS,
+		type Breakdown,
+		type CompressOptions,
+		type Level,
+	} from './logic';
+
+	let file: { name: string; bytes: Uint8Array; pageCount: number; info: Breakdown } | null = null;
+	let output: { bytes: Uint8Array; name: string } | null = null;
+	let busy = false;
+	/** PDF.js documents for the before/after view, and the page it shows. */
+	let views: { before: PDFDocumentProxy; after: PDFDocumentProxy } | null = null;
+	let shown = 0;
+
+	const radios = () => [...document.querySelectorAll<HTMLInputElement>('input[name=level-choice]')];
+	const isLevel = (value: string): value is Level => value in LEVELS;
+
+	function options(): CompressOptions {
+		const level = val('level');
+		const lossless = level === 'lossless';
+		return {
+			images: !lossless,
+			dpi: Number(val('dpi')),
+			quality: Number(val('quality')),
+			removeExtras: checked('extras'),
+		};
+	}
+
+	/** Show the chosen level, or "custom" when the image settings were changed by hand. */
+	function showLevel(): void {
+		const level = val('level');
+		for (const radio of radios()) radio.checked = radio.value === level;
+		$('custom-label').hidden = isLevel(level);
+		$('image-settings').classList.toggle('opacity-50', level === 'lossless');
+		$<HTMLSelectElement>('dpi').disabled = level === 'lossless';
+		$<HTMLInputElement>('quality').disabled = level === 'lossless';
+		setVal('quality-value', val('quality'));
+	}
+
+	function setLevel(level: string): void {
+		const input = $<HTMLInputElement>('level');
+		input.value = level;
+		input.dispatchEvent(new Event('change'));
+		if (isLevel(level)) {
+			$<HTMLSelectElement>('dpi').value = String(LEVELS[level].dpi);
+			$<HTMLInputElement>('quality').value = String(LEVELS[level].quality);
+			for (const id of ['dpi', 'quality']) $(id).dispatchEvent(new Event('change'));
+		}
+		showLevel();
+		stale();
+	}
+
+	/** Settings changed: the last result no longer matches them. */
+	function stale(): void {
+		output = null;
+		$('result').hidden = true;
+		$('compare').hidden = true;
+		void closeViews();
+	}
+
+	async function closeViews(): Promise<void> {
+		const old = views;
+		views = null;
+		if (old) await Promise.all([closePdf(old.before), closePdf(old.after)]);
+	}
+
+	// ----- What takes up space -----
+
+	const PARTS: { key: keyof Breakdown | 'images' | 'fonts'; label: string; color: string }[] = [
+		{ key: 'images', label: 'Images', color: 'bg-accent' },
+		{ key: 'fonts', label: 'Fonts', color: 'bg-sky-500' },
+		{ key: 'content', label: 'Page content and drawings', color: 'bg-amber-500' },
+		{ key: 'extras', label: 'Metadata and thumbnails', color: 'bg-rose-400' },
+		{ key: 'other', label: 'Structure, bookmarks and other data', color: 'bg-muted/40' },
+	];
+
+	function showBreakdown(info: Breakdown): void {
+		const sizeOf = (key: string): number => {
+			const value = info[key as keyof Breakdown];
+			return typeof value === 'number' ? value : (value as { bytes: number }).bytes;
+		};
+		const total = Math.max(1, info.total);
+		const bar = $('bar');
+		const list = $('parts');
+		bar.replaceChildren();
+		list.replaceChildren();
+		for (const part of PARTS) {
+			const bytes = sizeOf(part.key);
+			if (!bytes) continue;
+			const share = bytes / total;
+			const segment = document.createElement('span');
+			segment.className = part.color;
+			segment.style.width = `${share * 100}%`;
+			bar.append(segment);
+			const row = document.createElement('li');
+			row.className = 'flex items-center gap-2';
+			const dot = document.createElement('span');
+			dot.className = `size-2.5 shrink-0 rounded-full ${part.color}`;
+			const label = document.createElement('span');
+			label.className = 'flex-1';
+			label.textContent =
+				part.key === 'images' || part.key === 'fonts'
+					? `${part.label} (${(info[part.key] as { count: number }).count})`
+					: part.label;
+			const size = document.createElement('span');
+			size.className = 'tabular-nums text-muted';
+			size.textContent = `${formatBytes(bytes)} · ${share < 0.01 ? '<1' : Math.round(share * 100)}%`;
+			row.append(dot, label, size);
+			list.append(row);
+		}
+		const imageShare = info.images.bytes / total;
+		setVal(
+			'space-hint',
+			info.compressible && imageShare > 0.3
+				? `Images are ${Math.round(imageShare * 100)}% of this file: choose a level that shrinks them to save the most.`
+				: info.images.count && !info.compressible
+					? "This PDF's images are in formats this tool keeps as they are (such as CMYK or JPEG 2000)."
+					: !info.images.count
+						? 'There are no images to shrink, so savings come from removing duplicate and wasted data.'
+						: '',
+		);
+		$('signed-note').hidden = !info.signed;
+	}
+
+	// ----- Opening and compressing -----
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked || busy) return;
+		clearError();
+		stale();
+		try {
+			const bytes = await readBytes(picked);
+			const doc = await loadPdf(bytes);
+			const info = breakdown(doc, bytes.length);
+			file = { name: picked.name, bytes, pageCount: doc.getPageCount(), info };
+			const fileInfo = $('file-info');
+			fileInfo.textContent = `${picked.name} · ${pages(file.pageCount)} · ${formatBytes(picked.size)}`;
+			fileInfo.hidden = false;
+			setVal('status', '');
+			showBreakdown(info);
+			$('editor').hidden = false;
+			if (files.length > 1) showError('This tool works on one PDF at a time — using the first file.');
+		} catch (err) {
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	on('compress', 'click', async () => {
+		if (!file || busy) return;
+		const current = file;
+		busy = true;
+		const button = $<HTMLButtonElement>('compress');
+		button.disabled = true;
+		clearError();
+		stale();
+		const progress = $<HTMLProgressElement>('progress');
+		progress.value = 0;
+		progress.hidden = false;
+		setVal('status', 'Reading the PDF…');
+		await nextFrame();
+		try {
+			const result = await compressPdf(current.bytes, options(), canvasCodec, ({ done, total }) => {
+				progress.value = total ? done / total : 1;
+				setVal('status', total ? `Shrinking images… ${done} of ${total}` : 'Compressing…');
+			});
+			if (file !== current) return;
+			setVal('status', '');
+			showResult(current, result.bytes, describeResult(result));
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			button.disabled = false;
+			progress.hidden = true;
+		}
+	});
+
+	function showResult(source: NonNullable<typeof file>, bytes: Uint8Array, detail: string): void {
+		const before = source.bytes.length;
+		const smaller = bytes.length < before;
+		setVal('result-size', smaller ? formatBytes(bytes.length) : formatBytes(before));
+		const change = $('result-change');
+		change.textContent = smaller
+			? `${sizeChange(before, bytes.length)} (from ${formatBytes(before)})`
+			: "Couldn't make it smaller";
+		change.className = `text-sm font-medium ${smaller ? 'text-success' : 'text-muted'}`;
+		setVal(
+			'result-detail',
+			smaller
+				? detail
+				: source.info.compressible && val('level') !== 'smallest'
+					? 'This PDF is already compressed about as far as these settings allow. A stronger level may shrink its images more.'
+					: 'This PDF is already compressed about as far as it can go without changing its text or drawings.',
+		);
+		$('download').hidden = !smaller;
+		$('result').hidden = false;
+		output = smaller ? { bytes, name: `${splitName(source.name)[0] || 'document'}-compressed.pdf` } : null;
+		if (smaller) void showCompare(source.bytes, bytes);
+	}
+
+	on('download', 'click', () => {
+		if (output) download(output.name, toBlob(output.bytes, 'application/pdf'));
+	});
+
+	// ----- Before and after -----
+
+	async function showCompare(original: Uint8Array, compressed: Uint8Array): Promise<void> {
+		await closeViews();
+		try {
+			const [before, after] = await Promise.all([openPdf(original), openPdf(compressed)]);
+			if (!output) {
+				await Promise.all([closePdf(before), closePdf(after)]);
+				return;
+			}
+			views = { before, after };
+			shown = Math.min(shown, before.numPages - 1);
+			$('compare').hidden = false;
+			await drawCompare();
+		} catch {
+			// The preview is a nicety: the download still works.
+		}
+	}
+
+	let drawing = 0;
+	async function drawCompare(): Promise<void> {
+		const current = views;
+		if (!current) return;
+		const generation = ++drawing;
+		const count = current.before.numPages;
+		setVal('compare-label', `Page ${shown + 1} of ${count}`);
+		$<HTMLButtonElement>('prev').disabled = shown === 0;
+		$<HTMLButtonElement>('next').disabled = shown >= count - 1;
+		for (const [id, doc] of [
+			['before', current.before],
+			['after', current.after],
+		] as const) {
+			const target = $<HTMLCanvasElement>(id);
+			const page = await doc.getPage(shown + 1);
+			const width = page.getViewport({ scale: 1 }).width;
+			const scale = (Math.max(target.clientWidth, 280) * Math.min(devicePixelRatio, 2) * 1.5) / width;
+			const { canvas } = await renderPage(doc, shown, { scale });
+			if (generation !== drawing || views !== current) return;
+			target.width = canvas.width;
+			target.height = canvas.height;
+			target.getContext('2d')!.drawImage(canvas, 0, 0);
+			canvas.width = canvas.height = 0;
+		}
+	}
+
+	on('prev', 'click', () => {
+		shown = Math.max(0, shown - 1);
+		void drawCompare();
+	});
+	on('next', 'click', () => {
+		shown = Math.min((views?.before.numPages ?? 1) - 1, shown + 1);
+		void drawCompare();
+	});
+
+	// ----- Settings -----
+
+	for (const radio of radios())
+		radio.addEventListener('change', () => radio.checked && setLevel(radio.value));
+	for (const id of ['dpi', 'quality'])
+		$(id).addEventListener('input', () => {
+			$<HTMLInputElement>('level').value = 'custom';
+			showLevel();
+			stale();
+		});
+	on('extras', 'change', stale);
+
+	persist('pdf-compress', ['level', 'dpi', 'quality', 'extras']);
+	showLevel();
+	onFiles('drop', (files) => void open(files));
+</script>
