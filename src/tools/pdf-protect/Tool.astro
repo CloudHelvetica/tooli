@@ -1,0 +1,411 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { ALL_PERMISSIONS, DEFAULT_ALLOWED, type Permission } from './logic';
+
+const LABELS: Record<Permission, string> = {
+	print: 'Printing',
+	printHighQuality: 'High-quality printing',
+	copy: 'Copying text and images',
+	modify: 'Editing',
+	annotate: 'Comments (and filling forms)',
+	fillForms: 'Filling forms',
+	assemble: 'Page assembly (insert, rotate, delete)',
+	accessibility: 'Screen readers (accessibility)',
+};
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+
+	<section id="current" class="card flex flex-col gap-3 p-4" hidden>
+		<p class="text-sm">This PDF already has a password. Enter it to change the protection.</p>
+		<form id="current-form" class="tool-row items-end">
+			<Input
+				id="current-password"
+				type="password"
+				label="Current password"
+				autocomplete="current-password"
+				class="min-w-48 flex-1"
+			/>
+			<Button id="current-open" type="submit" icon="lock-open">
+				Open
+			</Button>
+		</form>
+	</section>
+
+	<div id="editor" class="tool-stack" hidden>
+		<section class="card flex flex-col gap-3 p-4">
+			<Toggle id="open" label="Require a password to open the PDF" checked />
+			<div id="open-fields" class="flex flex-col gap-3">
+				<div class="grid gap-3 sm:grid-cols-2">
+					<Input id="user-password" type="password" label="Password to open" autocomplete="new-password" />
+					<Input id="user-confirm" type="password" label="Confirm password" autocomplete="new-password" />
+				</div>
+				<div class="flex flex-col gap-1">
+					<div class="flex items-center gap-3">
+						<div class="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
+							<div id="user-meter" class="h-full w-0 rounded-full transition-all"></div>
+						</div>
+						<span id="user-strength" class="w-20 text-right text-xs font-medium"></span>
+					</div>
+					<p id="user-advice" class="text-xs text-muted" aria-live="polite"></p>
+				</div>
+			</div>
+		</section>
+
+		<section class="card flex flex-col gap-3 p-4">
+			<Toggle id="restrict" label="Restrict printing, copying and editing" />
+			<div id="restrict-fields" class="flex flex-col gap-3" hidden>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<Input
+						id="owner-password"
+						type="password"
+						label="Permissions password"
+						autocomplete="new-password"
+					/>
+					<Input
+						id="owner-confirm"
+						type="password"
+						label="Confirm permissions password"
+						autocomplete="new-password"
+					/>
+				</div>
+				<div class="flex flex-col gap-1">
+					<div class="flex items-center gap-3">
+						<div class="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
+							<div id="owner-meter" class="h-full w-0 rounded-full transition-all"></div>
+						</div>
+						<span id="owner-strength" class="w-20 text-right text-xs font-medium"></span>
+					</div>
+					<p class="text-xs text-muted">
+						Lets you lift the restrictions later. Use a different password from the one to open.
+					</p>
+				</div>
+				<fieldset class="flex flex-col">
+					<legend class="label mb-1">Allowed without the permissions password</legend>
+					<div class="grid gap-x-6 sm:grid-cols-2">
+						{ALL_PERMISSIONS.map((permission) => (
+							<Toggle
+								id={`allow-${permission}`}
+								label={LABELS[permission]}
+								checked={DEFAULT_ALLOWED.includes(permission)}
+							/>
+						))}
+					</div>
+				</fieldset>
+			</div>
+		</section>
+
+		<div class="flex flex-wrap gap-x-6">
+			<Toggle id="show" label="Show passwords" />
+			<Toggle id="plain-metadata" label="Leave XMP metadata readable, for search indexing" />
+		</div>
+
+		<p id="summary" class="rounded-lg bg-surface-2 px-3 py-2 text-sm"></p>
+
+		<div class="tool-row items-center">
+			<Button id="protect" variant="primary" icon="lock">
+				Protect PDF
+			</Button>
+			<span id="status" class="text-sm text-muted" role="status"></span>
+		</div>
+		<progress id="progress" class="h-1.5 w-full accent-(--accent)" max="1" value="0" hidden></progress>
+
+		<section id="result" class="card flex flex-col gap-3 p-4" hidden aria-live="polite">
+			<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+				<p class="text-2xl font-semibold">Protected</p>
+				<p id="result-size" class="text-sm font-medium text-success"></p>
+			</div>
+			<p id="result-detail" class="text-sm text-muted"></p>
+			<div class="tool-row">
+				<Button id="download" variant="primary" icon="download">
+					Download protected PDF
+				</Button>
+			</div>
+		</section>
+
+		<Notice
+			id="signed-note"
+			variant="info"
+			text="This PDF is digitally signed. Protecting it changes the file, so the signature won't be valid in the protected copy."
+		/>
+		<Notice
+			id="note"
+			variant="info"
+			text="Restrictions are a request that well-behaved apps honour: anyone who can open the PDF can use other software to ignore them. Only a password to open keeps the contents private."
+		/>
+		<p class="text-sm text-muted">
+			Encrypted on your device with AES-256. Your passwords are never saved or sent anywhere — and if the
+			password to open is forgotten, nobody can recover the PDF.
+		</p>
+	</div>
+</div>
+
+<script>
+	import { $, checked, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { pages } from '~/lib/pdf-pages';
+	import { isSigned, loadAnyPdf, saveDecrypted, WRONG_PASSWORD, type EncryptedPdf } from '~/lib/pdf-security';
+	import {
+		ALL_PERMISSIONS,
+		checkSettings,
+		describeProtection,
+		IMPLIED,
+		passwordStrength,
+		protectPdf,
+		type Permission,
+		type ProtectSettings,
+	} from './logic';
+
+	/** The PDF to protect, unencrypted. */
+	let file: { name: string; bytes: Uint8Array } | null = null;
+	/** An encrypted PDF waiting for its current password. */
+	let pending: { name: string; size: number; pdf: EncryptedPdf } | null = null;
+	let output: { bytes: Uint8Array; name: string } | null = null;
+	let busy = false;
+
+	const PASSWORDS = ['current-password', 'user-password', 'user-confirm', 'owner-password', 'owner-confirm'];
+	const allowId = (permission: Permission) => `allow-${permission}`;
+
+	function settings(): ProtectSettings {
+		return {
+			open: checked('open'),
+			userPassword: val('user-password'),
+			userConfirm: val('user-confirm'),
+			restrict: checked('restrict'),
+			ownerPassword: val('owner-password'),
+			ownerConfirm: val('owner-confirm'),
+			allowed: ALL_PERMISSIONS.filter((p) => checked(allowId(p))),
+			plainMetadata: checked('plain-metadata'),
+		};
+	}
+
+	/** Permissions that another one already includes are shown ticked and can't be unticked. */
+	function syncPermissions(): void {
+		for (const [permission, by] of Object.entries(IMPLIED) as [Permission, Permission][]) {
+			const box = $<HTMLInputElement>(allowId(permission));
+			box.disabled = checked(allowId(by));
+			if (box.disabled) box.checked = true;
+		}
+		const highQuality = $<HTMLInputElement>(allowId('printHighQuality'));
+		highQuality.disabled = !checked(allowId('print'));
+		if (highQuality.disabled) highQuality.checked = false;
+		for (const permission of ALL_PERMISSIONS) {
+			const box = $<HTMLInputElement>(allowId(permission));
+			box.closest('label')!.classList.toggle('opacity-60', box.disabled);
+		}
+	}
+
+	const METER = ['bg-danger', 'bg-danger', 'bg-muted', 'bg-success', 'bg-success'];
+
+	function showStrength(prefix: 'user' | 'owner', password: string): void {
+		const meter = $(`${prefix}-meter`);
+		const label = $(`${prefix}-strength`);
+		if (!password) {
+			meter.style.width = '0';
+			label.textContent = '';
+			if (prefix === 'user')
+				setVal('user-advice', 'Use 12 or more characters, or four or more unrelated words.');
+			return;
+		}
+		const strength = passwordStrength(password);
+		meter.className = `h-full rounded-full transition-all ${METER[strength.score]}`;
+		meter.style.width = `${(strength.score + 1) * 20}%`;
+		label.textContent = strength.label;
+		label.className = `w-20 text-right text-xs font-medium ${strength.score < 2 ? 'text-danger' : strength.score > 2 ? 'text-success' : ''}`;
+		if (prefix === 'user') setVal('user-advice', strength.advice);
+	}
+
+	function refresh(): void {
+		$('open-fields').hidden = !checked('open');
+		$('restrict-fields').hidden = !checked('restrict');
+		syncPermissions();
+		showStrength('user', val('user-password'));
+		showStrength('owner', val('owner-password'));
+		const current = settings();
+		setVal(
+			'summary',
+			current.open || current.restrict
+				? describeProtection(current)
+				: 'Choose a password to open the PDF, restrictions, or both.',
+		);
+		stale();
+	}
+
+	/** Settings changed: the last result no longer matches them. */
+	function stale(): void {
+		output = null;
+		$('result').hidden = true;
+		if (!busy) setVal('status', '');
+	}
+
+	function showFile(name: string, pageCount: number, size: number, note = ''): void {
+		const info = $('file-info');
+		info.textContent = `${name} · ${pages(pageCount)} · ${formatBytes(size)}${note}`;
+		info.hidden = false;
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked || busy) return;
+		clearError();
+		file = pending = null;
+		stale();
+		$('editor').hidden = true;
+		$('current').hidden = true;
+		$('file-info').hidden = true;
+		setVal('status', '');
+		try {
+			const bytes = await readBytes(picked);
+			const loaded = await loadAnyPdf(bytes);
+			if (files.length > 1) showError('This tool protects one PDF at a time — using the first file.');
+			if (loaded.encrypted) {
+				pending = { name: picked.name, size: picked.size, pdf: loaded.pdf };
+				// Restrictions without a password to open: nothing to ask for.
+				if (await loaded.pdf.check('')) {
+					await usePending(pending, '', ' · its old restrictions will be replaced');
+					return;
+				}
+				const info = $('file-info');
+				info.textContent = `${picked.name} · ${formatBytes(picked.size)} · password-protected`;
+				info.hidden = false;
+				$('current').hidden = false;
+				$('current-password').focus();
+				return;
+			}
+			file = { name: picked.name, bytes };
+			showFile(picked.name, loaded.doc.getPageCount(), picked.size);
+			$('signed-note').hidden = !isSigned(loaded.doc.context);
+			$('editor').hidden = false;
+		} catch (err) {
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	/** Decrypt the pending PDF with its password and edit the result. */
+	async function usePending(
+		waiting: NonNullable<typeof pending>,
+		password: string,
+		note: string,
+	): Promise<void> {
+		const { doc } = await waiting.pdf.decrypt(password);
+		const bytes = await saveDecrypted(doc);
+		if (pending !== waiting) return;
+		pending = null;
+		file = { name: waiting.name, bytes };
+		showFile(waiting.name, doc.getPageCount(), waiting.size, note);
+		$('signed-note').hidden = !isSigned(doc.context);
+		$('current').hidden = true;
+		$('editor').hidden = false;
+	}
+
+	on('current-form', 'submit', async (event) => {
+		event.preventDefault();
+		const waiting = pending;
+		if (!waiting || busy) return;
+		busy = true;
+		clearError();
+		setVal('status', '');
+		const button = $<HTMLButtonElement>('current-open');
+		button.disabled = true;
+		try {
+			const password = val('current-password');
+			const access = await waiting.pdf.check(password);
+			if (!access) {
+				showError(WRONG_PASSWORD);
+				$<HTMLInputElement>('current-password').select();
+				return;
+			}
+			setVal('current-password', '');
+			await usePending(
+				waiting,
+				password,
+				access === 'owner' ? ' · opened with the owner password' : ' · opened with its password',
+			);
+		} catch (err) {
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			button.disabled = false;
+		}
+	});
+
+	function focusProblem(problem: string): void {
+		const field = /permissions password/.test(problem)
+			? /match/.test(problem)
+				? 'owner-confirm'
+				: 'owner-password'
+			: /open/.test(problem) && /match/.test(problem)
+				? 'user-confirm'
+				: /open/.test(problem)
+					? 'user-password'
+					: null;
+		if (field) $(field).focus();
+	}
+
+	on('protect', 'click', async () => {
+		if (!file || busy) return;
+		const current = file;
+		const chosen = settings();
+		const problem = checkSettings(chosen);
+		if (problem) {
+			showError(problem);
+			focusProblem(problem);
+			return;
+		}
+		busy = true;
+		const button = $<HTMLButtonElement>('protect');
+		button.disabled = true;
+		clearError();
+		stale();
+		const progress = $<HTMLProgressElement>('progress');
+		progress.value = 0;
+		progress.hidden = false;
+		setVal('status', 'Encrypting…');
+		await nextFrame();
+		try {
+			const bytes = await protectPdf(current.bytes, chosen, (done, total) => {
+				progress.value = total ? done / total : 1;
+			});
+			if (file !== current) return;
+			output = { bytes, name: `${splitName(current.name)[0] || 'document'}-protected.pdf` };
+			setVal('status', '');
+			setVal('result-size', formatBytes(bytes.length));
+			setVal('result-detail', `${describeProtection(chosen)} Encrypted with AES-256.`);
+			$('result').hidden = false;
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			button.disabled = false;
+			progress.hidden = true;
+		}
+	});
+
+	on('download', 'click', () => {
+		if (output) download(output.name, toBlob(output.bytes, 'application/pdf'));
+	});
+
+	on('show', 'change', () => {
+		for (const id of PASSWORDS) $<HTMLInputElement>(id).type = checked('show') ? 'text' : 'password';
+	});
+
+	// Only the choices are remembered, never the passwords.
+	const OPTIONS = ['open', 'restrict', 'plain-metadata', ...ALL_PERMISSIONS.map(allowId)];
+	persist('pdf-protect', OPTIONS);
+	for (const id of [...OPTIONS, 'user-password', 'user-confirm', 'owner-password', 'owner-confirm']) {
+		$(id).addEventListener('input', refresh);
+		$(id).addEventListener('change', refresh);
+	}
+	refresh();
+	onFiles('drop', (files) => void open(files));
+</script>

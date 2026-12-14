@@ -1,5 +1,5 @@
 ---
-/** Button with optional leading Lucide icon. */
+/** Button with optional leading Lucide icon. `type` defaults to "button"; pass "submit" inside a form. */
 import Icon from '~/components/Icon.astro';
 import type { HTMLAttributes } from 'astro/types';
 
@@ -10,11 +10,18 @@ interface Props extends HTMLAttributes<'button'> {
 	class?: string;
 }
 
-const { variant = 'default', size = 'md', icon, class: className = '', ...attrs } = Astro.props;
+const {
+	variant = 'default',
+	size = 'md',
+	icon,
+	type = 'button',
+	class: className = '',
+	...attrs
+} = Astro.props;
 ---
 
 <button
-	type="button"
+	{type}
 	class:list={[
 		'btn',
 		variant === 'primary' && 'btn-primary',
