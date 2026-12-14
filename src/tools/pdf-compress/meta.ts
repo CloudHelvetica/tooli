@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'shrink',
 	category: 'pdf',
 	accepts: ['application/pdf', '.pdf'],
+	multiple: true,
 	keywords: [
 		'compress pdf',
 		'reduce pdf size',
@@ -16,6 +17,7 @@ export default defineTool({
 		'pdf file size',
 		'downsample images',
 		'email pdf',
+		'compress multiple pdfs',
 	],
 	credits: [
 		{ name: 'pdf-lib', url: 'https://pdf-lib.js.org' },

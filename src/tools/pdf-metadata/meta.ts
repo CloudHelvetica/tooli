@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'file-lock',
 	category: 'pdf',
 	accepts: ['application/pdf', '.pdf'],
+	multiple: true,
 	keywords: [
 		'pdf metadata',
 		'remove author',
@@ -16,6 +17,7 @@ export default defineTool({
 		'anonymize pdf',
 		'pdf privacy',
 		'edit pdf title',
+		'clean multiple pdfs',
 	],
 	credits: [{ name: 'pdf-lib', url: 'https://pdf-lib.js.org' }],
 });

@@ -1,0 +1,55 @@
+---
+/**
+ * The files of a batch run, one row each with its status, result size, any error and a Download
+ * button, plus "Download all" as a ZIP. Hidden until used; wire it up with `new BatchList(id, …)`
+ * from ~/lib/batch-list.
+ */
+import Icon from '~/components/Icon.astro';
+
+interface Props {
+	id: string;
+	/** Heading, e.g. "Files". */
+	title?: string;
+	/** Lucide icon at the start of every row. */
+	icon?: string;
+}
+
+const { id, title = 'Files', icon = 'file-text' } = Astro.props;
+---
+
+<section id={id} class="card flex flex-col gap-3 p-4" aria-labelledby={`${id}-title`} hidden>
+	<header class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+		<h2 id={`${id}-title`} class="text-sm font-semibold">
+			{title}
+		</h2>
+		<span data-batch-summary class="text-xs text-muted" role="status"></span>
+	</header>
+	<ul data-batch-rows class="flex flex-col gap-2"></ul>
+	<div data-batch-actions class="flex flex-wrap items-center gap-2" hidden>
+		<button type="button" class="btn btn-primary" data-batch-all>
+			<Icon name="download" class="size-4" />
+			<span data-batch-all-label>Download all (.zip)</span>
+		</button>
+	</div>
+</section>
+
+<template id={`${id}-row`}>
+	<li class="flex items-center gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2">
+		<Icon name={icon} class="size-5 shrink-0 text-accent" />
+		<div class="min-w-0 flex-1">
+			<p data-name class="truncate text-sm font-medium"></p>
+			<p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+				<span data-detail></span>
+				<span data-change class="chip" hidden></span>
+			</p>
+			<p data-error class="mt-0.5 flex items-start gap-1.5 text-xs text-danger" hidden>
+				<Icon name="circle-alert" class="mt-px size-3.5 shrink-0" />
+				<span data-error-text class="min-w-0 break-words"></span>
+			</p>
+		</div>
+		<button type="button" class="btn btn-sm shrink-0" data-download hidden>
+			<Icon name="download" class="size-3.5" />
+			<span class="max-sm:sr-only">Download</span>
+		</button>
+	</li>
+</template>

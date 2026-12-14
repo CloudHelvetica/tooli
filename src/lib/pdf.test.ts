@@ -68,6 +68,20 @@ describe('parsePageRanges', () => {
 		expect(pageSet('3, 1, 1-2', 5)).toEqual([0, 1, 2]);
 		expect(() => pageSet('9', 3)).toThrow(/doesn't exist/);
 	});
+
+	it('can skip pages past the end, for one list used on PDFs of different lengths', () => {
+		const skip = { skipMissing: true };
+		expect(pageSet('1-3', 2, skip)).toEqual([0, 1]);
+		expect(pageSet('2, 5-1, last', 3, skip)).toEqual([0, 1, 2]);
+		expect(pageSet('1, 8-, 9-last', 3, skip)).toEqual([0]);
+		expect(pageSet('5-1', 3, skip)).toEqual([0, 1, 2]);
+		expect(pageSet('3-', 9, skip)).toEqual([2, 3, 4, 5, 6, 7, 8]);
+		expect(pageSet('', 2, skip)).toEqual([0, 1]);
+		expect(parsePageRanges('1-2, 4, 3', 3, skip).groups).toEqual([[0, 1], [2]]);
+		expect(() => pageSet('4-6', 3, skip)).toThrow('None of these pages exist — this PDF has 3 pages.');
+		expect(() => pageSet('8-', 3, skip)).toThrow('None of these pages exist');
+		expect(() => pageSet('0', 3, skip)).toThrow('Page numbers start at 1.');
+	});
 });
 
 describe('page descriptions', () => {

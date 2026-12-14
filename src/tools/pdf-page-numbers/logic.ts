@@ -117,6 +117,12 @@ export function describeLabels(labels: PageLabel[], pageCount: number): string {
 	return `Numbers ${which}, ${range}.`;
 }
 
+/** For several PDFs: e.g. "Numbers every page of 3 PDFs, each starting at 1." */
+export function describeLabelsBatch(pageList: string, start: number, files: number): string {
+	const which = pageList.trim() ? `pages ${pageList.trim()} of each of` : 'every page of';
+	return `Numbers ${which} ${files} PDFs, each starting at ${start}.`;
+}
+
 /** Draw `labels` on `doc` (indices are pages of `doc`). */
 export async function stampLabels(
 	doc: PDFDocument,

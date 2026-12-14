@@ -6,6 +6,7 @@ import {
 	checkOptions,
 	DEFAULTS,
 	describeWatermark,
+	describeWatermarkBatch,
 	fitSize,
 	placements,
 	type WatermarkOptions,
@@ -55,6 +56,8 @@ describe('layout', () => {
 	it('describes the result and rejects unusable options', () => {
 		expect(describeWatermark(' Draft ', [0, 1], 2)).toBe('Adds “Draft” to all 2 pages.');
 		expect(describeWatermark('Draft', [1], 3)).toBe('Adds “Draft” to page 2.');
+		expect(describeWatermarkBatch(' Draft ', '', 3)).toBe('Adds “Draft” to every page of 3 PDFs.');
+		expect(describeWatermarkBatch('Draft', ' 1-2 ', 4)).toBe('Adds “Draft” to pages 1-2 of each of 4 PDFs.');
 		expect(() => checkOptions(opts({ text: '' }))).toThrow(/Enter the watermark/);
 		expect(() => checkOptions(opts({ opacity: 0 }))).toThrow(/opacity/);
 		expect(() => checkOptions(opts({ size: 2 }))).toThrow(/font size/);

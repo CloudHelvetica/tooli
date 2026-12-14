@@ -6,6 +6,7 @@ import {
 	checkOptions,
 	DEFAULTS,
 	describeLabels,
+	describeLabelsBatch,
 	formatLabel,
 	planLabels,
 	type NumberingOptions,
@@ -53,6 +54,8 @@ describe('labels', () => {
 			'Numbers pages 2–4, from “Page 1” to “Page 3”.',
 		);
 		expect(describeLabels(planLabels([4], opts()), 9)).toBe('Numbers page 5, with “1”.');
+		expect(describeLabelsBatch('', 1, 3)).toBe('Numbers every page of 3 PDFs, each starting at 1.');
+		expect(describeLabelsBatch(' 2- ', 7, 2)).toBe('Numbers pages 2- of each of 2 PDFs, each starting at 7.');
 	});
 
 	it('rejects unusable options', () => {
