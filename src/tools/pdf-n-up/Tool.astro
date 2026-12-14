@@ -3,6 +3,7 @@ import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Input from '~/components/ui/Input.astro';
 import Notice from '~/components/ui/Notice.astro';
+import NextTools from '~/components/NextTools.astro';
 import Select from '~/components/ui/Select.astro';
 import Toggle from '~/components/ui/Toggle.astro';
 import { DEFAULTS, PER_SHEET, SHEETS } from './logic';
@@ -82,6 +83,7 @@ import { DEFAULTS, PER_SHEET, SHEETS } from './logic';
 		</Button>
 		<span id="status" class="text-sm text-muted" role="status"></span>
 	</div>
+	<NextTools />
 
 	<Notice
 		id="note"
@@ -106,6 +108,7 @@ import { DEFAULTS, PER_SHEET, SHEETS } from './logic';
 	} from '~/lib/dom';
 	import { formatBytes, splitName } from '~/lib/file-utils';
 	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import { loadPdf, pages } from '~/lib/pdf';
 	import {
 		canvasToBlob,
@@ -244,7 +247,6 @@ import { DEFAULTS, PER_SHEET, SHEETS } from './logic';
 	}
 
 	function refresh(): void {
-		if (!busy) setVal('status', '');
 		const booklet = val('layout') === 'booklet';
 		$('orientation-field').hidden = booklet;
 		$('order-field').hidden = booklet;
@@ -272,6 +274,7 @@ import { DEFAULTS, PER_SHEET, SHEETS } from './logic';
 		const picked = files[0];
 		if (!picked) return;
 		setVal('status', 'Reading…');
+		hideNext();
 		try {
 			const bytes = await readBytes(picked);
 			await loadPdf(bytes);
@@ -308,6 +311,7 @@ import { DEFAULTS, PER_SHEET, SHEETS } from './logic';
 			const fileName = `${splitName(name)[0] || 'document'}-${suffix}.pdf`;
 			download(fileName, toBlob(out, 'application/pdf'));
 			setVal('status', `Saved ${fileName} (${formatBytes(out.length)}).`);
+			offerNext([{ name: fileName, data: out, type: 'application/pdf' }]);
 		} catch (err) {
 			setVal('status', '');
 			showError((err as Error).message);
@@ -319,6 +323,13 @@ import { DEFAULTS, PER_SHEET, SHEETS } from './logic';
 
 	window.addEventListener('pagehide', () => releaseCanvas(canvas));
 	persist('pdf-n-up', ['layout', 'sheet', 'orientation', 'order', 'margin', 'gap', 'border']);
-	live(['layout', 'sheet', 'orientation', 'order', 'margin', 'gap', 'border'], refresh);
+	// A changed setting makes the last saved file out of date.
+	live(['layout', 'sheet', 'orientation', 'order', 'margin', 'gap', 'border'], () => {
+		if (!busy) {
+			setVal('status', '');
+			hideNext();
+		}
+		refresh();
+	});
 	onFiles('drop', (files) => void open(files));
 </script>

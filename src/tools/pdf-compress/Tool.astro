@@ -2,6 +2,7 @@
 import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Notice from '~/components/ui/Notice.astro';
+import NextTools from '~/components/NextTools.astro';
 import Select from '~/components/ui/Select.astro';
 import Toggle from '~/components/ui/Toggle.astro';
 import { LEVELS, RESOLUTIONS } from './logic';
@@ -114,6 +115,7 @@ const DEFAULT = 'recommended';
 				</Button>
 			</div>
 		</section>
+		<NextTools />
 
 		<section id="compare" class="card flex flex-col gap-3 p-3" hidden>
 			<header class="flex flex-wrap items-center justify-between gap-2">
@@ -148,6 +150,7 @@ const DEFAULT = 'recommended';
 	import { $, checked, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
 	import { formatBytes, sizeChange, splitName } from '~/lib/file-utils';
 	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import { loadPdf, pages } from '~/lib/pdf';
 	import { closePdf, openPdf, renderPage, type PDFDocumentProxy } from '~/lib/pdf-render';
 	import { canvasCodec } from './codec';
@@ -209,6 +212,7 @@ const DEFAULT = 'recommended';
 	/** Settings changed: the last result no longer matches them. */
 	function stale(): void {
 		output = null;
+		hideNext();
 		$('result').hidden = true;
 		$('compare').hidden = true;
 		void closeViews();
@@ -353,6 +357,7 @@ const DEFAULT = 'recommended';
 		$('download').hidden = !smaller;
 		$('result').hidden = false;
 		output = smaller ? { bytes, name: `${splitName(source.name)[0] || 'document'}-compressed.pdf` } : null;
+		if (output) offerNext([{ name: output.name, data: output.bytes, type: 'application/pdf' }]);
 		if (smaller) void showCompare(source.bytes, bytes);
 	}
 

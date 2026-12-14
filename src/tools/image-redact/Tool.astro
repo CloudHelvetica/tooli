@@ -4,6 +4,7 @@ import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Input from '~/components/ui/Input.astro';
 import Notice from '~/components/ui/Notice.astro';
+import NextTools from '~/components/NextTools.astro';
 import Select from '~/components/ui/Select.astro';
 
 const modes = [
@@ -155,12 +156,14 @@ const pressed =
 			</Button>
 			<p id="output-size" class="h-9 content-center text-sm text-muted"></p>
 		</div>
+		<NextTools />
 	</section>
 </div>
 
 <script>
 	import { $, clearError, download, on, persist, setVal, showError, toast, val } from '~/lib/dom';
 	import { onFiles, readBytes } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import { decodeHeic } from '~/lib/heic';
 	import { isHeic } from '~/lib/heif';
 	import { encodeCanvas, type OutputFormat } from '~/lib/image-encode';
@@ -729,7 +732,10 @@ const pressed =
 		if (!image) return;
 		const format = val('format') as OutputFormat;
 		try {
-			download(outputName(image.name, format), await exportBlob(format));
+			const name = outputName(image.name, format);
+			const blob = await exportBlob(format);
+			download(name, blob);
+			offerNext([{ name, data: blob }]);
 			clearError();
 		} catch (err) {
 			showError(err instanceof Error ? err.message : String(err));
@@ -792,6 +798,7 @@ const pressed =
 		if (files.length > 1) showError('One image at a time: editing the first one.');
 		else clearError();
 		image?.bitmap.close();
+		hideNext();
 		image = { bitmap, name: file.name, size: { width: bitmap.width, height: bitmap.height } };
 		working.width = bitmap.width;
 		working.height = bitmap.height;

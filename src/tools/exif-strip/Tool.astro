@@ -3,6 +3,7 @@ import Icon from '~/components/Icon.astro';
 import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Notice from '~/components/ui/Notice.astro';
+import NextTools from '~/components/NextTools.astro';
 import Toggle from '~/components/ui/Toggle.astro';
 ---
 
@@ -31,6 +32,7 @@ import Toggle from '~/components/ui/Toggle.astro';
 			</Button>
 		</div>
 	</div>
+	<NextTools />
 	<ul id="results" class="flex flex-col gap-3"></ul>
 </div>
 
@@ -79,6 +81,7 @@ import Toggle from '~/components/ui/Toggle.astro';
 	import { $, checked, download, on, persist, setVal, showError, clearError } from '~/lib/dom';
 	import { formatBytes, uniqueNames } from '~/lib/file-utils';
 	import { onFiles, readBytes, toBlob } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import { createZip } from '~/lib/zip';
 	import { MIME, stripMetadata, type StripResult } from '~/lib/image-metadata';
 
@@ -177,15 +180,26 @@ import Toggle from '~/components/ui/Toggle.astro';
 		setVal('download-all-label', ok.length > 1 ? 'Download all (.zip)' : 'Download');
 	}
 
+	/** Offer the cleaned images to other tools. */
+	function offerOutputs(): void {
+		offerNext(
+			items.flatMap((i) =>
+				i.result ? [{ name: i.file.name, data: i.result.bytes, type: MIME[i.result.format] }] : [],
+			),
+		);
+	}
+
 	function removeItem(item: Item): void {
 		if (item.url) URL.revokeObjectURL(item.url);
 		item.el.remove();
 		items.splice(items.indexOf(item), 1);
 		renderSummary();
+		offerOutputs();
 	}
 
 	async function addFiles(files: File[]): Promise<void> {
 		clearError();
+		hideNext();
 		const tooBig = files.filter((f) => f.size > MAX_BYTES);
 		if (tooBig.length) showError(`Skipped ${tooBig.map((f) => f.name).join(', ')}: larger than 200 MB.`);
 		for (const file of files.filter((f) => f.size <= MAX_BYTES)) {
@@ -207,6 +221,7 @@ import Toggle from '~/components/ui/Toggle.astro';
 			}
 			renderSummary();
 		}
+		offerOutputs();
 	}
 
 	persist('exif-strip', ['keep-orientation', 'keep-profile']);
@@ -215,6 +230,7 @@ import Toggle from '~/components/ui/Toggle.astro';
 		on(id, 'change', () => {
 			for (const item of items) if (item.bytes.length) process(item);
 			renderSummary();
+			offerOutputs();
 		});
 	}
 	on('clear-all', 'click', () => {

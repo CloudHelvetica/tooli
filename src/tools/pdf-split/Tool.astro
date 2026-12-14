@@ -4,6 +4,7 @@ import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Input from '~/components/ui/Input.astro';
 import Notice from '~/components/ui/Notice.astro';
+import NextTools from '~/components/NextTools.astro';
 import Select from '~/components/ui/Select.astro';
 ---
 
@@ -57,6 +58,7 @@ import Select from '~/components/ui/Select.astro';
 		</Button>
 		<span id="status" class="text-sm text-muted" role="status"></span>
 	</div>
+	<NextTools />
 </div>
 
 <template id="page-template">
@@ -86,6 +88,7 @@ import Select from '~/components/ui/Select.astro';
 	import { $, attempt, clearError, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
 	import { formatBytes, splitName, uniqueNames } from '~/lib/file-utils';
 	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import { PageGrid } from '~/lib/page-grid';
 	import { formatPageList, loadPdf, pages, parsePageRanges, togglePage } from '~/lib/pdf';
 	import { closePdf, openPdf, pageSizes, type PDFDocumentProxy } from '~/lib/pdf-render';
@@ -210,7 +213,10 @@ import Select from '~/components/ui/Select.astro';
 	}
 
 	function refresh(): void {
-		if (!busy) setVal('status', '');
+		if (!busy) {
+			setVal('status', '');
+			hideNext();
+		}
 		const mode = val('mode') as SplitMode;
 		$('every-field').hidden = mode !== 'every';
 		$('pages-field').hidden = mode === 'every';
@@ -269,16 +275,16 @@ import Select from '~/components/ui/Select.astro';
 		await nextFrame();
 		try {
 			const outputs = await splitPdf(bytes, parts);
+			const names = uniqueNames(parts.map((p) => `${base}-${p.label}.pdf`));
 			if (outputs.length === 1) {
-				const fileName = `${base}-${parts[0]!.label}.pdf`;
-				download(fileName, toBlob(outputs[0]!, 'application/pdf'));
-				setVal('status', `Saved ${fileName} (${formatBytes(outputs[0]!.length)}).`);
+				download(names[0]!, toBlob(outputs[0]!, 'application/pdf'));
+				setVal('status', `Saved ${names[0]} (${formatBytes(outputs[0]!.length)}).`);
 			} else {
-				const names = uniqueNames(parts.map((p) => `${base}-${p.label}.pdf`));
 				const zip = createZip(outputs.map((data, i) => ({ name: names[i]!, data })));
 				download(`${base}-split.zip`, toBlob(zip, 'application/zip'));
 				setVal('status', `Saved ${outputs.length} PDFs in ${base}-split.zip (${formatBytes(zip.length)}).`);
 			}
+			offerNext(outputs.map((data, i) => ({ name: names[i]!, data, type: 'application/pdf' })));
 		} catch (err) {
 			setVal('status', '');
 			showError((err as Error).message);

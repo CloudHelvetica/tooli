@@ -1,0 +1,43 @@
+---
+/**
+ * "Continue with another tool": links that open the files a tool has just made in another tool
+ * that accepts them, as if they had been dropped there. Hidden until `offerNext(files)` from
+ * ~/lib/offer-next is called. Place it right after the tool's result; one per page.
+ */
+import Icon from '~/components/Icon.astro';
+import { isCatchAll } from '~/lib/next-tools';
+import { tools } from '~/lib/registry';
+import { url } from '~/lib/url';
+
+const candidates = tools.filter((tool) => tool.accepts?.length && !isCatchAll(tool));
+---
+
+<section id="next-tools" class="card flex flex-col gap-3 p-4" aria-labelledby="next-tools-title" hidden>
+	<h2 id="next-tools-title" class="flex items-start gap-2 text-sm font-semibold">
+		<Icon name="forward" class="mt-0.5 size-4 shrink-0 text-accent" />
+		<span class="min-w-0 break-words">
+			Continue with <span data-next-what></span>
+		</span>
+	</h2>
+	<ul class="flex flex-wrap gap-2" data-next-list>
+		{candidates.map((tool) => (
+			<li
+				data-slug={tool.slug}
+				data-accepts={JSON.stringify(tool.accepts)}
+				data-multiple={tool.multiple ? '' : undefined}
+				hidden
+			>
+				<a href={url(tool.slug)} class="btn btn-sm">
+					<Icon name={tool.icon} class="size-3.5" />
+					{tool.title}
+				</a>
+			</li>
+		))}
+		<li data-next-more-item hidden>
+			<button type="button" class="group btn btn-ghost btn-sm" data-next-more aria-expanded="false">
+				<Icon name="chevron-down" class="size-3.5 transition-transform group-aria-expanded:rotate-180" />
+				<span data-next-more-label>More</span>
+			</button>
+		</li>
+	</ul>
+</section>

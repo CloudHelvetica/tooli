@@ -6,6 +6,7 @@ export default defineTool({
 	icon: 'combine',
 	category: 'pdf',
 	accepts: ['application/pdf', '.pdf'],
+	multiple: true,
 	keywords: ['combine pdf', 'join pdf', 'append pdf', 'concatenate', 'pdf merger'],
 	credits: [{ name: 'pdf-lib', url: 'https://pdf-lib.js.org' }],
 });

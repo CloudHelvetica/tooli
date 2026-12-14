@@ -4,6 +4,7 @@ import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Input from '~/components/ui/Input.astro';
 import Notice from '~/components/ui/Notice.astro';
+import NextTools from '~/components/NextTools.astro';
 ---
 
 <div class="tool-stack">
@@ -80,6 +81,7 @@ import Notice from '~/components/ui/Notice.astro';
 				class="max-h-128 max-w-full self-start rounded-lg border border-line bg-surface-2 object-contain"
 			/>
 		</section>
+		<NextTools />
 	</section>
 </div>
 
@@ -135,6 +137,7 @@ import Notice from '~/components/ui/Notice.astro';
 	import { $, clearError, debounce, download, on, setVal, showError, val } from '~/lib/dom';
 	import { formatBytes } from '~/lib/file-utils';
 	import { onFiles, toBlob } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import {
 		blobSource,
 		canExtract,
@@ -342,6 +345,7 @@ import Notice from '~/components/ui/Notice.astro';
 		previewUrl = undefined;
 		previewNode = undefined;
 		$('preview').hidden = true;
+		hideNext();
 	}
 
 	async function preview(node: TreeNode): Promise<void> {
@@ -392,6 +396,7 @@ import Notice from '~/components/ui/Notice.astro';
 			return;
 		}
 		if (previewNode !== node) return;
+		offerNext([{ name: safePath(node.name) || 'file', data }]);
 		const { kind, mime } = previewKind(item.name);
 		if (kind === 'image') {
 			previewUrl = URL.createObjectURL(toBlob(data, mime!));
@@ -421,6 +426,7 @@ import Notice from '~/components/ui/Notice.astro';
 			try {
 				const data = await extract(current, node.item);
 				download(safePath(node.name) || 'file', toBlob(data, 'application/octet-stream'));
+				offerNext([{ name: safePath(node.name) || 'file', data }]);
 			} catch (err) {
 				showError(message(err));
 			}

@@ -3,6 +3,7 @@ import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Input from '~/components/ui/Input.astro';
 import Notice from '~/components/ui/Notice.astro';
+import NextTools from '~/components/NextTools.astro';
 import Toggle from '~/components/ui/Toggle.astro';
 import { FIELDS } from './logic';
 
@@ -55,6 +56,7 @@ const LABELS: Record<(typeof FIELDS)[number], string> = {
 			<Toggle id="keep-dates" label="Keep creation and modification dates" />
 			<span id="status" class="text-sm text-muted" role="status"></span>
 		</div>
+		<NextTools />
 		<Notice
 			id="note"
 			variant="info"
@@ -67,6 +69,7 @@ const LABELS: Record<(typeof FIELDS)[number], string> = {
 	import { $, checked, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
 	import { formatBytes, splitName } from '~/lib/file-utils';
 	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import { pages } from '~/lib/pdf';
 	import { cleanPdf, FIELDS, readMetadata, type Fields, type PdfMetadata } from './logic';
 
@@ -117,6 +120,7 @@ const LABELS: Record<(typeof FIELDS)[number], string> = {
 			info.textContent = `${picked.name} · ${pages(meta.pageCount)} · ${formatBytes(picked.size)}`;
 			info.hidden = false;
 			setVal('status', '');
+			hideNext();
 			show(meta);
 			if (files.length > 1) showError('This tool works on one PDF at a time — using the first file.');
 		} catch (err) {
@@ -143,6 +147,7 @@ const LABELS: Record<(typeof FIELDS)[number], string> = {
 			const fileName = `${splitName(name)[0] || 'document'}-clean.pdf`;
 			download(fileName, toBlob(cleaned, 'application/pdf'));
 			setVal('status', `Saved ${fileName} (${formatBytes(cleaned.length)}).`);
+			offerNext([{ name: fileName, data: cleaned, type: 'application/pdf' }]);
 		} catch (err) {
 			setVal('status', '');
 			showError((err as Error).message);

@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'file-search',
 	category: 'files',
 	accepts: ['*/*'],
+	multiple: true,
 	keywords: [
 		'magic number',
 		'file signature',

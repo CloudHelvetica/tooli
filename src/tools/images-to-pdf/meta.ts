@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'images',
 	category: 'pdf',
 	accepts: ['image/*', '.heic', '.heif'],
+	multiple: true,
 	keywords: [
 		'jpg to pdf',
 		'png to pdf',

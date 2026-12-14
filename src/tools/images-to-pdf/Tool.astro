@@ -3,6 +3,7 @@ import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import FileList from '~/components/ui/FileList.astro';
 import Notice from '~/components/ui/Notice.astro';
+import NextTools from '~/components/NextTools.astro';
 import Select from '~/components/ui/Select.astro';
 ---
 
@@ -72,6 +73,7 @@ import Select from '~/components/ui/Select.astro';
 		</Button>
 		<span id="status" class="text-sm text-muted" role="status"></span>
 	</div>
+	<NextTools />
 
 	<Notice
 		id="note"
@@ -85,6 +87,7 @@ import Select from '~/components/ui/Select.astro';
 	import { fileList } from '~/lib/file-list';
 	import { formatBytes } from '~/lib/file-utils';
 	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { offerNext } from '~/lib/offer-next';
 	import { decodeHeic } from '~/lib/heic';
 	import { isHeic } from '~/lib/heif';
 	import { pages } from '~/lib/pdf';
@@ -228,6 +231,7 @@ import Select from '~/components/ui/Select.astro';
 			);
 			download('images.pdf', toBlob(pdf, 'application/pdf'));
 			setVal('status', `Saved images.pdf — ${pages(list.items.length)}, ${formatBytes(pdf.length)}.`);
+			offerNext([{ name: 'images.pdf', data: pdf, type: 'application/pdf' }]);
 		} catch (err) {
 			setVal('status', '');
 			showError((err as Error).message);

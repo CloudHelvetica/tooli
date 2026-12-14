@@ -3,6 +3,7 @@ import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Input from '~/components/ui/Input.astro';
 import Notice from '~/components/ui/Notice.astro';
+import NextTools from '~/components/NextTools.astro';
 import Select from '~/components/ui/Select.astro';
 import { FONTS } from '~/lib/pdf-stamp';
 import { DEFAULTS } from './logic';
@@ -121,6 +122,7 @@ import { DEFAULTS } from './logic';
 		</Button>
 		<span id="status" class="text-sm text-muted" role="status"></span>
 	</div>
+	<NextTools />
 
 	<Notice
 		id="note"
@@ -146,6 +148,7 @@ import { DEFAULTS } from './logic';
 	} from '~/lib/dom';
 	import { formatBytes, splitName } from '~/lib/file-utils';
 	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import { loadPdf, pages, pageSet } from '~/lib/pdf';
 	import { StampPreview } from '~/lib/stamp-preview';
 	import {
@@ -204,7 +207,10 @@ import { DEFAULTS } from './logic';
 	}, 150);
 
 	function refresh(): void {
-		if (!busy) setVal('status', '');
+		if (!busy) {
+			setVal('status', '');
+			hideNext();
+		}
 		setVal('opacity-value', `${val('opacity')}%`);
 		if (!file) {
 			selected = undefined;
@@ -266,6 +272,7 @@ import { DEFAULTS } from './logic';
 			const fileName = `${splitName(name)[0] || 'document'}-watermarked.pdf`;
 			download(fileName, toBlob(out, 'application/pdf'));
 			setVal('status', `Saved ${fileName} (${formatBytes(out.length)}).`);
+			offerNext([{ name: fileName, data: out, type: 'application/pdf' }]);
 		} catch (err) {
 			setVal('status', '');
 			showError((err as Error).message);

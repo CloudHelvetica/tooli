@@ -3,6 +3,7 @@ import Icon from '~/components/Icon.astro';
 import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Notice from '~/components/ui/Notice.astro';
+import NextTools from '~/components/NextTools.astro';
 import Select from '~/components/ui/Select.astro';
 ---
 
@@ -64,6 +65,7 @@ import Select from '~/components/ui/Select.astro';
 			</Button>
 		</div>
 	</div>
+	<NextTools />
 	<ul id="results" class="flex flex-col gap-3"></ul>
 </div>
 
@@ -131,6 +133,7 @@ import Select from '~/components/ui/Select.astro';
 	import { decodeHeic, loadHeicDecoder } from '~/lib/heic';
 	import { isHeic, photoDetails, readHeif, type HeifInfo } from '~/lib/heif';
 	import { encodeImage, type OutputFormat } from '~/lib/image-encode';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import { createZip } from '~/lib/zip';
 	import { listJoin, outputNames, removedSummary } from './logic';
 
@@ -276,6 +279,13 @@ import Select from '~/components/ui/Select.astro';
 			renderItem(item, item.outputs.length ? 'Updating…' : 'Waiting…');
 		}
 		void pump();
+		offerOutputs();
+	}
+
+	/** Offer the converted images to other tools once every file is done. */
+	function offerOutputs(): void {
+		if (pumping || pending.size) return hideNext();
+		offerNext(items.flatMap((i) => i.outputs).map((o) => ({ name: o.name, data: o.blob })));
 	}
 
 	async function pump(): Promise<void> {
@@ -306,6 +316,7 @@ import Select from '~/components/ui/Select.astro';
 			}
 		} finally {
 			pumping = false;
+			offerOutputs();
 		}
 	}
 
@@ -339,6 +350,7 @@ import Select from '~/components/ui/Select.astro';
 		item.el.remove();
 		items.splice(items.indexOf(item), 1);
 		renderSummary();
+		offerOutputs();
 	}
 
 	function updateQualityLabel(): void {
