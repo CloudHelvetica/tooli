@@ -1,0 +1,180 @@
+---
+import Icon from '~/components/Icon.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import { DIALECTS, SAMPLES } from './dialects';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="mode"
+			label="Output"
+			options={[
+				{ value: 'format', label: 'Formatted' },
+				{ value: 'minify', label: 'Minified' },
+			]}
+		/>
+		<Select id="dialect" label="Dialect" options={[...DIALECTS]} />
+		<Select
+			id="keyword-case"
+			label="Keywords"
+			options={[
+				{ value: 'upper', label: 'UPPER CASE' },
+				{ value: 'lower', label: 'lower case' },
+				{ value: 'preserve', label: 'As written' },
+			]}
+		/>
+		<Select
+			id="indent"
+			label="Indent"
+			options={[
+				{ value: '2', label: '2 spaces' },
+				{ value: '4', label: '4 spaces' },
+				{ value: 'tab', label: 'Tabs' },
+			]}
+		/>
+		<Select
+			id="lines"
+			label="Between statements"
+			value="1"
+			options={[
+				{ value: '0', label: 'No blank line' },
+				{ value: '1', label: '1 blank line' },
+				{ value: '2', label: '2 blank lines' },
+			]}
+		/>
+	</div>
+	<div class="tool-split">
+		<TextArea
+			id="input"
+			label="SQL"
+			placeholder="Paste SQL here…"
+			value={SAMPLES.sql}
+			rows={16}
+			paste
+			clear
+		/>
+		<TextArea id="output" label="Formatted" rows={16} readonly copy>
+			<button slot="actions" type="button" id="save" class="btn btn-ghost btn-sm">
+				<Icon name="download" class="size-3.5" /> Download
+			</button>
+		</TextArea>
+	</div>
+	<p id="summary" class="text-sm text-muted" aria-live="polite"></p>
+	<Notice />
+	<p id="minify-note" class="text-xs text-muted" hidden>
+		Minifying removes comments (but keeps optimiser hints such as <code class="mono">/*+ … */</code>) and
+		every space that isn't needed. Strings and quoted names are left exactly as they are.
+	</p>
+</div>
+
+<script>
+	import { $, clearError, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { isDialect, SAMPLES, sampleFor, type Dialect } from './dialects';
+	import type { SqlRequest, SqlResponse } from './worker';
+	import type { KeywordCase } from 'sql-formatter';
+
+	const dialect = (): Dialect => {
+		const value = val('dialect');
+		return isDialect(value) ? value : 'sql';
+	};
+	const minify = () => val('mode') === 'minify';
+	const FORMAT_ONLY = ['keyword-case', 'indent', 'lines'];
+	let worker: Worker | undefined;
+	let busy = false;
+	let latest = 0;
+	let lastInput = '';
+	let working: ReturnType<typeof setTimeout> | undefined;
+
+	/** Show the chosen dialect's example unless the user typed their own SQL. */
+	function syncDialect() {
+		const input = val('input');
+		if (input.trim() === '' || Object.values(SAMPLES).includes(input)) setVal('input', sampleFor(dialect()));
+	}
+
+	function syncMode() {
+		for (const id of FORMAT_ONLY) $<HTMLSelectElement>(id).disabled = minify();
+		$('minify-note').hidden = !minify();
+		$<HTMLTextAreaElement>('output').labels?.[0]?.replaceChildren(minify() ? 'Minified' : 'Formatted');
+	}
+
+	function show(response: SqlResponse) {
+		clearTimeout(working);
+		if (response.error !== undefined) {
+			showError(response.error);
+			setVal('output', '');
+			setVal('summary', '');
+			return;
+		}
+		clearError();
+		const output = response.output ?? '';
+		setVal('output', output);
+		const parts: string[] = [];
+		if (output) {
+			const n = response.statements;
+			if (n !== undefined) parts.push(`${n} ${n === 1 ? 'statement' : 'statements'}`);
+			const size = (text: string) => formatBytes(new TextEncoder().encode(text).length);
+			parts.push(`${size(lastInput)} → ${size(output)}`);
+		}
+		setVal('summary', parts.join(' · '));
+	}
+
+	function startWorker(): Worker {
+		const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+		w.addEventListener('message', (event: MessageEvent<SqlResponse>) => {
+			busy = false;
+			if (event.data.id === latest) show(event.data);
+		});
+		w.addEventListener('error', (event) => {
+			event.preventDefault();
+			worker?.terminate();
+			worker = undefined;
+			busy = false;
+			show({ id: latest, error: 'The formatter stopped: the SQL may be too long for this browser tab.' });
+		});
+		return w;
+	}
+
+	function run() {
+		const input = val('input');
+		lastInput = input;
+		latest++;
+		if (input.trim() === '') return show({ id: latest, output: '' });
+		// A new request replaces one that is still running.
+		if (busy) {
+			worker?.terminate();
+			worker = undefined;
+		}
+		worker ??= startWorker();
+		const indent = val('indent');
+		const request: SqlRequest = {
+			id: latest,
+			sql: input,
+			minify: minify(),
+			options: {
+				dialect: dialect(),
+				keywordCase: val('keyword-case') as KeywordCase,
+				indent: indent === 'tab' ? 'tab' : Number(indent),
+				linesBetweenQueries: Number(val('lines')),
+			},
+		};
+		busy = true;
+		clearTimeout(working);
+		working = setTimeout(() => setVal('summary', 'Working…'), 200);
+		worker.postMessage(request);
+	}
+
+	persist('sql-format', ['mode', 'dialect', 'keyword-case', 'indent', 'lines']);
+	syncDialect();
+	syncMode();
+	on('dialect', 'change', syncDialect);
+	on('mode', 'change', syncMode);
+	on('save', 'click', () => {
+		const output = val('output');
+		if (output) download(minify() ? 'query.min.sql' : 'query.sql', `${output}\n`, 'application/sql');
+	});
+	live(['input', 'mode', 'dialect', 'keyword-case', 'indent', 'lines'], run, { debounce: 150 });
+</script>
