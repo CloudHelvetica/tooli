@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'file-stack',
 	category: 'pdf',
 	accepts: ['application/pdf', '.pdf'],
+	multiple: true,
 	keywords: [
 		'organize pdf',
 		'reorder pages',

@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'git-compare-arrows',
 	category: 'pdf',
 	accepts: ['application/pdf', '.pdf'],
+	multiple: true,
 	keywords: [
 		'compare pdf',
 		'pdf diff',
