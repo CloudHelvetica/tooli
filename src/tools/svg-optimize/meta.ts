@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'file-code-2',
 	category: 'files',
 	accepts: ['image/svg+xml', '.svg'],
+	multiple: true,
 	keywords: [
 		'svgo',
 		'svg',
