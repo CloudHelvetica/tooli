@@ -1,0 +1,246 @@
+---
+import Icon from '~/components/Icon.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import { EXAMPLES, SAMPLE } from './logic';
+---
+
+<div class="tool-stack">
+	<Input
+		id="query"
+		label="JSONPath query"
+		value="$..book[?@.price < 10].title"
+		placeholder="$.store.book[*].author"
+		mono
+	/>
+	<pre id="error-at" class="output text-sm" hidden></pre>
+	<Notice />
+	<div class="flex flex-wrap gap-2" id="examples" role="group" aria-label="Example queries">
+		{EXAMPLES.map((e) => (
+			<button type="button" class="chip cursor-pointer hover:text-fg" data-query={e.query} title={e.query}>
+				{e.label}
+			</button>
+		))}
+	</div>
+	<div class="tool-row">
+		<Select
+			id="mode"
+			label="Show"
+			options={[
+				{ value: 'values', label: 'Values' },
+				{ value: 'paths', label: 'Paths' },
+				{ value: 'both', label: 'Paths and values' },
+			]}
+		/>
+		<Select
+			id="indent"
+			label="Indent"
+			options={[
+				{ value: '2', label: '2 spaces' },
+				{ value: '4', label: '4 spaces' },
+				{ value: 'tab', label: 'Tabs' },
+				{ value: 'min', label: 'Minified' },
+			]}
+		/>
+	</div>
+	<div class="tool-split">
+		<TextArea
+			id="input"
+			label="JSON"
+			placeholder={'{"paste": "your JSON here"}'}
+			value={SAMPLE}
+			rows={18}
+			paste
+			clear
+		/>
+		<div class="flex flex-col gap-1.5 min-w-0">
+			<TextArea id="output" label="Result" rows={18} readonly>
+				<button slot="actions" type="button" id="copy" class="btn btn-ghost btn-sm">
+					<Icon name="copy" class="size-3.5" /> Copy
+				</button>
+				<button slot="actions" type="button" id="save" class="btn btn-ghost btn-sm">
+					<Icon name="download" class="size-3.5" /> Download
+				</button>
+			</TextArea>
+			<p id="output-note" class="text-xs text-muted" hidden></p>
+		</div>
+	</div>
+	<p id="summary" class="text-sm text-muted" aria-live="polite"></p>
+	<Panel title="Matches">
+		<ol id="matches" class="flex flex-col gap-2 max-h-96 overflow-y-auto"></ol>
+		<p id="matches-note" class="text-xs text-muted" hidden></p>
+	</Panel>
+	<p class="text-xs text-muted">
+		Queries follow RFC 9535: <code class="mono">$</code> is the document, <code class="mono">@</code> the item
+		a filter is looking at. Paths are normalized paths such as <code class="mono">$['store']['book'][0]</code>
+		. match() and search() take I-Regexp patterns, run as JavaScript regular expressions the way RFC 9485
+		describes, so a few edge cases may differ from other tools.
+	</p>
+</div>
+
+<script>
+	import { $, clearError, copyText, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { JsonPathError, parseJsonPath, type OutputMode } from './logic';
+	import type { QueryRequest, QueryResponse } from './worker';
+
+	const LIST_LIMIT = 200;
+	const PREVIEW = 160;
+	let output = '';
+	let worker: Worker | undefined;
+	let sentText: string | undefined;
+	let busy = false;
+	let latest = 0;
+	let working: ReturnType<typeof setTimeout> | undefined;
+
+	function el(tag: string, className: string, text = ''): HTMLElement {
+		const node = document.createElement(tag);
+		node.className = className;
+		node.textContent = text;
+		return node;
+	}
+
+	/** The start of a long text, in whole lines, small enough for a textarea to show without stalling. */
+	function head(text: string, maxChars = 500_000, maxLines = 5_000): string {
+		let end = 0;
+		for (let line = 0; line < maxLines && end < maxChars; line++) {
+			const next = text.indexOf('\n', end);
+			if (next < 0) return text.length <= maxChars ? text : text.slice(0, maxChars);
+			end = next + 1;
+		}
+		return text.slice(0, Math.min(end, maxChars));
+	}
+
+	/** Show the query with the character at fault marked. */
+	function showPosition(query: string, position: number) {
+		const box = $('error-at');
+		const mark = el('mark', 'rounded-sm bg-danger-soft text-danger outline outline-1 outline-danger/40');
+		mark.textContent = position < query.length ? String.fromCodePoint(query.codePointAt(position)!) : ' ';
+		const after = query.slice(position + mark.textContent.length);
+		box.replaceChildren(query.slice(0, position), mark, after);
+		box.hidden = false;
+	}
+
+	function finish(summary: string, count = 0, previews: QueryResponse['previews'] = []) {
+		clearTimeout(working);
+		const shown = head(output);
+		setVal('output', shown);
+		const note = $('output-note');
+		note.hidden = shown.length === output.length;
+		note.textContent =
+			'This result is long, so the box shows only its start. Copy and Download use all of it.';
+		setVal('summary', summary);
+		const items = previews.map((match) => {
+			const item = el(
+				'li',
+				'rounded-lg border border-line bg-surface-2 px-3 py-2 flex flex-col gap-1 min-w-0',
+			);
+			item.append(
+				el('code', 'mono text-xs text-muted break-all', match.path),
+				el('code', 'mono break-all', match.value),
+			);
+			return item;
+		});
+		if (items.length === 0) items.push(el('li', 'text-sm text-muted', 'No matches.'));
+		$('matches').replaceChildren(...items);
+		const listNote = $('matches-note');
+		listNote.hidden = count <= previews.length;
+		listNote.textContent = `Showing the first ${previews.length} of ${count.toLocaleString('en-GB')} matches. The result has them all.`;
+	}
+
+	function restart() {
+		worker?.terminate();
+		worker = undefined;
+		sentText = undefined;
+		busy = false;
+	}
+
+	function startWorker(): Worker {
+		const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+		w.addEventListener('message', (event: MessageEvent<QueryResponse>) => {
+			busy = false;
+			const response = event.data;
+			if (response.id !== latest) return;
+			if (response.error !== undefined) {
+				showError(response.error);
+				output = '';
+				return finish('');
+			}
+			clearError();
+			output = response.output ?? '';
+			const count = response.count ?? 0;
+			finish(
+				`${count.toLocaleString('en-GB')} ${count === 1 ? 'match' : 'matches'}`,
+				count,
+				response.previews,
+			);
+		});
+		w.addEventListener('error', (event) => {
+			event.preventDefault();
+			restart();
+			showError('The query stopped: the document may be too large for this browser tab.');
+			output = '';
+			finish('');
+		});
+		return w;
+	}
+
+	function render() {
+		$('error-at').hidden = true;
+		const query = val('query').trim();
+		const text = val('input');
+		latest++;
+		if (text.trim() === '') {
+			clearError();
+			output = '';
+			return finish('Paste some JSON to query.');
+		}
+		try {
+			parseJsonPath(query);
+		} catch (err) {
+			showError(
+				err instanceof JsonPathError ? `${err.message} (character ${err.position + 1})` : String(err),
+			);
+			if (err instanceof JsonPathError && query !== '') showPosition(query, err.position);
+			output = '';
+			return finish('');
+		}
+		// A new query replaces one that is still running.
+		if (busy) restart();
+		worker ??= startWorker();
+		const indent = val('indent');
+		const request: QueryRequest = {
+			id: latest,
+			query,
+			mode: val('mode') as OutputMode,
+			indent: indent === 'tab' ? '\t' : indent === 'min' ? 0 : Number(indent),
+			previews: LIST_LIMIT,
+			previewLength: PREVIEW,
+		};
+		if (text !== sentText) {
+			request.text = text;
+			sentText = text;
+		}
+		busy = true;
+		clearTimeout(working);
+		working = setTimeout(() => setVal('summary', 'Working…'), 200);
+		worker.postMessage(request);
+	}
+
+	persist('json-query', ['mode', 'indent']);
+	$('examples').addEventListener('click', (event) => {
+		const chip = (event.target as HTMLElement).closest<HTMLElement>('[data-query]');
+		if (!chip?.dataset.query) return;
+		setVal('query', chip.dataset.query);
+		render();
+	});
+	on('copy', 'click', () => {
+		if (output) void copyText(output);
+	});
+	on('save', 'click', () => {
+		if (output) download('matches.json', `${output}\n`, 'application/json');
+	});
+	live(['query', 'input', 'mode', 'indent'], render, { debounce: 150 });
+</script>
