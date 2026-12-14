@@ -1,0 +1,269 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { FONTS } from '~/lib/pdf-stamp';
+import { DEFAULTS, POSITIONS, PRESETS } from './logic';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+
+	<div class="tool-row">
+		<Input
+			id="format"
+			label="Text"
+			value={DEFAULTS.format}
+			list="format-presets"
+			mono
+			class="flex-1 min-w-56"
+		/>
+		<datalist id="format-presets">
+			{PRESETS.map((preset) => (
+				<option value={preset} />
+			))}
+		</datalist>
+		<Select
+			id="position"
+			label="Position"
+			value={DEFAULTS.position}
+			class="w-44"
+			options={Object.entries(POSITIONS).map(([value, label]) => ({ value, label }))}
+		/>
+	</div>
+	<p class="-mt-2 text-xs text-muted">
+		<code class="mono">{'{n}'}</code> is the page number and <code class="mono">{'{total}'}</code> the last
+		one: <code class="mono">{'Page {n} of {total}'}</code>. For Bates numbers, try
+		<code class="mono">{'ACME-{n}'}</code> with 6 digits.
+	</p>
+
+	<div class="tool-row">
+		<Input
+			id="pages"
+			label="Pages to number (empty = all)"
+			placeholder="All pages"
+			mono
+			class="flex-1 min-w-48"
+		/>
+		<Input id="start" label="First number" type="number" min="0" step="1" value="1" class="w-32" />
+		<Input
+			id="digits"
+			label="Digits (0 = any)"
+			type="number"
+			min="0"
+			max="12"
+			step="1"
+			value="0"
+			class="w-32"
+		/>
+	</div>
+
+	<div class="tool-row items-end">
+		<Select
+			id="font"
+			label="Font"
+			value={DEFAULTS.font}
+			class="w-40"
+			options={Object.entries(FONTS).map(([value, { label }]) => ({ value, label }))}
+		/>
+		<Input id="size" label="Size (pt)" type="number" min="4" max="144" step="0.5" value="10" class="w-28" />
+		<Input id="margin" label="Margin (pt)" type="number" min="0" max="500" step="1" value="24" class="w-28" />
+		<div class="flex flex-col gap-1.5">
+			<label class="label" for="color">
+				Colour
+			</label>
+			<input
+				id="color"
+				type="color"
+				value={DEFAULTS.color}
+				class="h-9 w-14 cursor-pointer rounded-lg border border-line bg-surface p-1"
+			/>
+		</div>
+		<Toggle id="mirror" label="Outer edge when printed double-sided" />
+	</div>
+
+	<p id="summary" class="output" role="status">
+		Choose a PDF to number its pages.
+	</p>
+	<Notice />
+
+	<section id="preview-section" class="card flex flex-col items-center gap-3 p-3" hidden>
+		<canvas id="preview" class="h-auto max-w-full bg-white shadow-sm ring-1 ring-line"></canvas>
+		<div class="flex items-center gap-2">
+			<Button id="prev" variant="ghost" size="sm" icon="chevron-left" aria-label="Previous numbered page" />
+			<span id="preview-label" class="text-xs text-muted tabular-nums"></span>
+			<Button id="next" variant="ghost" size="sm" icon="chevron-right" aria-label="Next numbered page" />
+		</div>
+	</section>
+
+	<div class="tool-row items-center">
+		<Button id="apply" variant="primary" icon="download" disabled>
+			Add numbers &amp; download
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+</div>
+
+<script>
+	import type { PDFDocument } from 'pdf-lib';
+	import {
+		$,
+		attempt,
+		checked,
+		clearError,
+		debounce,
+		download,
+		live,
+		on,
+		persist,
+		setVal,
+		showError,
+		val,
+	} from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { loadPdf, pages, pageSet } from '~/lib/pdf';
+	import { StampPreview } from '~/lib/stamp-preview';
+	import {
+		addPageNumbers,
+		describeLabels,
+		planLabels,
+		stampLabels,
+		type NumberingOptions,
+		type PageLabel,
+	} from './logic';
+
+	let file: { name: string; bytes: Uint8Array; doc: PDFDocument } | null = null;
+	let labels: PageLabel[] | undefined;
+	let selected: number[] = [];
+	/** Which of the numbered pages the preview shows. */
+	let shown = 0;
+	let busy = false;
+	const preview = new StampPreview($<HTMLCanvasElement>('preview'), 560);
+
+	/** A number field; empty is NaN so it gets a readable error rather than 0. */
+	const num = (id: string) => (val(id).trim() === '' ? NaN : Number(val(id)));
+
+	function options(): NumberingOptions {
+		return {
+			position: val('position') as NumberingOptions['position'],
+			format: val('format'),
+			start: num('start'),
+			digits: num('digits'),
+			mirror: checked('mirror'),
+			font: val('font') as NumberingOptions['font'],
+			size: num('size'),
+			margin: num('margin'),
+			color: val('color'),
+		};
+	}
+
+	function updateButton(): void {
+		$<HTMLButtonElement>('apply').disabled = busy || !labels?.length;
+	}
+
+	const showPreview = debounce(async () => {
+		const current = file;
+		const label = labels?.[shown];
+		if (!current || !label) {
+			$('preview-section').hidden = true;
+			return;
+		}
+		$<HTMLButtonElement>('prev').disabled = shown === 0;
+		$<HTMLButtonElement>('next').disabled = shown >= labels!.length - 1;
+		setVal('preview-label', `Page ${label.index + 1} of ${current.doc.getPageCount()}`);
+		const opts = options();
+		try {
+			await preview.show(current.doc, label.index, (doc) => stampLabels(doc, [{ ...label, index: 0 }], opts));
+			if (file === current) $('preview-section').hidden = false;
+		} catch (err) {
+			if (file !== current) return;
+			showError((err as Error).message);
+			labels = undefined;
+			updateButton();
+		}
+	}, 150);
+
+	function refresh(): void {
+		if (!busy) setVal('status', '');
+		if (!file) {
+			labels = undefined;
+		} else {
+			const count = file.doc.getPageCount();
+			labels = attempt(() => {
+				selected = pageSet(val('pages'), count);
+				return planLabels(selected, options());
+			});
+			setVal('summary', labels ? describeLabels(labels, count) : '—');
+			shown = Math.min(shown, Math.max(0, (labels?.length ?? 1) - 1));
+			if (labels) void showPreview();
+		}
+		updateButton();
+	}
+
+	function step(by: number): void {
+		shown += by;
+		refresh();
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked) return;
+		setVal('status', 'Reading…');
+		try {
+			const bytes = await readBytes(picked);
+			const doc = await loadPdf(bytes);
+			preview.cancel();
+			file = { name: picked.name, bytes, doc };
+			shown = 0;
+			const info = $('file-info');
+			info.textContent = `${picked.name} · ${pages(doc.getPageCount())} · ${formatBytes(picked.size)}`;
+			info.hidden = false;
+			setVal('status', '');
+			refresh();
+			if (files.length > 1) showError('Page numbers are added to one PDF at a time — using the first file.');
+		} catch (err) {
+			setVal('status', '');
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	on('prev', 'click', () => step(-1));
+	on('next', 'click', () => step(1));
+
+	on('apply', 'click', async () => {
+		if (!file || !labels) return;
+		const { name, bytes } = file;
+		const list = selected;
+		const opts = options();
+		busy = true;
+		updateButton();
+		clearError();
+		setVal('status', 'Adding numbers…');
+		await nextFrame();
+		try {
+			const out = await addPageNumbers(bytes, list, opts);
+			const fileName = `${splitName(name)[0] || 'document'}-numbered.pdf`;
+			download(fileName, toBlob(out, 'application/pdf'));
+			setVal('status', `Saved ${fileName} (${formatBytes(out.length)}).`);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			updateButton();
+		}
+	});
+
+	persist('pdf-page-numbers', ['format', 'position', 'digits', 'font', 'size', 'margin', 'color', 'mirror']);
+	live(
+		['format', 'position', 'pages', 'start', 'digits', 'font', 'size', 'margin', 'color', 'mirror'],
+		refresh,
+	);
+	onFiles('drop', (files) => void open(files));
+</script>
