@@ -12,5 +12,8 @@ export default defineConfig({
 	test: {
 		include: ['src/**/*.e2e.ts'],
 		testTimeout: 300_000,
+		// Booting the image happens in beforeAll; Vitest's default 10 s hook limit is about what
+		// a boot takes on a CI runner, so give hooks the same limit as tests.
+		hookTimeout: 300_000,
 	},
 });
