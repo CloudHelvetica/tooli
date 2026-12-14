@@ -1,0 +1,764 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { CERT_KEY_TYPES, EXTENDED_KEY_USAGES, KEY_USAGES, PURPOSES } from './logic';
+import { SSH_KEY_TYPES } from './ssh';
+
+const choice =
+	'flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm font-semibold transition-colors hover:border-accent/50 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent';
+const subjectFields = [
+	{ id: 'cn', label: 'Common name (CN)', placeholder: 'www.example.com' },
+	{ id: 'o', label: 'Organisation (O)', placeholder: 'Example Ltd' },
+	{ id: 'ou', label: 'Organisational unit (OU)', placeholder: 'IT' },
+	{ id: 'l', label: 'Locality (L)', placeholder: 'London' },
+	{ id: 'st', label: 'State or province (ST)', placeholder: 'England' },
+	{ id: 'c', label: 'Country (C)', placeholder: 'GB', maxlength: 2 },
+	{ id: 'email', label: 'Email address', placeholder: 'admin@example.com' },
+];
+---
+
+<div class="tool-stack">
+	<fieldset class="flex flex-col gap-1.5">
+		<legend class="sr-only">What to generate</legend>
+		<div class="grid grid-cols-2 gap-2 sm:w-[28rem]">
+			<label class={choice}>
+				<input type="radio" name="kind-choice" value="ssh" checked class="accent-(--accent)" />
+				<Icon name="terminal" class="size-4" /> SSH key
+			</label>
+			<label class={choice}>
+				<input type="radio" name="kind-choice" value="x509" class="accent-(--accent)" />
+				<Icon name="file-badge" class="size-4" /> Certificate
+			</label>
+		</div>
+		<input id="kind" type="hidden" value="ssh" />
+	</fieldset>
+
+	<!-- SSH -->
+	<section id="ssh" class="card flex flex-col gap-4 p-4" aria-label="SSH key settings">
+		<div class="grid gap-3 sm:grid-cols-2">
+			<Select id="ssh-type" label="Key type" options={SSH_KEY_TYPES} value="ed25519" />
+			<Input id="ssh-comment" label="Comment (optional)" placeholder="you@laptop" mono />
+		</div>
+		<div class="grid gap-3 sm:grid-cols-2">
+			<div class="flex flex-col gap-1.5">
+				<label class="label" for="ssh-pass">
+					Passphrase (optional)
+				</label>
+				<input
+					id="ssh-pass"
+					type="password"
+					class="input mono"
+					autocomplete="new-password"
+					spellcheck="false"
+					data-secret
+				/>
+			</div>
+			<div class="flex flex-col gap-1.5">
+				<label class="label" for="ssh-repeat">
+					Repeat passphrase
+				</label>
+				<input
+					id="ssh-repeat"
+					type="password"
+					class="input mono"
+					autocomplete="new-password"
+					spellcheck="false"
+					data-secret
+				/>
+			</div>
+		</div>
+		<p id="ssh-hint" class="text-sm text-muted" aria-live="polite"></p>
+		<div class="flex flex-wrap items-center gap-2">
+			<Button id="ssh-generate" variant="primary" icon="key-square">
+				<span id="ssh-generate-label">Generate SSH key</span>
+			</Button>
+			<Button id="ssh-show" variant="ghost" size="sm" icon="eye" aria-pressed="false" data-show>
+				Show passphrase
+			</Button>
+		</div>
+	</section>
+
+	<section id="ssh-result" class="card flex flex-col gap-4 p-4" hidden aria-labelledby="ssh-result-title">
+		<header class="flex flex-col gap-1">
+			<h2 id="ssh-result-title" class="text-sm font-semibold">
+				Your new SSH key
+			</h2>
+			<p class="flex flex-wrap items-center gap-x-2 text-sm text-muted">
+				<span id="ssh-summary"></span>
+				<code id="ssh-fingerprint" class="mono break-all text-fg"></code>
+			</p>
+		</header>
+		<TextArea id="ssh-public" class="[font-variant-ligatures:none]" label="Public key" rows={3} readonly copy>
+			<Button slot="actions" id="ssh-public-download" variant="ghost" size="sm" icon="download">
+				<span data-name>id_ed25519.pub</span>
+			</Button>
+		</TextArea>
+		<TextArea
+			id="ssh-private"
+			class="[font-variant-ligatures:none]"
+			label="Private key — keep it secret"
+			rows={8}
+			readonly
+			copy
+		>
+			<Button slot="actions" id="ssh-private-download" variant="ghost" size="sm" icon="download">
+				<span data-name>id_ed25519</span>
+			</Button>
+		</TextArea>
+		<div class="grid gap-4 sm:grid-cols-[auto_1fr] sm:items-start">
+			<pre
+				id="ssh-art"
+				class="mono w-max rounded-lg border border-line px-3 py-2 text-xs leading-tight [font-variant-ligatures:none]"
+				aria-label="Randomart picture of the key fingerprint"
+			></pre>
+			<div class="flex flex-col gap-2 text-sm text-muted">
+				<p>
+					Save both files in your <code class="mono">.ssh</code> folder and keep the private key to yourself
+					(on macOS and Linux, run{' '}
+					<code id="ssh-chmod" class="mono whitespace-nowrap">
+						chmod 600 ~/.ssh/id_ed25519
+					</code>
+					).
+				</p>
+				<p>
+					Add the public key to <code class="mono">~/.ssh/authorized_keys</code> on the server, or to the SSH
+					keys in your Git host's settings. Check it later with{' '}
+					<code id="ssh-check" class="mono whitespace-nowrap">
+						ssh-keygen -lf ~/.ssh/id_ed25519.pub
+					</code>
+					: the fingerprint and picture should match these.
+				</p>
+				<p id="ssh-unprotected" class="font-medium text-fg" hidden>
+					This private key has no passphrase: anyone who gets a copy of the file can use it.
+				</p>
+			</div>
+		</div>
+	</section>
+
+	<!-- X.509 -->
+	<section id="x509" class="card flex flex-col gap-5 p-4" hidden aria-label="Certificate settings">
+		<fieldset class="flex flex-col gap-1.5">
+			<legend class="label mb-1.5">Make</legend>
+			<div class="grid gap-2 sm:grid-cols-2">
+				<label class={`${choice} flex-col items-start gap-0.5`}>
+					<span class="flex items-center gap-2">
+						<input type="radio" name="output-choice" value="cert" checked class="accent-(--accent)" />A
+						self-signed certificate
+					</span>
+					<span class="text-xs font-normal text-muted">For testing, internal services or your own CA.</span>
+				</label>
+				<label class={`${choice} flex-col items-start gap-0.5`}>
+					<span class="flex items-center gap-2">
+						<input type="radio" name="output-choice" value="csr" class="accent-(--accent)" />A signing request
+						(CSR)
+					</span>
+					<span class="text-xs font-normal text-muted">To send to a certificate authority.</span>
+				</label>
+			</div>
+			<input id="output" type="hidden" value="cert" />
+		</fieldset>
+
+		<div class="grid gap-3 sm:grid-cols-3">
+			<Select id="cert-key" label="Key type" options={CERT_KEY_TYPES} value="ec-p256" />
+			<Select id="purpose" label="Used for" options={PURPOSES} value="tls-server" />
+			<Input id="days" label="Valid for (days)" type="number" min="1" max="36500" step="1" value="365" />
+		</div>
+
+		<fieldset class="flex flex-col gap-2">
+			<legend class="label mb-1.5">Subject</legend>
+			<div class="grid gap-3 sm:grid-cols-2">
+				{subjectFields.map((field) => (
+					<Input
+						id={field.id}
+						label={field.label}
+						placeholder={field.placeholder}
+						maxlength={field.maxlength}
+						class={field.id === 'cn' ? 'sm:col-span-2' : ''}
+					/>
+				))}
+			</div>
+		</fieldset>
+
+		<div class="flex flex-col gap-1.5">
+			<TextArea
+				id="sans"
+				label="Alternative names"
+				rows={3}
+				placeholder={'example.com\nwww.example.com\n192.0.2.1'}
+			/>
+			<p id="sans-hint" class="text-sm text-muted" aria-live="polite">
+				Domain names (wildcards like *.example.com are fine), IP addresses, email addresses or URIs, one per
+				line. Browsers only check these names; if you leave this empty, the common name is used.
+			</p>
+		</div>
+
+		<details id="usage-details" class="text-sm">
+			<summary class="cursor-pointer font-semibold">Key usage and constraints</summary>
+			<div class="mt-3 grid gap-4 sm:grid-cols-2">
+				<fieldset>
+					<legend class="label mb-1">Key usage</legend>
+					<div class="flex flex-col">
+						{KEY_USAGES.map((u) => (
+							<Toggle id={`ku-${u.value}`} label={u.label} />
+						))}
+					</div>
+				</fieldset>
+				<div class="flex flex-col gap-3">
+					<fieldset>
+						<legend class="label mb-1">Extended key usage</legend>
+						<div class="flex flex-col">
+							{EXTENDED_KEY_USAGES.map((u) => (
+								<Toggle id={`eku-${u.value}`} label={u.label} />
+							))}
+						</div>
+					</fieldset>
+					<fieldset>
+						<legend class="label mb-1">Basic constraints</legend>
+						<Toggle id="ca" label="This is a CA (can sign other certificates)" />
+						<Input
+							id="path-length"
+							label="Path length (optional)"
+							type="number"
+							min="0"
+							max="100"
+							step="1"
+							placeholder="No limit"
+							class="mt-1 max-w-48"
+						/>
+					</fieldset>
+				</div>
+			</div>
+		</details>
+
+		<div class="grid gap-3 sm:grid-cols-2">
+			<div class="flex flex-col gap-1.5">
+				<label class="label" for="cert-pass">
+					Private key passphrase (optional)
+				</label>
+				<input
+					id="cert-pass"
+					type="password"
+					class="input mono"
+					autocomplete="new-password"
+					spellcheck="false"
+					data-secret
+				/>
+			</div>
+			<div class="flex flex-col gap-1.5">
+				<label class="label" for="cert-repeat">
+					Repeat passphrase
+				</label>
+				<input
+					id="cert-repeat"
+					type="password"
+					class="input mono"
+					autocomplete="new-password"
+					spellcheck="false"
+					data-secret
+				/>
+			</div>
+		</div>
+		<ul
+			id="cert-problems"
+			class="flex list-disc flex-col gap-1 pl-5 text-sm text-danger"
+			aria-live="polite"
+		></ul>
+		<div class="flex flex-wrap items-center gap-2">
+			<Button id="cert-generate" variant="primary" icon="file-badge">
+				<span id="cert-generate-label">Generate certificate</span>
+			</Button>
+			<Button id="cert-show" variant="ghost" size="sm" icon="eye" aria-pressed="false" data-show>
+				Show passphrase
+			</Button>
+		</div>
+	</section>
+
+	<section id="cert-result" class="card flex flex-col gap-4 p-4" hidden aria-labelledby="cert-result-title">
+		<h2 id="cert-result-title" class="text-sm font-semibold">
+			Your new certificate
+		</h2>
+		<dl id="cert-summary" class="grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[max-content_1fr]"></dl>
+		<TextArea id="cert-pem" class="[font-variant-ligatures:none]" label="Certificate" rows={8} readonly copy>
+			<Button slot="actions" id="cert-download" variant="ghost" size="sm" icon="download">
+				<span data-name>certificate.pem</span>
+			</Button>
+		</TextArea>
+		<TextArea
+			id="key-pem"
+			class="[font-variant-ligatures:none]"
+			label="Private key — keep it secret"
+			rows={6}
+			readonly
+			copy
+		>
+			<Button slot="actions" id="key-download" variant="ghost" size="sm" icon="download">
+				<span data-name>certificate.key</span>
+			</Button>
+		</TextArea>
+		<p id="cert-next" class="text-sm text-muted"></p>
+		<p id="key-unprotected" class="text-sm text-muted" hidden>
+			The private key has no passphrase: anyone who gets a copy of the file can use it. Servers usually need
+			it this way; store it where only they can read it.
+		</p>
+	</section>
+
+	<Notice />
+	<Notice
+		id="about"
+		variant="info"
+		text="Keys are made on this device by your browser's Web Crypto and never leave it. Nothing is saved: download or copy what you need before you close the page."
+	/>
+</div>
+
+<script>
+	import { $, checked, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import {
+		checkSettings,
+		checkSubject,
+		createCertificate,
+		createCsr,
+		derFingerprint,
+		EXTENDED_KEY_USAGES,
+		fileStem,
+		generateCertKeys,
+		KEY_USAGES,
+		namesWithCommonName,
+		parseAltNames,
+		pem,
+		privateKeyPem,
+		usageFor,
+		validityFor,
+		type CertificateSettings,
+		type CertKeyType,
+		type ExtendedKeyUsage,
+		type KeyUsage,
+		type Purpose,
+	} from './logic';
+	import {
+		fingerprint,
+		generateSshKey,
+		privateKeyFile,
+		publicKeyLine,
+		randomart,
+		sshFileNames,
+		SshKeyError,
+		type SshKeyType,
+	} from './ssh';
+
+	type Kind = 'ssh' | 'x509';
+	type Output = 'cert' | 'csr';
+
+	const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+	const radio = (name: string) =>
+		document.querySelector<HTMLInputElement>(`input[name=${name}]:checked`)?.value;
+	const kind = () => val('kind') as Kind;
+	const output = () => val('output') as Output;
+	const keyType = () => val('cert-key') as CertKeyType;
+
+	const message = (err: unknown) =>
+		err instanceof SshKeyError || err instanceof Error ? err.message : 'Something went wrong.';
+
+	// ----- Mode -----
+
+	function showKind() {
+		const current = kind();
+		$('ssh').hidden = current !== 'ssh';
+		$('ssh-result').hidden = current !== 'ssh' || !sshFiles;
+		$('x509').hidden = current !== 'x509';
+		$('cert-result').hidden = current !== 'x509' || !certFiles;
+		clearError();
+	}
+
+	function showOutput() {
+		const isCert = output() === 'cert';
+		$('days').closest('div')!.hidden = !isCert;
+		$('cert-generate-label').textContent = isCert ? 'Generate certificate' : 'Generate signing request';
+		checkCert();
+	}
+
+	/** Mirror a radio group into its hidden input, which persist() saves. */
+	function mirror(name: string, id: string, then: () => void) {
+		for (const input of document.querySelectorAll<HTMLInputElement>(`input[name=${name}]`)) {
+			input.addEventListener('change', () => {
+				const hidden = $<HTMLInputElement>(id);
+				hidden.value = radio(name) ?? hidden.value;
+				hidden.dispatchEvent(new Event('change'));
+				then();
+			});
+		}
+	}
+	mirror('kind-choice', 'kind', showKind);
+	mirror('output-choice', 'output', showOutput);
+
+	// Passphrase fields: "Show" reveals both fields of its section.
+	for (const [button, ids] of [
+		['ssh-show', ['ssh-pass', 'ssh-repeat']],
+		['cert-show', ['cert-pass', 'cert-repeat']],
+	] as const) {
+		on(button, 'click', () => {
+			const show = $(button).getAttribute('aria-pressed') !== 'true';
+			$(button).setAttribute('aria-pressed', String(show));
+			for (const id of ids) $<HTMLInputElement>(id).type = show ? 'text' : 'password';
+		});
+	}
+
+	/** Problem with a passphrase pair, if any. */
+	function passphraseProblem(pass: string, repeat: string): string | undefined {
+		if (pass !== repeat)
+			return repeat ? 'The passphrases do not match.' : 'Repeat the passphrase to confirm it.';
+		return undefined;
+	}
+
+	// ----- SSH -----
+
+	let sshFiles: { privateName: string; publicName: string; privateKey: string; publicKey: string } | null =
+		null;
+
+	function sshHint() {
+		const pass = val('ssh-pass');
+		const problem = passphraseProblem(pass, val('ssh-repeat'));
+		const hint = $('ssh-hint');
+		hint.classList.toggle('text-danger', !!problem);
+		hint.textContent =
+			problem ??
+			(pass
+				? 'The private key will be encrypted with this passphrase, as ssh-keygen does (bcrypt KDF and AES-256).'
+				: 'Without a passphrase, anyone who gets a copy of the private key file can use it.');
+	}
+	sshHint();
+	for (const id of ['ssh-pass', 'ssh-repeat']) on(id, 'input', sshHint);
+
+	let generating = false;
+
+	async function generateSsh() {
+		if (generating) return;
+		const passphrase = val('ssh-pass');
+		const problem = passphraseProblem(passphrase, val('ssh-repeat'));
+		if (problem) {
+			showError(problem);
+			$('ssh-repeat').focus();
+			return;
+		}
+		clearError();
+		generating = true;
+		const button = $<HTMLButtonElement>('ssh-generate');
+		const label = $('ssh-generate-label');
+		button.disabled = true;
+		const type = val('ssh-type') as SshKeyType;
+		label.textContent = type.startsWith('rsa') ? 'Generating (RSA takes a few seconds)…' : 'Generating…';
+		try {
+			await pause();
+			const key = await generateSshKey(type, val('ssh-comment').trim());
+			let last = 0;
+			const privateKey = await privateKeyFile(key, {
+				passphrase,
+				onProgress: async (done) => {
+					label.textContent = `Protecting with the passphrase… ${Math.round(done * 100)}%`;
+					// Let the page breathe between the bcrypt steps.
+					if (performance.now() - last > 20) {
+						await pause();
+						last = performance.now();
+					}
+				},
+			});
+			const names = sshFileNames(key);
+			sshFiles = { ...names, privateKey, publicKey: `${publicKeyLine(key)}\n` };
+			setVal('ssh-public', sshFiles.publicKey.trimEnd());
+			setVal('ssh-private', privateKey);
+			$('ssh-summary').textContent =
+				`${key.algorithm === 'ssh-ed25519' ? 'Ed25519' : `RSA ${key.bits}-bit`} ·`;
+			$('ssh-fingerprint').textContent = fingerprint(key.publicBlob);
+			$('ssh-art').textContent = randomart(key);
+			$('ssh-public-download').querySelector('[data-name]')!.textContent = names.publicName;
+			$('ssh-private-download').querySelector('[data-name]')!.textContent = names.privateName;
+			$('ssh-chmod').textContent = `chmod 600 ~/.ssh/${names.privateName}`;
+			$('ssh-check').textContent = `ssh-keygen -lf ~/.ssh/${names.publicName}`;
+			$('ssh-unprotected').hidden = passphrase !== '';
+			$('ssh-result').hidden = false;
+			$('ssh-result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+		} catch (err) {
+			showError(message(err));
+		} finally {
+			generating = false;
+			button.disabled = false;
+			label.textContent = 'Generate SSH key';
+		}
+	}
+
+	on('ssh-generate', 'click', generateSsh);
+	on('ssh-public-download', 'click', () => {
+		if (sshFiles) download(sshFiles.publicName, sshFiles.publicKey, 'text/plain');
+	});
+	on('ssh-private-download', 'click', () => {
+		if (sshFiles) download(sshFiles.privateName, sshFiles.privateKey, 'application/octet-stream');
+	});
+
+	// ----- X.509 -----
+
+	let certFiles: { certName: string; keyName: string; cert: string; key: string } | null = null;
+	/** While the purpose fills the boxes in, their change events should not switch it to Custom. */
+	let applying = false;
+
+	function applyPurpose() {
+		const purpose = val('purpose') as Purpose;
+		if (purpose === 'custom') return;
+		const usage = usageFor(purpose, keyType());
+		applying = true;
+		for (const { value } of KEY_USAGES)
+			$<HTMLInputElement>(`ku-${value}`).checked = usage.keyUsage.includes(value);
+		for (const { value } of EXTENDED_KEY_USAGES) {
+			$<HTMLInputElement>(`eku-${value}`).checked = usage.extendedKeyUsage.includes(value);
+		}
+		$<HTMLInputElement>('ca').checked = usage.ca;
+		applying = false;
+		syncCa();
+	}
+
+	/** The path length only means something for a CA. */
+	function syncCa() {
+		$<HTMLInputElement>('path-length').disabled = !checked('ca');
+	}
+
+	function readSettings(): { settings?: CertificateSettings; problems: string[]; fromCn: boolean } {
+		const { subject, problem } = checkSubject({
+			CN: val('cn'),
+			O: val('o'),
+			OU: val('ou'),
+			L: val('l'),
+			ST: val('st'),
+			C: val('c'),
+			emailAddress: val('email'),
+		});
+		const problems: string[] = problem ? [problem] : [];
+		const parsed = parseAltNames(val('sans'));
+		problems.push(...parsed.problems);
+		const altNames = namesWithCommonName(parsed.names, subject.CN);
+		const ca = checked('ca');
+		const lengthText = val('path-length').trim();
+		const settings: CertificateSettings = {
+			subject,
+			altNames,
+			keyUsage: KEY_USAGES.map((u) => u.value).filter((v) => checked(`ku-${v}`)) as KeyUsage[],
+			extendedKeyUsage: EXTENDED_KEY_USAGES.map((u) => u.value).filter((v) =>
+				checked(`eku-${v}`),
+			) as ExtendedKeyUsage[],
+			ca,
+			pathLength: ca && lengthText !== '' ? Number(lengthText) : undefined,
+		};
+		problems.push(...checkSettings(settings, keyType(), output() === 'cert'));
+		if (output() === 'cert') {
+			const days = Number(val('days'));
+			if (!Number.isInteger(days) || days < 1 || days > 36500) {
+				problems.push('The validity must be a whole number of days from 1 to 36 500.');
+			}
+		}
+		const passProblem = passphraseProblem(val('cert-pass'), val('cert-repeat'));
+		if (passProblem) problems.push(passProblem);
+		return { settings, problems, fromCn: parsed.names.length === 0 && altNames.length > 0 };
+	}
+
+	/** Show what stops generation. Empty fields are not complained about until the first try. */
+	let tried = false;
+	function checkCert() {
+		const { problems, fromCn } = readSettings();
+		const list = $('cert-problems');
+		const shown = tried
+			? problems
+			: problems.filter((p) => !p.startsWith('Give a common name') && !p.startsWith('Repeat the passphrase'));
+		list.replaceChildren(
+			...shown.map((p) => {
+				const item = document.createElement('li');
+				item.textContent = p;
+				return item;
+			}),
+		);
+		$('sans-hint').textContent = fromCn
+			? `The common name will be added as the alternative name ${val('cn').trim()}.`
+			: 'Domain names (wildcards like *.example.com are fine), IP addresses, email addresses or URIs, one per line. Browsers only check these names; if you leave this empty, the common name is used.';
+		return problems;
+	}
+
+	function row(term: string, detail: string, mono = false) {
+		const dt = document.createElement('dt');
+		dt.className = 'text-muted';
+		dt.textContent = term;
+		const dd = document.createElement('dd');
+		dd.className = mono ? 'mono break-all' : 'break-words';
+		dd.textContent = detail;
+		return [dt, dd];
+	}
+
+	const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+	async function generateCert() {
+		if (generating) return;
+		tried = true;
+		const problems = checkCert();
+		const { settings } = readSettings();
+		if (problems.length || !settings) {
+			showError(problems[0] ?? 'Check the settings.');
+			return;
+		}
+		clearError();
+		generating = true;
+		const button = $<HTMLButtonElement>('cert-generate');
+		const label = $('cert-generate-label');
+		const idle = label.textContent;
+		button.disabled = true;
+		const type = keyType();
+		label.textContent = type.startsWith('rsa') ? 'Generating (RSA takes a few seconds)…' : 'Generating…';
+		try {
+			await pause();
+			const keys = await generateCertKeys(type);
+			const isCert = output() === 'cert';
+			const validity = validityFor(Number(val('days')));
+			const der = isCert
+				? await createCertificate(keys, settings, validity)
+				: await createCsr(keys, settings);
+			const passphrase = val('cert-pass');
+			if (passphrase) label.textContent = 'Protecting the key with the passphrase…';
+			const key = await privateKeyPem(keys.keys.privateKey, { passphrase });
+			const stem = fileStem(settings.subject, settings.altNames);
+			certFiles = {
+				certName: `${stem}${isCert ? '.pem' : '.csr'}`,
+				keyName: `${stem}.key`,
+				cert: pem(isCert ? 'CERTIFICATE' : 'CERTIFICATE REQUEST', der),
+				key,
+			};
+			setVal('cert-pem', certFiles.cert);
+			setVal('key-pem', certFiles.key);
+			$('cert-result-title').textContent = isCert ? 'Your new certificate' : 'Your new signing request';
+			document.querySelector('label[for=cert-pem]')!.textContent = isCert
+				? 'Certificate'
+				: 'Certificate signing request';
+			$('cert-download').querySelector('[data-name]')!.textContent = certFiles.certName;
+			$('key-download').querySelector('[data-name]')!.textContent = certFiles.keyName;
+			const subjectText = Object.entries(settings.subject)
+				.map(([field, value]) => `${field}=${value}`)
+				.join(', ');
+			const usages = [
+				...settings.keyUsage.map((u) => KEY_USAGES.find((k) => k.value === u)!.label.replace(/ \(.*\)$/, '')),
+				...settings.extendedKeyUsage.map((u) => EXTENDED_KEY_USAGES.find((k) => k.value === u)!.label),
+			];
+			const label2 = CERT_KEY_LABELS[type];
+			$('cert-summary').replaceChildren(
+				...row('Subject', subjectText || '(empty)'),
+				...row(
+					'Alternative names',
+					settings.altNames.map((n) => `${n.type}: ${n.value}`).join(', ') || 'None',
+				),
+				...(isCert
+					? row(
+							'Valid',
+							`${dateFormat.format(validity.notBefore)} to ${dateFormat.format(validity.notAfter)}`,
+						)
+					: []),
+				...row('Key', `${label2}${passphrase ? ', private key protected by a passphrase' : ''}`),
+				...row('Usage', `${settings.ca ? 'CA. ' : ''}${usages.join(', ') || 'Any'}`),
+				...row(isCert ? 'SHA-256 fingerprint' : 'Request SHA-256', derFingerprint(der), true),
+			);
+			$('cert-next').textContent = isCert
+				? `To trust it on another device, import ${certFiles.certName} there. Check it with: openssl x509 -in ${certFiles.certName} -noout -text`
+				: `Send ${certFiles.certName} to your certificate authority and keep ${certFiles.keyName}: the certificate they return only works with that key.`;
+			$('key-unprotected').hidden = passphrase !== '';
+			$('cert-result').hidden = false;
+			$('cert-result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+		} catch (err) {
+			showError(message(err));
+		} finally {
+			generating = false;
+			button.disabled = false;
+			label.textContent = idle;
+		}
+	}
+
+	const CERT_KEY_LABELS: Record<CertKeyType, string> = {
+		'ec-p256': 'ECDSA P-256, signed with SHA-256',
+		'ec-p384': 'ECDSA P-384, signed with SHA-384',
+		'rsa-2048': 'RSA 2048-bit, signed with SHA-256',
+		'rsa-3072': 'RSA 3072-bit, signed with SHA-256',
+		'rsa-4096': 'RSA 4096-bit, signed with SHA-256',
+	};
+
+	on('cert-generate', 'click', generateCert);
+	on('cert-download', 'click', () => {
+		if (certFiles) download(certFiles.certName, certFiles.cert, 'application/x-pem-file');
+	});
+	on('key-download', 'click', () => {
+		if (certFiles) download(certFiles.keyName, certFiles.key, 'application/x-pem-file');
+	});
+
+	on('purpose', 'change', () => {
+		applyPurpose();
+		checkCert();
+	});
+	on('cert-key', 'change', () => {
+		applyPurpose();
+		checkCert();
+	});
+	const usageBoxes = [
+		...KEY_USAGES.map((u) => `ku-${u.value}`),
+		...EXTENDED_KEY_USAGES.map((u) => `eku-${u.value}`),
+		'ca',
+	];
+	for (const id of usageBoxes) {
+		on(id, 'change', () => {
+			if (!applying) setVal('purpose', 'custom');
+			syncCa();
+			checkCert();
+		});
+	}
+	for (const id of [
+		'cn',
+		'o',
+		'ou',
+		'l',
+		'st',
+		'c',
+		'email',
+		'sans',
+		'days',
+		'path-length',
+		'cert-pass',
+		'cert-repeat',
+	]) {
+		on(id, 'input', checkCert);
+	}
+
+	// Enter in a field generates.
+	for (const [section, action] of [
+		['ssh', generateSsh],
+		['x509', generateCert],
+	] as const) {
+		$(section).addEventListener('keydown', (event) => {
+			if (
+				event.key === 'Enter' &&
+				event.target instanceof HTMLInputElement &&
+				event.target.type !== 'checkbox'
+			) {
+				event.preventDefault();
+				void action();
+			}
+		});
+	}
+
+	// Options only: never names, passphrases or keys.
+	persist('keygen', ['kind', 'ssh-type', 'output', 'cert-key', 'purpose', 'days']);
+	// Custom usages are not saved, so start from a preset.
+	if (val('purpose') === 'custom') setVal('purpose', 'tls-server');
+	for (const [name, id] of [
+		['kind-choice', 'kind'],
+		['output-choice', 'output'],
+	] as const) {
+		const input = document.querySelector<HTMLInputElement>(`input[name=${name}][value="${val(id)}"]`);
+		if (input) input.checked = true;
+	}
+	applyPurpose();
+	showKind();
+	showOutput();
+</script>
