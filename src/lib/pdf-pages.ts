@@ -79,6 +79,13 @@ export function parsePageRanges(text: string, pageCount: number): PageSelection 
 	return { pages: groups.flat(), groups };
 }
 
+/** The pages a list selects, once each and in ascending order; an empty list selects every page. */
+export function pageSet(text: string, pageCount: number): number[] {
+	const { pages: list } = parsePageRanges(text, pageCount);
+	if (!list.length) return Array.from({ length: pageCount }, (_, i) => i);
+	return [...new Set(list)].sort((a, b) => a - b);
+}
+
 /**
  * Compact a list of 0-based pages into 1-based runs:
  * [0,1,2,4,7,6,5] → ["1-3", "5", "8-6"].

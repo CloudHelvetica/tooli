@@ -100,28 +100,31 @@ with the File API and never uploaded. Set `accepts` in `meta.ts` too: the tool i
 /open page, in the installed app's _Open with_ menu and in the Android share sheet, and `onFiles`
 receives files sent from there without extra code. Shared modules:
 
-| Module                 | Use                                                                                                                     |
-| :--------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| `~/lib/files`          | `onFiles`, `readBytes`, `toBlob`, `nextFrame` (browser only)                                                            |
-| `~/lib/file-list`      | `fileList()` for `<FileList>`: reorder (buttons or drag) and remove files                                               |
-| `~/lib/accepts`        | Match files against `accepts` lists                                                                                     |
-| `~/lib/handoff`        | Pass files between pages through IndexedDB (used by `onFiles`)                                                          |
-| `~/lib/file-utils`     | `formatBytes`, `sizeChange`, `withExtension`, `withSuffix`, `uniqueNames`                                               |
-| `~/lib/zip`            | `createZip` for "Download all", `crc32`                                                                                 |
-| `~/lib/exif`           | Read EXIF tags; JPEG and PNG orientation                                                                                |
-| `~/lib/image-metadata` | Strip metadata from JPEG, PNG and WebP without re-encoding                                                              |
-| `~/lib/pdf`            | `loadPdf` (readable errors, no metadata stamping), `createPdf`, metadata cleaning, page ranges                          |
-| `~/lib/pdf-pages`      | Page lists (`parsePageRanges`, `formatPageList`, `togglePage`, `describePages`) and PDF error messages, without pdf-lib |
-| `~/lib/pdf-render`     | PDF.js, loaded on first use: `openPdf`, `renderPage`, `pageSizes`, `pageText`, `PagePreviews`                           |
-| `~/lib/page-grid`      | `PageGrid`: a lazily rendered page-thumbnail grid cloned from a `<template>`                                            |
-| `~/lib/heif`           | Read HEIF/HEIC structure: `isHeic`, `readHeif`, `withPrimaryItem`, `photoDetails`                                       |
-| `~/lib/heic`           | `decodeHeic`, `loadHeicDecoder`: lazy HEIC decoding with heic-to (browser only)                                         |
-| `~/lib/image-encode`   | `FORMATS`, `encoderQuality`, `encodeImage`, `encodeCanvas`                                                              |
-| `~/lib/unzip`          | `readZip(blobSource(file))`, `extract`, `safePath`: a ranged ZIP reader with ZIP64 and CRC checks                       |
-| `~/lib/secrets`        | `findSecrets`, `maskValue`, `parseCustomTerms`: rules shared by the redactor and secret scanner                         |
-| `~/lib/asn1`           | Bounds-checked DER reader/writer and PEM parsing for certificates and keys                                              |
-| `~/lib/tar`            | `readTar`: tar entries (ustar, pax, GNU long names) with their byte ranges, for copying entries as they are             |
-| `~/lib/cpio`           | `writeCpio`, `readCpio`: the archive format Linux boots from (used by the Linux image build)                            |
+| Module                  | Use                                                                                                                                                                            |
+| :---------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `~/lib/files`           | `onFiles`, `readBytes`, `toBlob`, `nextFrame` (browser only)                                                                                                                   |
+| `~/lib/file-list`       | `fileList()` for `<FileList>`: reorder (buttons or drag) and remove files                                                                                                      |
+| `~/lib/accepts`         | Match files against `accepts` lists                                                                                                                                            |
+| `~/lib/handoff`         | Pass files between pages through IndexedDB (used by `onFiles`)                                                                                                                 |
+| `~/lib/file-utils`      | `formatBytes`, `sizeChange`, `withExtension`, `withSuffix`, `uniqueNames`                                                                                                      |
+| `~/lib/zip`             | `createZip` for "Download all", `crc32`                                                                                                                                        |
+| `~/lib/exif`            | Read EXIF tags; JPEG and PNG orientation                                                                                                                                       |
+| `~/lib/image-metadata`  | Strip metadata from JPEG, PNG and WebP without re-encoding                                                                                                                     |
+| `~/lib/pdf`             | `loadPdf` (readable errors, no metadata stamping), `createPdf`, metadata cleaning, page ranges                                                                                 |
+| `~/lib/pdf-pages`       | Page lists (`parsePageRanges`, `pageSet`, `formatPageList`, `togglePage`, `describePages`) and PDF error messages, without pdf-lib                                             |
+| `~/lib/pdf-render`      | PDF.js, loaded on first use: `openPdf`, `renderPage`, `pageSizes`, `pageText`, `PagePreviews`                                                                                  |
+| `~/lib/page-grid`       | `PageGrid`: a lazily rendered page-thumbnail grid cloned from a `<template>`                                                                                                   |
+| `~/lib/pdf-stamp`       | Drawing text and images upright on pages, whatever their /Rotate and crop box: `pageFrame`, `drawViewText`, `drawViewImage`, standard fonts and the characters they can't show |
+| `~/lib/pdf-annotations` | `bakeAppearance`: draw an annotation's or form field's appearance into its page, for flattening                                                                                |
+| `~/lib/stamp-preview`   | `StampPreview`: render one page with a change applied, to preview it before saving                                                                                             |
+| `~/lib/heif`            | Read HEIF/HEIC structure: `isHeic`, `readHeif`, `withPrimaryItem`, `photoDetails`                                                                                              |
+| `~/lib/heic`            | `decodeHeic`, `loadHeicDecoder`: lazy HEIC decoding with heic-to (browser only)                                                                                                |
+| `~/lib/image-encode`    | `FORMATS`, `encoderQuality`, `encodeImage`, `encodeCanvas`                                                                                                                     |
+| `~/lib/unzip`           | `readZip(blobSource(file))`, `extract`, `safePath`: a ranged ZIP reader with ZIP64 and CRC checks                                                                              |
+| `~/lib/secrets`         | `findSecrets`, `maskValue`, `parseCustomTerms`: rules shared by the redactor and secret scanner                                                                                |
+| `~/lib/asn1`            | Bounds-checked DER reader/writer and PEM parsing for certificates and keys                                                                                                     |
+| `~/lib/tar`             | `readTar`: tar entries (ustar, pax, GNU long names) with their byte ranges, for copying entries as they are                                                                    |
+| `~/lib/cpio`            | `writeCpio`, `readCpio`: the archive format Linux boots from (used by the Linux image build)                                                                                   |
 
 Before heavy work, show a "Working…" state and `await nextFrame()` so it paints first.
 `~/lib/testing/images`, `~/lib/testing/heif` and `~/lib/testing/tar` build byte-exact fixtures for unit tests.

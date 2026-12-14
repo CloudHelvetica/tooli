@@ -9,6 +9,7 @@ import {
 	loadPdf,
 	pageRuns,
 	pages,
+	pageSet,
 	parsePageRanges,
 	togglePage,
 } from './pdf';
@@ -60,6 +61,12 @@ describe('parsePageRanges', () => {
 		expect(() => parse('-')).toThrow(/Couldn't read "-"/);
 		expect(() => parse('2.5')).toThrow(/Couldn't read/);
 		expect(() => parse('even', 1)).toThrow('There are no even pages — this PDF has 1 page.');
+	});
+
+	it('selects unique sorted pages, or every page for an empty list', () => {
+		expect(pageSet('', 3)).toEqual([0, 1, 2]);
+		expect(pageSet('3, 1, 1-2', 5)).toEqual([0, 1, 2]);
+		expect(() => pageSet('9', 3)).toThrow(/doesn't exist/);
 	});
 });
 
