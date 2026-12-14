@@ -20,7 +20,10 @@ import {
 	type PDFObject,
 } from 'pdf-lib';
 import { forEachDict, loadPdf, pruneUnreachable, removeXmpAndPieceInfo } from '~/lib/pdf';
+import { components, integer, singleFilter, unpredict } from '~/lib/pdf-images';
 import { drawnSizes, type DrawnSize } from './scan';
+
+export { components, unpredict };
 
 // ----- Options -----
 
@@ -233,41 +236,6 @@ function maskRefs(context: PDFContext): Set<string> {
 	return tags;
 }
 
-/** Number of colour components of an image colour space this tool can re-encode, if any. */
-export function components(context: PDFContext, space: PDFObject | undefined): 1 | 3 | undefined {
-	const value = space instanceof PDFRef ? context.lookup(space) : space;
-	if (value === name('DeviceGray')) return 1;
-	if (value === name('DeviceRGB')) return 3;
-	if (!(value instanceof PDFArray) || value.size() < 2) return undefined;
-	const family = value.lookup(0);
-	if (family === name('CalGray')) return 1;
-	if (family === name('CalRGB')) return 3;
-	if (family === name('ICCBased')) {
-		const profile = value.lookup(1);
-		const n = profile instanceof PDFStream ? profile.dict.lookup(name('N')) : undefined;
-		const count = n instanceof PDFNumber ? n.asNumber() : 0;
-		return count === 1 || count === 3 ? count : undefined;
-	}
-	return undefined;
-}
-
-const integer = (value: PDFObject | undefined, fallback?: number) =>
-	value instanceof PDFNumber && Number.isInteger(value.asNumber()) ? value.asNumber() : fallback;
-
-/** The single filter of a stream (undefined: none; null: several or unreadable). */
-function singleFilter(dict: PDFDict): { filter?: PDFName; parms?: PDFDict } | null {
-	const filter = dict.lookup(name('Filter'));
-	const parms = dict.lookup(name('DecodeParms'));
-	if (filter === undefined) return {};
-	if (filter instanceof PDFName) return { filter, parms: parms instanceof PDFDict ? parms : undefined };
-	if (filter instanceof PDFArray && filter.size() === 1) {
-		const only = filter.lookup(0);
-		const first = parms instanceof PDFArray ? parms.lookup(0) : parms;
-		if (only instanceof PDFName) return { filter: only, parms: first instanceof PDFDict ? first : undefined };
-	}
-	return null;
-}
-
 /** What re-encoding needs to know about an image, or undefined if it's best left alone. */
 function imageInfo(ref: PDFRef, stream: PDFRawStream, masks: Set<string>): ImageInfo | undefined {
 	const dict = stream.dict;
@@ -300,48 +268,6 @@ function imageInfo(ref: PDFRef, stream: PDFRawStream, masks: Set<string>): Image
 	if ((predictor !== 2 && predictor < 10) || colors !== count || bits !== 8 || columns !== width)
 		return undefined;
 	return { ...base, kind: 'raw', predictor: { predictor, colors, columns } };
-}
-
-/** Undo a PNG (10–15) or TIFF (2) predictor on 8-bit samples. */
-export function unpredict(
-	data: Uint8Array,
-	predictor: number,
-	colors: number,
-	columns: number,
-): Uint8Array | undefined {
-	const row = colors * columns;
-	if (predictor === 2) {
-		const out = data.slice();
-		for (let start = 0; start + row <= out.length; start += row)
-			for (let i = colors; i < row; i++) out[start + i] = (out[start + i]! + out[start + i - colors]!) & 255;
-		return out;
-	}
-	const rows = Math.floor(data.length / (row + 1));
-	const out = new Uint8Array(rows * row);
-	let previous = new Uint8Array(row);
-	for (let r = 0; r < rows; r++) {
-		const type = data[r * (row + 1)];
-		const source = data.subarray(r * (row + 1) + 1, (r + 1) * (row + 1));
-		const current = out.subarray(r * row, (r + 1) * row);
-		for (let i = 0; i < row; i++) {
-			const left = i >= colors ? current[i - colors]! : 0;
-			const up = previous[i]!;
-			const upLeft = i >= colors ? previous[i - colors]! : 0;
-			let guess: number;
-			if (type === 0) guess = 0;
-			else if (type === 1) guess = left;
-			else if (type === 2) guess = up;
-			else if (type === 3) guess = (left + up) >> 1;
-			else if (type === 4) {
-				const p = left + up - upLeft;
-				const [pa, pb, pc] = [Math.abs(p - left), Math.abs(p - up), Math.abs(p - upLeft)];
-				guess = pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
-			} else return undefined;
-			current[i] = (source[i]! + guess) & 255;
-		}
-		previous = current;
-	}
-	return out;
 }
 
 /** An uncompressed image's samples (width × height × components bytes), if they can be read. */
