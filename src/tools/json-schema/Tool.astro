@@ -1,0 +1,110 @@
+---
+import Icon from '~/components/Icon.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { SAMPLE } from './logic';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="output-kind"
+			label="Output"
+			options={[
+				{ value: 'schema', label: 'JSON Schema' },
+				{ value: 'typescript', label: 'TypeScript' },
+			]}
+		/>
+		<Input id="root-name" label="Root name" value="Root" placeholder="Root" maxlength={60} class="w-40" />
+		<Select
+			id="declaration"
+			label="Declare as"
+			options={[
+				{ value: 'interface', label: 'interface' },
+				{ value: 'type', label: 'type' },
+			]}
+		/>
+	</div>
+	<div class="flex flex-wrap gap-x-5 gap-y-1">
+		<Toggle id="inline" label="Inline nested types" />
+		<Toggle id="readonly" label="Readonly" />
+		<Toggle id="enums" label="Detect enums" />
+		<Toggle id="formats" label="Detect formats (date, email, URI…)" checked />
+	</div>
+	<div class="tool-split">
+		<TextArea
+			id="input"
+			label="JSON samples"
+			placeholder={'{"paste": "one or more JSON samples"}'}
+			value={SAMPLE}
+			rows={18}
+			paste
+			clear
+		/>
+		<TextArea id="output" label="JSON Schema" rows={18} readonly copy>
+			<button slot="actions" type="button" id="save" class="btn btn-ghost btn-sm">
+				<Icon name="download" class="size-3.5" /> Download
+			</button>
+		</TextArea>
+	</div>
+	<p id="summary" class="text-sm text-muted" aria-live="polite"></p>
+	<Notice />
+	<p class="text-xs text-muted">
+		Paste one sample, or several one after another (JSON Lines works). The more samples, the better the guess:
+		a property missing from some becomes optional, null makes it nullable, and mixed values make a union.
+		Numbers stay integers until one has a fraction. Enums are string properties with up to 10 values that
+		repeat.
+	</p>
+</div>
+
+<script>
+	import { $, attempt, checked, download, live, on, persist, setVal, val } from '~/lib/dom';
+	import { inferFromText, type Inferred } from './logic';
+
+	const typescript = () => val('output-kind') === 'typescript';
+	let result: Inferred | undefined;
+
+	function syncKind() {
+		$<HTMLSelectElement>('declaration').disabled = !typescript();
+		$<HTMLInputElement>('readonly').disabled = !typescript();
+		$<HTMLInputElement>('formats').disabled = typescript();
+		$<HTMLTextAreaElement>('output').labels?.[0]?.replaceChildren(
+			typescript() ? 'TypeScript' : 'JSON Schema',
+		);
+	}
+
+	persist('json-schema', ['output-kind', 'declaration', 'inline', 'readonly', 'enums', 'formats']);
+	syncKind();
+	on('output-kind', 'change', syncKind);
+	on('save', 'click', () => {
+		if (!result) return;
+		if (typescript()) download('types.ts', result.typescript, 'text/plain');
+		else download('schema.json', result.schema, 'application/schema+json');
+	});
+	live(
+		['input', 'output-kind', 'root-name', 'declaration', 'inline', 'readonly', 'enums', 'formats'],
+		() => {
+			result = attempt(() =>
+				inferFromText(val('input'), {
+					rootName: val('root-name'),
+					declaration: val('declaration') === 'type' ? 'type' : 'interface',
+					inline: checked('inline'),
+					readonly: checked('readonly'),
+					enums: checked('enums'),
+					formats: checked('formats'),
+				}),
+			);
+			setVal('output', result ? (typescript() ? result.typescript : result.schema) : '');
+			const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+			const parts = result ? [plural(result.samples, 'sample')] : [];
+			if (result && typescript()) parts.push(plural(result.types, 'type'));
+			if (result?.definitions && !typescript())
+				parts.push(`${plural(result.definitions, 'definition')} in $defs`);
+			setVal('summary', parts.join(' · '));
+		},
+		{ debounce: 150 },
+	);
+</script>

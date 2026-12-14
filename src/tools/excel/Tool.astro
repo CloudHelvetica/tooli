@@ -1,0 +1,628 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { SAMPLE_CSV } from './samples';
+
+const tableClass = 'w-max border-separate border-spacing-0 text-sm';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="direction"
+			label="Convert"
+			options={[
+				{ value: 'read', label: 'Excel → CSV or JSON' },
+				{ value: 'write', label: 'CSV or JSON → Excel' },
+			]}
+			class="w-60"
+		/>
+	</div>
+	<FileDrop
+		id="drop"
+		accept=".xlsx,.xlsm,.csv,.tsv,.txt,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/json"
+		multiple
+		label="Choose a file"
+		hint="or drop an Excel workbook, or CSV and JSON files, anywhere on this page"
+	/>
+	<Notice />
+
+	<section id="read" class="tool-stack" aria-label="Excel to CSV or JSON">
+		<div id="read-empty" class="flex flex-wrap items-center gap-3 text-sm text-muted">
+			<p>Open an .xlsx or .xlsm workbook to preview its sheets and export them as CSV or JSON.</p>
+			<Button id="example" size="sm" variant="ghost" icon="table">
+				Try an example workbook
+			</Button>
+		</div>
+		<div id="book" class="tool-stack" hidden>
+			<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+				<p id="book-name" class="font-semibold break-all"></p>
+				<p id="book-info" class="text-sm text-muted"></p>
+			</div>
+			<div class="tool-row">
+				<Select id="sheet" label="Sheet" options={[]} class="min-w-40 max-w-full" />
+				<Select
+					id="format"
+					label="Export as"
+					options={[
+						{ value: 'csv', label: 'CSV' },
+						{ value: 'json', label: 'JSON' },
+					]}
+				/>
+				<Select
+					id="delimiter"
+					label="Delimiter"
+					options={[
+						{ value: 'comma', label: 'Comma  ,' },
+						{ value: 'semicolon', label: 'Semicolon  ;' },
+						{ value: 'tab', label: 'Tab' },
+					]}
+				/>
+				<Select
+					id="shape"
+					label="JSON shape"
+					options={[
+						{ value: 'objects', label: 'Objects keyed by row 1' },
+						{ value: 'arrays', label: 'Arrays of values' },
+					]}
+				/>
+				<Select
+					id="values"
+					label="Values"
+					options={[
+						{ value: 'raw', label: 'Raw values' },
+						{ value: 'display', label: 'As shown in Excel' },
+					]}
+				/>
+				<Toggle id="fill-merged" label="Repeat merged values" />
+			</div>
+			<p id="sheet-info" class="text-sm text-muted" aria-live="polite"></p>
+			<div class="card max-h-[28rem] overflow-auto">
+				<table id="preview" class={tableClass}></table>
+			</div>
+			<p id="preview-note" class="text-xs text-muted"></p>
+			<TextArea id="output" label="CSV" rows={12} readonly>
+				<button slot="actions" type="button" id="copy" class="btn btn-ghost btn-sm">
+					<Icon name="copy" class="size-3.5" /> Copy
+				</button>
+				<button slot="actions" type="button" id="save" class="btn btn-ghost btn-sm">
+					<Icon name="download" class="size-3.5" /> Download
+				</button>
+				<button slot="actions" type="button" id="save-all" class="btn btn-ghost btn-sm" hidden>
+					<Icon name="folder-down" class="size-3.5" /> All sheets
+				</button>
+			</TextArea>
+			<p id="output-note" class="text-xs text-muted" hidden></p>
+			<p class="text-xs text-muted">
+				Raw values keep numbers as numbers and write dates as ISO 8601 (2024-03-15 14:30:00; JSON uses a T).
+				Formulas give the result Excel last calculated. Short dates that follow the computer's settings are
+				shown as YYYY-MM-DD.
+			</p>
+		</div>
+	</section>
+
+	<section id="write" class="tool-stack" aria-label="CSV or JSON to Excel" hidden>
+		<div class="flex flex-wrap items-center gap-2">
+			<div id="tabs" class="flex flex-wrap gap-2" role="tablist" aria-label="Sheets"></div>
+			<Button id="add-sheet" size="sm" variant="ghost" icon="plus">
+				Add sheet
+			</Button>
+		</div>
+		<div class="tool-row">
+			<Input id="sheet-name" label="Sheet name" maxlength={31} value="Sheet1" class="w-48" />
+			<Select
+				id="in-format"
+				label="Input"
+				options={[
+					{ value: 'auto', label: 'Detect' },
+					{ value: 'csv', label: 'CSV' },
+					{ value: 'json', label: 'JSON' },
+				]}
+			/>
+			<Select
+				id="in-delimiter"
+				label="CSV delimiter"
+				options={[
+					{ value: 'auto', label: 'Detect' },
+					{ value: 'comma', label: 'Comma  ,' },
+					{ value: 'semicolon', label: 'Semicolon  ;' },
+					{ value: 'tab', label: 'Tab' },
+				]}
+			/>
+			<Button id="remove-sheet" variant="ghost" icon="trash-2">
+				Remove sheet
+			</Button>
+		</div>
+		<div class="flex flex-wrap gap-x-6">
+			<Toggle id="header" label="First row is a header (bold, stays in view)" checked />
+			<Toggle id="detect" label="Detect numbers, dates and TRUE/FALSE" checked />
+		</div>
+		<TextArea
+			id="input"
+			label="CSV or JSON"
+			placeholder="Paste CSV, or JSON: an array of objects or of arrays…"
+			value={SAMPLE_CSV}
+			rows={10}
+			paste
+			clear
+		/>
+		<p id="write-info" class="text-sm text-muted" aria-live="polite"></p>
+		<div class="card max-h-[24rem] overflow-auto">
+			<table id="write-preview" class={tableClass}></table>
+		</div>
+		<p id="write-note" class="text-xs text-muted"></p>
+		<div class="tool-row items-center">
+			<Input id="file-name" label="File name" value="workbook.xlsx" class="w-56" />
+			<Button id="build" variant="primary" icon="download">
+				Download .xlsx
+			</Button>
+			<span id="build-status" class="text-sm text-muted" role="status"></span>
+		</div>
+		<p class="text-xs text-muted">
+			Numbers with leading zeros (007), a plus sign or more than 15 digits stay text, so codes and phone
+			numbers survive. ISO dates (2024-03-15, 2024-03-15T14:30) become real dates. A JSON object whose values
+			are arrays becomes one sheet per key.
+		</p>
+	</section>
+</div>
+
+<script>
+	import {
+		$,
+		checked,
+		clearError,
+		copyText,
+		download,
+		on,
+		persist,
+		setVal,
+		showError,
+		toast,
+		val,
+	} from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles, toBlob } from '~/lib/files';
+	import { workerClient } from './client';
+	import { SAMPLE_CSV, SAMPLE_JSON } from './samples';
+	import type {
+		BuildResult,
+		CellKind,
+		InputSheet,
+		OpenResult,
+		ParseResult,
+		Preview,
+		ReadOptions,
+		SheetResult,
+		WriteOptions,
+	} from './worker';
+
+	const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+	const DELIMITERS: Record<string, string> = { comma: ',', semicolon: ';', tab: '\t', auto: 'auto' };
+	/** The output box shows at most this much; Copy and Download use everything. */
+	/** The start of a long text, in whole lines, small enough for a textarea to show without stalling. */
+	function head(text: string, maxChars = 500_000, maxLines = 5_000): string {
+		let end = 0;
+		for (let line = 0; line < maxLines && end < maxChars; line++) {
+			const next = text.indexOf('\n', end);
+			if (next < 0) return text.length <= maxChars ? text : text.slice(0, maxChars);
+			end = next + 1;
+		}
+		return text.slice(0, Math.min(end, maxChars));
+	}
+
+	const call = workerClient();
+	const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+	const plural = (n: number, word: string) => `${n.toLocaleString('en-GB')} ${word}${n === 1 ? '' : 's'}`;
+	const baseName = (name: string) => name.replace(/\.[^.]+$/, '') || 'workbook';
+	const safeName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'sheet';
+
+	// ------------------------------------------------------------------------------------------
+	// Previews
+
+	const ALIGN: Record<CellKind, string> = {
+		text: 'text-left',
+		number: 'text-right tabular-nums',
+		date: 'text-right tabular-nums text-accent',
+		boolean: 'text-center',
+		error: 'text-center text-danger',
+		empty: '',
+	};
+
+	function renderPreview(table: HTMLTableElement, preview: Preview, boldFirstRow = false): void {
+		const head = document.createElement('thead');
+		const headRow = document.createElement('tr');
+		const corner = document.createElement('th');
+		corner.className = 'sticky top-0 left-0 z-20 border-b border-r border-line bg-surface-2 px-2 py-1';
+		headRow.append(corner);
+		for (const name of preview.columns) {
+			const th = document.createElement('th');
+			th.scope = 'col';
+			th.className =
+				'sticky top-0 z-10 border-b border-r border-line bg-surface-2 px-2 py-1 text-xs font-semibold text-muted';
+			th.textContent = name;
+			headRow.append(th);
+		}
+		head.append(headRow);
+		const body = document.createElement('tbody');
+		preview.cells.forEach((cells, r) => {
+			const tr = document.createElement('tr');
+			const th = document.createElement('th');
+			th.scope = 'row';
+			th.className =
+				'sticky left-0 z-10 border-b border-r border-line bg-surface-2 px-2 py-1 text-right text-xs font-semibold text-muted tabular-nums';
+			th.textContent = preview.rowLabels[r] ?? '';
+			tr.append(th);
+			for (const cell of cells) {
+				const td = document.createElement('td');
+				td.className = `max-w-64 truncate whitespace-pre border-b border-r border-line px-2 py-1 ${ALIGN[cell.kind]}`;
+				if (boldFirstRow && r === 0) td.classList.add('font-semibold');
+				td.textContent = cell.text;
+				if (cell.text.length > 30 || cell.text.includes('\n')) td.title = cell.text;
+				tr.append(td);
+			}
+			body.append(tr);
+		});
+		table.replaceChildren(head, body);
+	}
+
+	function previewNote(preview: Preview): string {
+		const rows = preview.cells.length < preview.rowCount;
+		const columns = preview.columns.length < preview.columnCount;
+		if (!rows && !columns) return '';
+		const parts = [];
+		if (rows) parts.push(`the first ${preview.cells.length} of ${plural(preview.rowCount, 'row')}`);
+		if (columns) parts.push(`${preview.columns.length} of ${plural(preview.columnCount, 'column')}`);
+		return `Preview shows ${parts.join(' and ')}. The export has them all.`;
+	}
+
+	// ------------------------------------------------------------------------------------------
+	// Excel → CSV / JSON
+
+	let book: (OpenResult & { name: string; size: number }) | undefined;
+	let output = '';
+	let sheetVersion = 0;
+
+	const readOptions = (): ReadOptions => ({
+		values: val('values') === 'display' ? 'display' : 'raw',
+		fillMerged: checked('fill-merged'),
+		format: val('format') === 'json' ? 'json' : 'csv',
+		delimiter: DELIMITERS[val('delimiter')] ?? ',',
+		shape: val('shape') === 'arrays' ? 'arrays' : 'objects',
+	});
+
+	function syncReadOptions(): void {
+		const json = val('format') === 'json';
+		$('delimiter').parentElement!.hidden = json;
+		$('shape').parentElement!.hidden = !json;
+		$<HTMLTextAreaElement>('output').labels?.[0]?.replaceChildren(json ? 'JSON' : 'CSV');
+	}
+
+	function setOutput(text: string): void {
+		output = text;
+		const shown = head(text);
+		setVal('output', shown);
+		const note = $('output-note');
+		note.hidden = shown === text;
+		note.textContent =
+			'This result is long, so the box shows only its start. Copy and Download use all of it.';
+	}
+
+	async function showSheet(): Promise<void> {
+		if (!book) return;
+		const version = ++sheetVersion;
+		const index = Number(val('sheet'));
+		const info = book.sheets[index];
+		setVal('sheet-info', 'Reading the sheet…');
+		try {
+			const result = await call<SheetResult>({ type: 'sheet', index, options: readOptions() });
+			if (version !== sheetVersion) return;
+			clearError();
+			const { preview } = result;
+			renderPreview($<HTMLTableElement>('preview'), preview);
+			setVal('preview-note', previewNote(preview));
+			setOutput(result.output);
+			const parts = [];
+			if (info?.kind === 'chartsheet') parts.push('A chart sheet has no cells.');
+			else if (!result.range) parts.push('This sheet is empty.');
+			else {
+				parts.push(
+					result.range,
+					`${plural(preview.rowCount, 'row')} × ${plural(preview.columnCount, 'column')}`,
+				);
+				if (result.merges) parts.push(plural(result.merges, 'merged range'));
+			}
+			setVal('sheet-info', parts.join(' · '));
+		} catch (err) {
+			if (version !== sheetVersion) return;
+			setVal('sheet-info', '');
+			showError(errorText(err));
+		}
+	}
+
+	async function openBook(file: File): Promise<void> {
+		setDirection('read');
+		clearError();
+		$('read-empty').hidden = true;
+		$('book').hidden = false;
+		setVal('book-name', file.name);
+		setVal('book-info', `${formatBytes(file.size)} · reading…`);
+		setVal('sheet-info', '');
+		$<HTMLTableElement>('preview').replaceChildren();
+		setOutput('');
+		sheetVersion++;
+		try {
+			const result = await call<OpenResult>({ type: 'open', file });
+			book = { ...result, name: file.name, size: file.size };
+		} catch (err) {
+			book = undefined;
+			$('book').hidden = true;
+			$('read-empty').hidden = false;
+			showError(errorText(err));
+			return;
+		}
+		const select = $<HTMLSelectElement>('sheet');
+		select.replaceChildren(
+			...book.sheets.map((sheet, n) => {
+				const option = document.createElement('option');
+				option.value = String(n);
+				const notes = [];
+				if (sheet.state !== 'visible') notes.push('hidden');
+				if (sheet.kind === 'chartsheet') notes.push('chart');
+				option.textContent = notes.length ? `${sheet.name} (${notes.join(', ')})` : sheet.name;
+				option.disabled = sheet.kind !== 'worksheet';
+				return option;
+			}),
+		);
+		const first = book.sheets.findIndex((s) => s.kind === 'worksheet' && s.state === 'visible');
+		select.value = String(
+			Math.max(
+				first,
+				book.sheets.findIndex((s) => s.kind === 'worksheet'),
+				0,
+			),
+		);
+		const worksheets = book.sheets.filter((s) => s.kind === 'worksheet').length;
+		setVal(
+			'book-info',
+			[formatBytes(book.size), plural(worksheets, 'sheet'), book.date1904 ? '1904 date system' : '']
+				.filter(Boolean)
+				.join(' · '),
+		);
+		$('save-all').hidden = worksheets < 2;
+		await showSheet();
+	}
+
+	function sheetFileName(ext: string): string {
+		if (!book) return `sheet.${ext}`;
+		const base = safeName(baseName(book.name));
+		const worksheets = book.sheets.filter((s) => s.kind === 'worksheet');
+		const sheet = book.sheets[Number(val('sheet'))];
+		return worksheets.length > 1 && sheet ? `${base} - ${safeName(sheet.name)}.${ext}` : `${base}.${ext}`;
+	}
+
+	// ------------------------------------------------------------------------------------------
+	// CSV / JSON → Excel
+
+	const inputs: InputSheet[] = [{ name: 'Sheet1', text: SAMPLE_CSV }];
+	let current = 0;
+	let parseVersion = 0;
+	let parseTimer: ReturnType<typeof setTimeout> | undefined;
+
+	const writeOptions = (): WriteOptions => ({
+		format: val('in-format') === 'csv' ? 'csv' : val('in-format') === 'json' ? 'json' : 'auto',
+		delimiter: DELIMITERS[val('in-delimiter')] ?? 'auto',
+		detectTypes: checked('detect'),
+		header: checked('header'),
+	});
+
+	function renderTabs(): void {
+		const tabs = inputs.map((input, n) => {
+			const tab = document.createElement('button');
+			tab.type = 'button';
+			tab.setAttribute('role', 'tab');
+			tab.className = `btn btn-sm ${n === current ? 'border-accent bg-accent-soft text-accent' : ''}`;
+			tab.setAttribute('aria-selected', String(n === current));
+			tab.textContent = input.name.trim() || `Sheet${n + 1}`;
+			tab.addEventListener('click', () => selectInput(n));
+			return tab;
+		});
+		$('tabs').replaceChildren(...tabs);
+		$<HTMLButtonElement>('remove-sheet').hidden = inputs.length < 2;
+	}
+
+	function selectInput(n: number): void {
+		current = n;
+		setVal('sheet-name', inputs[n]!.name);
+		setVal('input', inputs[n]!.text);
+		renderTabs();
+		scheduleParse(0);
+	}
+
+	function scheduleParse(delay = 200): void {
+		clearTimeout(parseTimer);
+		parseTimer = setTimeout(() => void parseCurrent(), delay);
+	}
+
+	async function parseCurrent(): Promise<void> {
+		const version = ++parseVersion;
+		const input = inputs[current]!;
+		try {
+			const result = await call<ParseResult>({ type: 'parse', sheets: [input], options: writeOptions() });
+			if (version !== parseVersion) return;
+			clearError();
+			const [first] = result.sheets;
+			if (!first) {
+				$<HTMLTableElement>('write-preview').replaceChildren();
+				setVal('write-info', 'Paste CSV or JSON, or drop files, to fill this sheet.');
+				setVal('write-note', '');
+				return;
+			}
+			renderPreview($<HTMLTableElement>('write-preview'), first.preview, first.header);
+			setVal('write-note', previewNote(first.preview));
+			const delimiter = { ',': 'comma', ';': 'semicolon', '\t': 'tab', '|': 'pipe' }[first.delimiter];
+			const parts = [
+				first.format === 'csv' ? `CSV (${delimiter ?? 'custom'}-separated)` : 'JSON',
+				`${plural(first.rows, 'row')} × ${plural(first.columns, 'column')}`,
+			];
+			if (result.sheets.length > 1) {
+				parts.push(`${result.sheets.length} sheets: ${result.sheets.map((s) => s.name).join(', ')}`);
+			}
+			setVal('write-info', parts.join(' · '));
+		} catch (err) {
+			if (version !== parseVersion) return;
+			$<HTMLTableElement>('write-preview').replaceChildren();
+			setVal('write-info', '');
+			setVal('write-note', '');
+			showError(errorText(err));
+		}
+	}
+
+	async function build(): Promise<void> {
+		const button = $<HTMLButtonElement>('build');
+		const sheets = inputs.filter((input) => input.text.trim() !== '');
+		if (!sheets.length) return showError('There is nothing to write yet: paste CSV or JSON first.');
+		button.disabled = true;
+		setVal('build-status', 'Building the workbook…');
+		try {
+			const result = await call<BuildResult>({ type: 'build', sheets, options: writeOptions() });
+			clearError();
+			const name = safeName(val('file-name').replace(/\.xlsx$/i, '')) + '.xlsx';
+			download(name, toBlob(result.bytes, XLSX_TYPE));
+			setVal(
+				'build-status',
+				[`Saved ${name} (${formatBytes(result.bytes.length)}).`, ...result.warnings].join(' '),
+			);
+		} catch (err) {
+			setVal('build-status', '');
+			showError(errorText(err));
+		} finally {
+			button.disabled = false;
+		}
+	}
+
+	function addInputs(files: { name: string; text: string }[]): void {
+		const untouched = inputs.length === 1 && inputs[0]!.text === SAMPLE_CSV;
+		if (untouched) inputs.length = 0;
+		inputs.push(...files);
+		if (untouched && files.length) setVal('file-name', `${safeName(baseName(files[0]!.name))}.xlsx`);
+		selectInput(untouched ? 0 : inputs.length - files.length);
+	}
+
+	// ------------------------------------------------------------------------------------------
+	// Wiring
+
+	function setDirection(direction: 'read' | 'write'): void {
+		setVal('direction', direction);
+		syncDirection();
+	}
+
+	function syncDirection(): void {
+		const write = val('direction') === 'write';
+		$('read').hidden = write;
+		$('write').hidden = !write;
+		clearError();
+		if (write) scheduleParse(0);
+	}
+
+	async function handleFiles(files: File[]): Promise<void> {
+		const isBook = (file: File) =>
+			/\.(xlsx|xlsm|xltx|xltm|xls|xlsb|ods)$/i.test(file.name) || file.type.includes('spreadsheetml');
+		const workbook = files.find(isBook);
+		if (workbook) {
+			if (files.length > 1) toast(`Opened ${workbook.name}: one workbook at a time`);
+			return openBook(workbook);
+		}
+		setDirection('write');
+		try {
+			const texts = await Promise.all(
+				files.map(async (file) => ({ name: baseName(file.name), text: await file.text() })),
+			);
+			addInputs(texts);
+		} catch (err) {
+			showError(errorText(err));
+		}
+	}
+
+	persist('excel', [
+		'direction',
+		'format',
+		'delimiter',
+		'shape',
+		'values',
+		'fill-merged',
+		'in-format',
+		'in-delimiter',
+		'header',
+		'detect',
+	]);
+	syncReadOptions();
+	syncDirection();
+	renderTabs();
+	onFiles('drop', (files) => void handleFiles(files));
+
+	on('direction', 'change', syncDirection);
+	on('sheet', 'change', () => void showSheet());
+	for (const id of ['format', 'delimiter', 'shape', 'values', 'fill-merged']) {
+		on(id, 'change', () => {
+			syncReadOptions();
+			void showSheet();
+		});
+	}
+	on('copy', 'click', () => {
+		if (output) void copyText(output);
+	});
+	on('save', 'click', () => {
+		if (!output) return;
+		if (val('format') === 'json') download(sheetFileName('json'), output, 'application/json');
+		else download(sheetFileName(val('delimiter') === 'tab' ? 'tsv' : 'csv'), `${output}\r\n`, 'text/csv');
+	});
+	on('save-all', 'click', async () => {
+		if (!book) return;
+		try {
+			const zip = await call<Uint8Array>({ type: 'all', options: readOptions() });
+			download(`${safeName(baseName(book.name))}.zip`, toBlob(zip, 'application/zip'));
+		} catch (err) {
+			showError(errorText(err));
+		}
+	});
+	on('example', 'click', async () => {
+		try {
+			const result = await call<BuildResult>({
+				type: 'build',
+				sheets: [{ name: 'Example', text: SAMPLE_JSON }],
+				options: { format: 'json', delimiter: ',', detectTypes: true, header: true },
+			});
+			await openBook(new File([toBlob(result.bytes, XLSX_TYPE)], 'example.xlsx', { type: XLSX_TYPE }));
+		} catch (err) {
+			showError(errorText(err));
+		}
+	});
+
+	on('input', 'input', () => {
+		inputs[current]!.text = val('input');
+		scheduleParse();
+	});
+	on('sheet-name', 'input', () => {
+		inputs[current]!.name = val('sheet-name');
+		renderTabs();
+	});
+	for (const id of ['in-format', 'in-delimiter', 'header', 'detect'])
+		on(id, 'change', () => scheduleParse(0));
+	on('add-sheet', 'click', () => {
+		inputs.push({ name: `Sheet${inputs.length + 1}`, text: '' });
+		selectInput(inputs.length - 1);
+		$('input').focus();
+	});
+	on('remove-sheet', 'click', () => {
+		if (inputs.length < 2) return;
+		inputs.splice(current, 1);
+		selectInput(Math.min(current, inputs.length - 1));
+	});
+	on('build', 'click', () => void build());
+</script>
