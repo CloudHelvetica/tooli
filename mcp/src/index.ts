@@ -3,4 +3,5 @@
  * for serving them to coding agents over the Model Context Protocol.
  */
 export * from './tools.js';
+export * from './pdf-tools.js';
 export { createServer } from './server.js';

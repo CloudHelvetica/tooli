@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { photoJpeg, tempDir } from './fixtures';
+import { photoJpeg, tempDir, textPdf } from './fixtures';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const tmp = tempDir();
@@ -63,7 +63,15 @@ describe('tooli MCP server', () => {
 				'jwt_decode',
 				'jwt_verify',
 				'number_base',
+				'pdf_compress',
+				'pdf_info',
+				'pdf_merge',
 				'pdf_metadata',
+				'pdf_page_numbers',
+				'pdf_rotate',
+				'pdf_split',
+				'pdf_to_text',
+				'pdf_watermark',
 				'qr_code',
 				'regex',
 				'strip_image_metadata',
@@ -136,5 +144,49 @@ describe('tooli MCP server', () => {
 		const again = await call('strip_image_metadata', { path: 'photo.jpg' });
 		expect(again.isError).toBe(true);
 		expect(again.text).toMatch(/already exists/);
+	});
+
+	it('works on PDFs at relative paths: info, merge, watermark, split and text', async () => {
+		tmp.write('a.pdf', await textPdf(['Alpha one', 'Alpha two']));
+		tmp.write('b.pdf', await textPdf(['Bravo']));
+		const info = JSON.parse((await call('pdf_info', { path: 'a.pdf' })).text);
+		expect(info).toMatchObject({ pages: 2, encrypted: false });
+		expect(info.pageSizes[0].paper).toBe('A4 portrait');
+
+		const merged = await call('pdf_merge', { paths: ['a.pdf', 'b.pdf'], output_path: 'ab.pdf' });
+		expect(merged.isError).toBe(false);
+		expect(JSON.parse(merged.text)).toMatchObject({ output: tmp.path('ab.pdf'), pages: 3 });
+
+		const marked = JSON.parse(
+			(await call('pdf_watermark', { path: 'ab.pdf', text: 'SECRET', pages: '2' })).text,
+		);
+		expect(marked.output).toBe(tmp.path('ab-watermarked.pdf'));
+
+		// pdf.js runs from the built package: the text shows the watermark on page 2 only.
+		const extracted = JSON.parse((await call('pdf_to_text', { path: 'ab-watermarked.pdf' })).text);
+		const pages = extracted.text.split(/--- Page \d ---/).slice(1);
+		expect(pages.map((page: string) => page.replace(/\s+/g, ''))).toEqual([
+			'Alphaone',
+			expect.stringContaining('SECRET'),
+			'Bravo',
+		]);
+
+		const split = JSON.parse(
+			(await call('pdf_split', { path: 'ab.pdf', pages: '1-2, 3', output_dir: 'parts' })).text,
+		);
+		expect(split.files.map((f: { path: string }) => f.path)).toEqual([
+			tmp.path('parts/ab-p1-2.pdf'),
+			tmp.path('parts/ab-p3.pdf'),
+		]);
+
+		const overwrite = await call('pdf_rotate', { path: 'ab.pdf', angle: 90, output_path: 'a.pdf' });
+		expect(overwrite.isError).toBe(true);
+		expect(overwrite.text).toMatch(/already exists/);
+		const badAngle = await call('pdf_rotate', { path: 'ab.pdf', angle: 45 });
+		expect(badAngle.isError).toBe(true);
+		const lossless = await call('pdf_compress', { path: 'ab.pdf' });
+		expect(lossless.isError).toBe(false);
+		const tools = (await client.listTools()).tools;
+		expect(tools.find((t) => t.name === 'pdf_compress')!.description).toMatch(/Lossless[\s\S]*NOT resized/);
 	});
 });

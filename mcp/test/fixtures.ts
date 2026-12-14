@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { buildJpeg, buildTiff, JFIF_APP0, jpegApp1Exif } from '~/lib/testing/images';
 
 /** A JPEG whose EXIF holds a camera, a serial number and a GPS position in San Francisco. */
@@ -28,6 +28,22 @@ export async function samplePdf(): Promise<Uint8Array> {
 	const doc = await PDFDocument.create();
 	doc.addPage([200, 200]);
 	doc.setTitle('Quarterly numbers');
+	doc.setAuthor('Ada Lovelace');
+	return doc.save();
+}
+
+/**
+ * A PDF with one page per text (A4 portrait unless `sizes` says otherwise), each page showing
+ * its text; an empty text makes a page with no text, like a scan.
+ */
+export async function textPdf(texts: string[], sizes: [number, number][] = []): Promise<Uint8Array> {
+	const doc = await PDFDocument.create();
+	const font = await doc.embedFont(StandardFonts.Helvetica);
+	texts.forEach((text, i) => {
+		const page = doc.addPage(sizes[i] ?? [595.28, 841.89]);
+		if (text) page.drawText(text, { x: 72, y: page.getHeight() - 100, size: 14, font });
+	});
+	doc.setTitle('Sample');
 	doc.setAuthor('Ada Lovelace');
 	return doc.save();
 }

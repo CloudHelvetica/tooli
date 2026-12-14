@@ -2,14 +2,16 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import pkg from '../package.json' with { type: 'json' };
+import * as pdf from './pdf-tools.js';
 import * as tools from './tools.js';
 
 const INSTRUCTIONS =
 	`Exact, offline utilities from Tooli (https://tooli.tools). Use them instead of computing by hand
 when the answer must be exact: hashes, encodings, JWT claims, cron schedules, subnet maths, regex matches,
-JSON/YAML/XML/CSV conversion, timestamps, number bases, colour contrast and file types. Nothing leaves this
-machine. File tools take local paths (relative paths resolve against the server's working directory) and
-never overwrite an existing file.`.replace(/\s*\n\s*/g, ' ');
+JSON/YAML/XML/CSV conversion, timestamps, number bases, colour contrast and file types. The pdf_* tools
+inspect, merge, split, rotate, compress, number, watermark and read the text of local PDFs. Nothing leaves
+this machine. File tools take local paths (relative paths resolve against the server's working directory),
+only read their inputs and write new files: they never overwrite an existing file.`.replace(/\s*\n\s*/g, ' ');
 
 /** Tool result: plain text for transformed text, pretty JSON for structured results. */
 const text = (value: string): CallToolResult => ({ content: [{ type: 'text', text: value }] });
@@ -520,6 +522,255 @@ export function createServer(): McpServer {
 						outputPath: args.output_path,
 						fields: args.fields as Record<string, string> | undefined,
 						keepDates: args.keep_dates,
+					}),
+				),
+			),
+	);
+
+	// ----- PDF files -----
+
+	const pages = z
+		.string()
+		.optional()
+		.describe('Pages, e.g. "1-3, 5, 8-", "last", "odd". Default: every page.');
+	const outputPath = (suffix: string) =>
+		z
+			.string()
+			.optional()
+			.describe(`New file to write. Default: <name>-${suffix}.pdf next to the input. Never overwrites.`);
+	const hexColor = z
+		.string()
+		.regex(/^#?(?:[0-9a-f]{3}|[0-9a-f]{6})$/i, 'Give the colour as #rrggbb.')
+		.optional();
+
+	server.registerTool(
+		'pdf_info',
+		{
+			title: 'Inspect a PDF',
+			description:
+				'Page count, page sizes (points, millimetres and paper names like "A4 portrait"), PDF version, whether it is encrypted or digitally signed, form fields, and its metadata (as pdf_metadata). Changes nothing.',
+			inputSchema: { path: z.string() },
+			annotations: READ,
+		},
+		(args) => run(async () => json(await pdf.pdfInfo(args.path))),
+	);
+
+	server.registerTool(
+		'pdf_merge',
+		{
+			title: 'Merge PDFs',
+			description: `Join two or more PDFs, in the order given, into a new PDF. Pages keep their content, links and annotations; bookmarks, forms and document metadata are not copied. Inputs may be up to ${tools.MAX_FILE_BYTES / 1024 / 1024} MB together. Encrypted PDFs are refused.`,
+			inputSchema: {
+				paths: z.array(z.string()).min(2).describe('The PDFs, in order.'),
+				output_path: z.string().describe('New file to write. Never overwrites.'),
+			},
+			annotations: WRITE,
+		},
+		(args) => run(async () => json(await pdf.pdfMerge(args.paths, args.output_path))),
+	);
+
+	server.registerTool(
+		'pdf_split',
+		{
+			title: 'Split a PDF',
+			description: `Split a PDF into new files named <name>-p1-3.pdf, <name>-p4.pdf … Modes: ranges (one file per comma-separated item of pages, e.g. "1-3, 4-6, 7-"), each (one file per page), every (files of N pages), extract (one file with the pages), remove (one file without them). At most ${pdf.MAX_SPLIT_FILES} files. Nothing is written if any file name is taken.`,
+			inputSchema: {
+				path: z.string(),
+				mode: z
+					.enum(pdf.SPLIT_MODES as [pdf.SplitMode, ...pdf.SplitMode[]])
+					.optional()
+					.describe('Default: ranges when pages is given, otherwise each.'),
+				pages: z.string().optional().describe('Page list for ranges, each, extract and remove.'),
+				every: z.number().int().min(1).optional().describe('Pages per file, for mode every.'),
+				output_dir: z
+					.string()
+					.optional()
+					.describe(
+						"Folder for the files, created if missing (its parent must exist). Default: the input's folder.",
+					),
+			},
+			annotations: WRITE,
+		},
+		(args) =>
+			run(async () =>
+				json(
+					await pdf.pdfSplit(args.path, {
+						mode: args.mode,
+						pages: args.pages,
+						every: args.every,
+						outputDir: args.output_dir,
+					}),
+				),
+			),
+	);
+
+	server.registerTool(
+		'pdf_rotate',
+		{
+			title: 'Rotate PDF pages',
+			description:
+				'Turn pages of a PDF by 90, 180 or 270 degrees clockwise (-90 turns anticlockwise), adding to any rotation they already have. Nothing else in the file changes.',
+			inputSchema: {
+				path: z.string(),
+				angle: z.union([z.literal(90), z.literal(180), z.literal(270), z.literal(-90)]),
+				pages,
+				output_path: outputPath('rotated'),
+			},
+			annotations: WRITE,
+		},
+		(args) =>
+			run(async () =>
+				json(
+					await pdf.pdfRotate(args.path, {
+						angle: args.angle,
+						pages: args.pages,
+						outputPath: args.output_path,
+					}),
+				),
+			),
+	);
+
+	server.registerTool(
+		'pdf_compress',
+		{
+			title: 'Compress a PDF losslessly',
+			description:
+				'Lossless structure optimisation only: merges duplicate objects, recompresses streams with Deflate, drops unused objects and (unless remove_extras is false) XMP metadata, page thumbnails and private application data. Images are NOT resized or re-encoded: that needs an image codec, which this Node server does not have (the Tooli website does it in the browser). Text, drawings and images look exactly the same. Writes nothing when the result is not smaller.',
+			inputSchema: {
+				path: z.string(),
+				remove_extras: z
+					.boolean()
+					.optional()
+					.describe('Remove XMP metadata, thumbnails and app data. Default true.'),
+				output_path: outputPath('compressed'),
+			},
+			annotations: WRITE,
+		},
+		(args) =>
+			run(async () =>
+				json(
+					await pdf.pdfCompress(args.path, {
+						removeExtras: args.remove_extras,
+						outputPath: args.output_path,
+					}),
+				),
+			),
+	);
+
+	server.registerTool(
+		'pdf_page_numbers',
+		{
+			title: 'Add page numbers to a PDF',
+			description:
+				'Stamp page numbers, or any header or footer text, on PDF pages. In format, {n} is the page number and {total} the last number, e.g. "Page {n} of {total}". The chosen pages are numbered in order from start. The built-in PDF fonts cover Western European scripts only.',
+			inputSchema: {
+				path: z.string(),
+				format: z.string().optional().describe('Default "{n}".'),
+				position: z
+					.enum(pdf.NUMBER_POSITIONS as [pdf.NumberPosition, ...pdf.NumberPosition[]])
+					.optional()
+					.describe('Default bottom-center.'),
+				start: z.number().int().min(0).optional().describe('Number of the first numbered page. Default 1.'),
+				digits: z
+					.number()
+					.int()
+					.min(0)
+					.max(12)
+					.optional()
+					.describe('Pad with zeros, e.g. 6 for Bates numbers.'),
+				mirror: z.boolean().optional().describe('Swap left and right on even pages (double-sided printing).'),
+				font: z
+					.enum(pdf.PDF_FONTS as [pdf.PdfFont, ...pdf.PdfFont[]])
+					.optional()
+					.describe('Default helvetica.'),
+				size: z.number().min(4).max(144).optional().describe('Font size in points. Default 10.'),
+				margin: z
+					.number()
+					.min(0)
+					.max(500)
+					.optional()
+					.describe('Distance from the edge in points. Default 24.'),
+				color: hexColor.describe('Default #000000.'),
+				pages: pages.describe('Pages to number, e.g. "2-" to skip a cover. Default: every page.'),
+				output_path: outputPath('numbered'),
+			},
+			annotations: WRITE,
+		},
+		(args) =>
+			run(async () => {
+				const { path, output_path, ...rest } = args;
+				return json(await pdf.pdfPageNumbers(path, { ...rest, outputPath: output_path }));
+			}),
+	);
+
+	server.registerTool(
+		'pdf_watermark',
+		{
+			title: 'Watermark a PDF',
+			description:
+				'Stamp a text watermark (e.g. CONFIDENTIAL, DRAFT) on PDF pages, once in the middle or tiled across the page. A watermark marks copies; it can be removed with a PDF editor. The built-in PDF fonts cover Western European scripts only.',
+			inputSchema: {
+				path: z.string(),
+				text: z.string(),
+				font: z
+					.enum(pdf.PDF_FONTS as [pdf.PdfFont, ...pdf.PdfFont[]])
+					.optional()
+					.describe('Default helvetica-bold.'),
+				size: z
+					.number()
+					.min(0)
+					.max(500)
+					.optional()
+					.describe('Font size in points; 0 (default) fits the page.'),
+				color: hexColor.describe('Default #d32f2f.'),
+				opacity: z.number().gt(0).max(1).optional().describe('0–1. Default 0.3.'),
+				angle: z.number().min(-360).max(360).optional().describe('Anticlockwise, in degrees. Default 45.'),
+				layout: z.enum(['center', 'tile']).optional().describe('Default center.'),
+				pages,
+				output_path: outputPath('watermarked'),
+			},
+			annotations: WRITE,
+		},
+		(args) =>
+			run(async () => {
+				const { path, output_path, ...rest } = args;
+				return json(await pdf.pdfWatermark(path, { ...rest, outputPath: output_path }));
+			}),
+	);
+
+	server.registerTool(
+		'pdf_to_text',
+		{
+			title: 'Extract the text of a PDF',
+			description: `The text of a PDF as a viewer shows it, line by line, with a "--- Page N ---" marker between pages by default. Reports pages with no text (probably scanned images; there is no OCR). Returns up to ${pdf.MAX_TEXT_CHARACTERS.toLocaleString('en')} characters, or writes all of it to output_path. Password-protected PDFs can't be read.`,
+			inputSchema: {
+				path: z.string(),
+				pages,
+				layout: z
+					.enum(['lines', 'paragraphs'])
+					.optional()
+					.describe('Keep line breaks (default) or join lines into paragraphs.'),
+				page_break: z.enum(['marker', 'blank', 'formfeed', 'none']).optional().describe('Default marker.'),
+				max_characters: z
+					.number()
+					.int()
+					.min(1)
+					.max(pdf.MAX_TEXT_CHARACTERS)
+					.optional()
+					.describe('Most characters to return.'),
+				output_path: z.string().optional().describe('Write the whole text to this new file instead.'),
+			},
+			annotations: WRITE,
+		},
+		(args) =>
+			run(async () =>
+				json(
+					await pdf.pdfToText(args.path, {
+						pages: args.pages,
+						layout: args.layout,
+						pageBreak: args.page_break,
+						maxCharacters: args.max_characters,
+						outputPath: args.output_path,
 					}),
 				),
 			),
