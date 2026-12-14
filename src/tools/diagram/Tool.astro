@@ -1,0 +1,343 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import { BACKGROUNDS, EXAMPLES, SCALES, THEMES } from './logic';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="example"
+			label="Start from an example"
+			value=""
+			class="w-56"
+			options={[
+				{ value: '', label: 'Choose an example…' },
+				...Object.entries(EXAMPLES).map(([value, example]) => ({ value, label: example.label })),
+			]}
+		/>
+		<Select
+			id="theme"
+			label="Theme"
+			value="auto"
+			class="w-44"
+			options={Object.entries(THEMES).map(([value, label]) => ({ value, label }))}
+		/>
+	</div>
+
+	<div class="tool-split">
+		<div class="flex min-w-0 flex-col gap-3">
+			<TextArea id="input" label="Mermaid" rows={20} value={EXAMPLES.flowchart.code} paste clear />
+			<div
+				id="diagram-error"
+				role="alert"
+				class="flex flex-col gap-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger"
+				hidden
+			>
+				<div class="flex items-start gap-2">
+					<Icon name="circle-alert" class="mt-0.5 size-4 shrink-0" />
+					<div class="min-w-0 flex-1">
+						<p id="error-title" class="font-semibold"></p>
+						<p id="error-detail" class="break-words"></p>
+					</div>
+					<button type="button" id="error-goto" class="btn btn-sm shrink-0" hidden>
+						Go to line
+					</button>
+				</div>
+				<pre
+					id="error-source"
+					class="overflow-x-auto rounded-md bg-surface px-2 py-1 font-mono text-xs text-fg"
+					hidden
+				></pre>
+			</div>
+		</div>
+
+		<div class="flex min-w-0 flex-col gap-1.5">
+			<div class="flex min-h-7 flex-wrap items-center justify-between gap-x-3">
+				<span class="label">Preview</span>
+				<span id="status" class="mr-auto text-xs text-muted" role="status"></span>
+				<Toggle id="fit" label="Fit to width" checked class="h-7 text-xs" />
+			</div>
+			<div
+				id="stage"
+				class="relative grid max-h-[80vh] min-h-72 place-items-center-safe overflow-auto rounded-[0.875rem] border border-line bg-white p-4 transition-opacity"
+			>
+				<img id="preview" alt="Diagram preview" class="h-auto max-w-full" hidden />
+				<p id="placeholder" class="text-sm text-muted">
+					Loading the diagram renderer…
+				</p>
+			</div>
+			<p id="blocked-note" class="text-xs text-muted" hidden></p>
+			<div class="tool-row mt-2 items-end">
+				<Button id="copy-svg" icon="copy" disabled>
+					Copy SVG
+				</Button>
+				<Button id="download-svg" icon="download" disabled>
+					Download SVG
+				</Button>
+			</div>
+			<div class="tool-row items-end">
+				<Select
+					id="scale"
+					label="PNG size"
+					value="2"
+					class="w-28"
+					options={SCALES.map((scale) => ({ value: String(scale), label: `${scale}×` }))}
+				/>
+				<Select
+					id="background"
+					label="Background"
+					value="transparent"
+					class="w-36"
+					options={Object.entries(BACKGROUNDS).map(([value, bg]) => ({ value, label: bg.label }))}
+				/>
+				<Button id="download-png" icon="image" disabled>
+					Download PNG
+				</Button>
+			</div>
+			<p class="text-xs text-muted">
+				Diagrams are drawn on your device in a sealed-off frame that can't run scripts on this page or reach
+				the network. Your text isn't saved: copy it or download the SVG to keep it.
+			</p>
+		</div>
+	</div>
+</div>
+
+<script>
+	import mermaidUrl from 'mermaid/dist/mermaid.min.js?url';
+	import { $, checked, copyText, download, live, on, persist, setVal, toast, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import {
+		BACKGROUNDS,
+		blockedNote,
+		checkLength,
+		describeError,
+		EXAMPLES,
+		isDarkTheme,
+		lineRange,
+		mermaidConfig,
+		pngName,
+		pngSize,
+		resolveTheme,
+		standaloneSvg,
+		svgSize,
+		type Background,
+		type DiagramError,
+		type ExampleId,
+	} from './logic';
+	import { MermaidSandbox } from './sandbox';
+
+	const input = $<HTMLTextAreaElement>('input');
+	const preview = $<HTMLImageElement>('preview');
+	const stage = $('stage');
+	const exportButtons = ['copy-svg', 'download-svg', 'download-png'].map((id) => $<HTMLButtonElement>(id));
+
+	/** The last diagram drawn without errors, ready to export. */
+	let current: { svg: string; url: string } | null = null;
+	let failed = false;
+	/** The text and theme last drawn: leaving the editor fires `change`, which shouldn't redraw. */
+	let drawn = '';
+
+	const sandbox = new MermaidSandbox(mermaidUrl, (fraction) =>
+		setVal('status', `Loading the diagram renderer… ${Math.round(fraction * 100)}%`),
+	);
+
+	const siteIsDark = () => document.documentElement.classList.contains('dark');
+
+	function setExportable(enabled: boolean): void {
+		for (const button of exportButtons) button.disabled = !enabled;
+	}
+
+	function showDiagramError(error: DiagramError | null, text = ''): void {
+		$('diagram-error').hidden = !error;
+		if (!error) return;
+		setVal('error-title', error.title);
+		setVal('error-detail', error.detail);
+		const goto = $<HTMLButtonElement>('error-goto');
+		goto.hidden = !error.line;
+		goto.dataset.line = String(error.line ?? '');
+		const source = $('error-source');
+		source.hidden = !error.line;
+		if (error.line) {
+			const { start, end } = lineRange(text, error.line);
+			const prefix = `${error.line} | `;
+			const caret = error.column ? `\n${' '.repeat(prefix.length + error.column - 1)}^` : '';
+			// One space per tab keeps the caret under the column Mermaid counted.
+			source.textContent = `${prefix}${text.slice(start, end).replace(/\t/g, ' ')}${caret}`;
+		}
+	}
+
+	/** Show what's wrong and keep the last good drawing in view, faded, while the text is fixed. */
+	function fail(error: DiagramError, text: string): true {
+		failed = true;
+		showDiagramError(error, text);
+		stage.classList.toggle('opacity-50', Boolean(current));
+		if (!current) showPlaceholder('Fix the error to see the diagram.');
+		setVal('status', 'Not updated');
+		return true;
+	}
+
+	function showPlaceholder(text: string): void {
+		setVal('placeholder', text);
+		$('placeholder').hidden = false;
+		preview.hidden = true;
+	}
+
+	/** Draw the diagram; false when it is already drawn. */
+	async function draw(): Promise<boolean> {
+		const text = input.value;
+		const theme = resolveTheme(val('theme'), siteIsDark());
+		if (`${theme}\n${text}` === drawn) return false;
+		drawn = `${theme}\n${text}`;
+		const dark = isDarkTheme(theme);
+		stage.style.background = (dark ? BACKGROUNDS.dark.color : BACKGROUNDS.white.color) ?? '';
+		$('blocked-note').hidden = true;
+		if (!text.trim()) {
+			current = null;
+			setExportable(false);
+			showDiagramError(null);
+			showPlaceholder('Type a diagram, or start from an example.');
+			setVal('status', '');
+			return true;
+		}
+		const tooLong = checkLength(text);
+		if (tooLong) return fail(tooLong, text);
+		const started = performance.now();
+		const result = await sandbox.render(text, mermaidConfig(theme));
+		// Only files from the web are refused: the frame has no network access.
+		$('blocked-note').hidden = !result.blocked.length || Boolean(result.error);
+		if (result.blocked.length) setVal('blocked-note', blockedNote(result.blocked));
+		if (result.error) {
+			const error = describeError(result.error, text, result.diagramType);
+			return fail(result.blocked.length ? { ...error, detail: blockedNote(result.blocked) } : error, text);
+		}
+		failed = false;
+		showDiagramError(null);
+		stage.classList.remove('opacity-50');
+		const svg = standaloneSvg(result.svg);
+		const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+		if (current) URL.revokeObjectURL(current.url);
+		current = { svg, url };
+		preview.src = url;
+		preview.hidden = false;
+		$('placeholder').hidden = true;
+		setExportable(true);
+		const { width, height } = svgSize(svg);
+		setVal(
+			'status',
+			`${Math.round(width)} × ${Math.round(height)} px · drawn in ${Math.round(performance.now() - started)} ms`,
+		);
+		return true;
+	}
+
+	// Draw the latest text, one render at a time: typing while Mermaid works queues one more.
+	let drawing = false;
+	let again = false;
+	async function update(): Promise<void> {
+		if (drawing) {
+			again = true;
+			return;
+		}
+		drawing = true;
+		try {
+			do {
+				again = false;
+				// A count of finished renders, which the browser tests wait on.
+				if (await draw()) stage.dataset.renders = String(Number(stage.dataset.renders ?? 0) + 1);
+			} while (again);
+		} catch (err) {
+			showPlaceholder((err as Error).message);
+			setVal('status', '');
+		} finally {
+			drawing = false;
+		}
+	}
+
+	persist('diagram', ['theme', 'fit', 'scale', 'background']);
+	// Wide diagrams (Gantt charts, timelines) can be read at their real size, scrolling sideways.
+	const fit = () => preview.classList.toggle('max-w-none', !checked('fit'));
+	on('fit', 'change', fit);
+	fit();
+	sandbox.ready().then(
+		() => {
+			setVal('status', '');
+			live(['input', 'theme'], () => void update(), { debounce: 250 });
+		},
+		(err: Error) => {
+			showPlaceholder(err.message);
+			setVal('status', '');
+		},
+	);
+	// "Match the site" follows the theme switch in the header.
+	new MutationObserver(() => {
+		if (val('theme') === 'auto') void update();
+	}).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+	on('example', 'change', () => {
+		const id = val('example') as ExampleId;
+		if (!(id in EXAMPLES)) return;
+		input.focus();
+		input.select();
+		// insertText keeps the change in the editor's undo history; fall back to setting the value.
+		if (!document.execCommand('insertText', false, EXAMPLES[id].code)) input.value = EXAMPLES[id].code;
+		input.dispatchEvent(new Event('input'));
+		input.setSelectionRange(0, 0);
+		input.scrollTop = 0;
+		setVal('example', '');
+	});
+
+	on('error-goto', 'click', () => {
+		const line = Number($('error-goto').dataset.line);
+		if (!line) return;
+		const { start, end } = lineRange(input.value, line);
+		input.focus();
+		input.setSelectionRange(start, end);
+		// Scroll the line into view: roughly its share of the text's height.
+		const lines = input.value.split('\n').length;
+		input.scrollTop = Math.max(0, (input.scrollHeight * (line - 1)) / lines - input.clientHeight / 3);
+	});
+
+	on('copy-svg', 'click', () => {
+		if (current) void copyText(current.svg, failed ? 'Copied the last diagram that drew' : 'SVG copied');
+	});
+
+	on('download-svg', 'click', () => {
+		if (current) download('diagram.svg', current.svg, 'image/svg+xml');
+	});
+
+	on('download-png', 'click', async () => {
+		if (!current) return;
+		const { svg, url } = current;
+		try {
+			const size = pngSize(svgSize(svg), Number(val('scale')));
+			const image = new Image();
+			image.src = url;
+			await image.decode();
+			const canvas = document.createElement('canvas');
+			canvas.width = size.width;
+			canvas.height = size.height;
+			const ctx = canvas.getContext('2d');
+			if (!ctx) throw new Error('Canvas is not available in this browser.');
+			const fill = BACKGROUNDS[val('background') as Background]?.color;
+			if (fill) {
+				ctx.fillStyle = fill;
+				ctx.fillRect(0, 0, size.width, size.height);
+			}
+			ctx.drawImage(image, 0, 0, size.width, size.height);
+			const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+			canvas.width = canvas.height = 0;
+			if (!blob) throw new Error('The browser could not create the PNG. Try a smaller size.');
+			download(pngName(Number(val('scale'))), blob);
+			toast(
+				size.reduced
+					? `Saved at ${size.scale.toFixed(1)}× (${size.width} × ${size.height} px), the most this browser can draw`
+					: `Saved ${size.width} × ${size.height} px (${formatBytes(blob.size)})`,
+			);
+		} catch (err) {
+			toast((err as Error).message);
+		}
+	});
+</script>
