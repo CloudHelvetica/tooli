@@ -1,0 +1,488 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { DEFAULTS, PRECISIONS } from './logic';
+
+const TOGGLES = [
+	{ id: 'multipass', label: 'Multipass (smallest output)', checked: DEFAULTS.multipass },
+	{ id: 'remove-metadata', label: 'Remove metadata', checked: DEFAULTS.removeMetadata },
+	{ id: 'remove-comments', label: 'Remove comments', checked: DEFAULTS.removeComments },
+	{
+		id: 'remove-editor-data',
+		label: 'Remove editor data (Inkscape, Illustrator…)',
+		checked: DEFAULTS.removeEditorData,
+	},
+	{ id: 'remove-hidden', label: 'Remove hidden elements', checked: DEFAULTS.removeHidden },
+	{ id: 'keep-viewbox', label: 'Keep viewBox', checked: DEFAULTS.keepViewBox },
+	{ id: 'remove-dimensions', label: 'Remove width and height', checked: DEFAULTS.removeDimensions },
+	{ id: 'prefix-ids', label: 'Prefix IDs with the file name', checked: DEFAULTS.prefixIds },
+	{ id: 'pretty', label: 'Pretty print', checked: DEFAULTS.pretty },
+];
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept=".svg,image/svg+xml"
+		multiple
+		label="Choose SVG files"
+		hint="or drop them anywhere on this page"
+	/>
+	<details class="card group p-4">
+		<summary class="cursor-pointer text-sm font-semibold select-none">Or paste SVG code</summary>
+		<div class="mt-3 flex flex-col gap-3">
+			<TextArea
+				id="paste"
+				label="SVG code"
+				rows={6}
+				placeholder='<svg xmlns="http://www.w3.org/2000/svg" …'
+				paste
+				clear
+			/>
+			<div class="tool-row">
+				<Button id="add-paste" icon="wand-sparkles">
+					Optimise this code
+				</Button>
+			</div>
+		</div>
+	</details>
+
+	<section class="card flex flex-col gap-3 p-4" aria-labelledby="options-title">
+		<h2 id="options-title" class="text-sm font-semibold">
+			Options
+		</h2>
+		<div class="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
+			{TOGGLES.map((toggle) => (
+				<Toggle {...toggle} />
+			))}
+		</div>
+		<Select
+			id="precision"
+			label="Number precision"
+			value={String(DEFAULTS.precision)}
+			class="w-64"
+			options={PRECISIONS.map((digits) => ({
+				value: String(digits),
+				label: `${digits} decimal place${digits === 1 ? '' : 's'}${digits === DEFAULTS.precision ? ' (default)' : ''}`,
+			}))}
+		/>
+		<p class="text-xs text-muted">
+			Fewer decimal places make smaller files but can shift fine details. Keep the viewBox if the SVG is sized
+			with CSS. Prefixing IDs stops clashes when several SVGs are pasted into one web page.
+		</p>
+	</section>
+	<Notice />
+
+	<div id="summary" class="flex flex-wrap items-center justify-between gap-3" hidden>
+		<p id="summary-text" class="text-sm text-muted" aria-live="polite"></p>
+		<div class="flex gap-2">
+			<Button id="clear-all" variant="ghost" icon="x">
+				Clear
+			</Button>
+			<Button id="download-all" variant="primary" icon="download">
+				<span id="download-all-label">Download all</span>
+			</Button>
+		</div>
+	</div>
+	<ul id="results" class="flex flex-col gap-3"></ul>
+</div>
+
+<template id="row-template">
+	<li class="card flex flex-col gap-3 p-4">
+		<div class="flex flex-wrap items-start gap-3">
+			<div class="flex min-w-0 flex-1 basis-56 flex-col gap-1">
+				<p data-name class="font-semibold break-all"></p>
+				<p class="flex flex-wrap items-center gap-2 text-xs text-muted">
+					<span data-sizes></span>
+					<span data-change class="chip"></span>
+				</p>
+				<p data-status class="flex items-center gap-2 text-sm text-muted">
+					<span data-status-text></span>
+					<button type="button" class="btn btn-sm" data-stop>
+						<Icon name="circle-stop" class="size-3.5" /> Stop
+					</button>
+				</p>
+				<p data-error class="flex items-start gap-2 text-sm text-danger">
+					<Icon name="circle-alert" class="mt-0.5 size-4 shrink-0" />
+					<span data-error-text></span>
+				</p>
+			</div>
+			<div class="flex flex-wrap gap-1">
+				<button type="button" class="btn btn-sm" data-copy-svg>
+					<Icon name="copy" class="size-3.5" /> Copy
+				</button>
+				<button type="button" class="btn btn-sm" data-download>
+					<Icon name="download" class="size-3.5" /> Download
+				</button>
+				<button type="button" class="btn btn-ghost btn-sm" data-remove>
+					<Icon name="x" class="size-3.5" />
+				</button>
+			</div>
+		</div>
+		<div data-previews class="grid grid-cols-2 gap-3">
+			<figure class="flex min-w-0 flex-col gap-1">
+				<figcaption class="text-xs font-medium text-muted">Original</figcaption>
+				<div class="checkerboard grid h-40 place-items-center rounded-lg border border-line p-2">
+					<img data-before alt="" class="max-h-full max-w-full object-contain" />
+				</div>
+			</figure>
+			<figure class="flex min-w-0 flex-col gap-1">
+				<figcaption class="text-xs font-medium text-muted">Optimised</figcaption>
+				<div class="checkerboard grid h-40 place-items-center rounded-lg border border-line p-2">
+					<img data-after alt="" class="max-h-full max-w-full object-contain" />
+				</div>
+			</figure>
+		</div>
+	</li>
+</template>
+
+<script>
+	import {
+		$,
+		checked,
+		clearError,
+		copyText,
+		debounce,
+		download,
+		on,
+		persist,
+		setVal,
+		showError,
+		val,
+	} from '~/lib/dom';
+	import { formatBytes, sizeChange, uniqueNames } from '~/lib/file-utils';
+	import { onFiles, readBytes, toBlob } from '~/lib/files';
+	import { createZip } from '~/lib/zip';
+	import { decodeSvg, idPrefix, outputName, pastedName, type Optimised, type SvgOptions } from './logic';
+	import type { Job, JobResult } from './worker';
+	import SvgoWorker from './worker?worker';
+
+	interface Item {
+		id: number;
+		name: string;
+		/** The SVG as text, or why it couldn't be read. */
+		svg?: string;
+		readError?: string;
+		size: number;
+		prefix: string;
+		el: HTMLLIElement;
+		result?: Optimised;
+		error?: string;
+		beforeUrl?: string;
+		afterUrl?: string;
+	}
+
+	const OPTION_IDS = [
+		'multipass',
+		'remove-metadata',
+		'remove-comments',
+		'remove-editor-data',
+		'remove-hidden',
+		'keep-viewbox',
+		'remove-dimensions',
+		'prefix-ids',
+		'pretty',
+		'precision',
+	];
+
+	const items: Item[] = [];
+	let nextId = 1;
+	const template = $<HTMLTemplateElement>('row-template');
+	const part = <T extends HTMLElement = HTMLElement>(el: HTMLElement, name: string) =>
+		el.querySelector<T>(`[data-${name}]`)!;
+
+	function readOptions(): SvgOptions {
+		return {
+			multipass: checked('multipass'),
+			precision: Number(val('precision')),
+			removeMetadata: checked('remove-metadata'),
+			removeComments: checked('remove-comments'),
+			removeEditorData: checked('remove-editor-data'),
+			removeHidden: checked('remove-hidden'),
+			keepViewBox: checked('keep-viewbox'),
+			prefixIds: checked('prefix-ids'),
+			removeDimensions: checked('remove-dimensions'),
+			pretty: checked('pretty'),
+		};
+	}
+
+	/** Without width and height the viewBox is what sizes the SVG, so it is always kept. */
+	function syncToggles(): void {
+		const keep = $<HTMLInputElement>('keep-viewbox');
+		keep.disabled = checked('remove-dimensions');
+		keep.closest('label')!.classList.toggle('opacity-50', keep.disabled);
+	}
+
+	// ----- Rows -----
+
+	function render(item: Item, status = ''): void {
+		const { el, result, error } = item;
+		part(el, 'name').textContent = item.name;
+		part(el, 'status').hidden = !status;
+		part(el, 'status-text').textContent = status;
+		part(el, 'stop').hidden = !status.startsWith('Optimising');
+		const message = item.readError ?? error;
+		part(el, 'error').hidden = !message;
+		part(el, 'error-text').textContent = message ?? '';
+		part<HTMLButtonElement>(el, 'download').disabled = !result;
+		part<HTMLButtonElement>(el, 'copy-svg').disabled = !result;
+		const change = part(el, 'change');
+		// A file that couldn't be optimised usually can't be drawn either: show just the error.
+		part(el, 'previews').hidden = !item.beforeUrl || Boolean(message && !result);
+		if (item.beforeUrl) part<HTMLImageElement>(el, 'before').src = item.beforeUrl;
+		const after = part<HTMLImageElement>(el, 'after');
+		after.hidden = !item.afterUrl;
+		if (item.afterUrl) after.src = item.afterUrl;
+		if (!result) {
+			part(el, 'sizes').textContent = formatBytes(item.size);
+			change.hidden = true;
+			return;
+		}
+		part(el, 'sizes').textContent = `${formatBytes(result.before)} → ${formatBytes(result.after)}`;
+		change.hidden = false;
+		change.textContent = sizeChange(result.before, result.after);
+		change.classList.toggle('text-success', result.after < result.before);
+		change.classList.toggle('text-danger', result.after > result.before);
+		change.title =
+			result.after <= result.before
+				? ''
+				: checked('pretty')
+					? 'Larger than the original: pretty printing adds line breaks and spaces'
+					: 'Larger than the original: there was nothing to remove';
+	}
+
+	function renderSummary(): void {
+		$('summary').hidden = items.length === 0;
+		const done = items.filter((i) => i.result);
+		const before = done.reduce((sum, i) => sum + i.result!.before, 0);
+		const after = done.reduce((sum, i) => sum + i.result!.after, 0);
+		const parts = [`${items.length} file${items.length === 1 ? '' : 's'}`];
+		if (done.length)
+			parts.push(`${formatBytes(before)} → ${formatBytes(after)} (${sizeChange(before, after)})`);
+		setVal('summary-text', parts.join(' · '));
+		$<HTMLButtonElement>('download-all').disabled = done.length === 0;
+		setVal('download-all-label', done.length > 1 ? 'Download all (.zip)' : 'Download');
+	}
+
+	// ----- The worker queue: one file at a time, stoppable -----
+
+	let worker: Worker | null = null;
+	let running: { item: Item; version: number; timer: number } | null = null;
+	const pending = new Set<Item>();
+	let version = 0;
+
+	function startWorker(): Worker {
+		const created = new SvgoWorker();
+		created.addEventListener('message', (event: MessageEvent<JobResult>) => finish(event.data));
+		created.addEventListener('error', () => {
+			if (running)
+				finish({
+					id: running.item.id,
+					error: 'The optimiser stopped unexpectedly. The file may be too large.',
+				});
+		});
+		return created;
+	}
+
+	function pump(): void {
+		if (running || !pending.size) return;
+		const item = pending.values().next().value!;
+		pending.delete(item);
+		if (item.svg === undefined) return pump();
+		worker ??= startWorker();
+		const started = Date.now();
+		const tick = () => {
+			const seconds = Math.round((Date.now() - started) / 1000);
+			render(item, seconds >= 2 ? `Optimising… ${seconds} s` : 'Optimising…');
+		};
+		tick();
+		running = { item, version, timer: window.setInterval(tick, 1000) };
+		const job: Job = { id: item.id, svg: item.svg, options: readOptions(), prefix: item.prefix };
+		worker.postMessage(job);
+	}
+
+	function finish(reply: JobResult): void {
+		const current = running;
+		if (!current || current.item.id !== reply.id) return;
+		clearInterval(current.timer);
+		running = null;
+		const { item } = current;
+		if (items.includes(item) && current.version === version) {
+			if (item.afterUrl) URL.revokeObjectURL(item.afterUrl);
+			if ('result' in reply) {
+				item.result = reply.result;
+				item.error = undefined;
+				item.afterUrl = URL.createObjectURL(new Blob([reply.result.data], { type: 'image/svg+xml' }));
+			} else {
+				item.result = undefined;
+				item.error = reply.error;
+				item.afterUrl = undefined;
+			}
+			render(item);
+			renderSummary();
+		}
+		pump();
+	}
+
+	/** Stop the file being optimised, e.g. one that takes far too long. */
+	function stop(message?: string): void {
+		const current = running;
+		if (!current) return;
+		worker?.terminate();
+		worker = null;
+		clearInterval(current.timer);
+		running = null;
+		if (message) {
+			current.item.result = undefined;
+			current.item.error = message;
+			render(current.item);
+			renderSummary();
+		} else {
+			pending.add(current.item);
+		}
+	}
+
+	function schedule(targets: Item[]): void {
+		for (const item of targets) {
+			if (item.svg === undefined) continue;
+			pending.add(item);
+			render(item, item.result ? 'Updating…' : 'Waiting…');
+		}
+		pump();
+	}
+
+	// ----- Adding and removing -----
+
+	function addItem(name: string, size: number): Item {
+		const el = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+		const used = new Set(items.map((i) => i.prefix));
+		const item: Item = { id: nextId++, name, size, prefix: idPrefix(name, used), el };
+		part(el, 'download').addEventListener('click', () => {
+			if (item.result) download(outputName(item.name), item.result.data, 'image/svg+xml');
+		});
+		part(el, 'copy-svg').addEventListener('click', () => {
+			if (item.result) void copyText(item.result.data, 'SVG copied');
+		});
+		part(el, 'remove').addEventListener('click', () => removeItem(item));
+		part(el, 'remove').setAttribute('aria-label', `Remove ${name}`);
+		part(el, 'stop').addEventListener('click', () => {
+			if (running?.item === item) {
+				stop('Stopped. This file takes a long time to optimise: try again with multipass turned off.');
+				pump();
+			}
+		});
+		part<HTMLImageElement>(el, 'before').alt = `${name}, original`;
+		part<HTMLImageElement>(el, 'after').alt = `${name}, optimised`;
+		$('results').append(el);
+		items.push(item);
+		return item;
+	}
+
+	function setSource(item: Item, svg: string): void {
+		item.svg = svg;
+		item.beforeUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+	}
+
+	async function addFiles(files: File[]): Promise<void> {
+		clearError();
+		const added: Item[] = [];
+		for (const file of files) {
+			const item = addItem(file.name, file.size);
+			try {
+				setSource(item, decodeSvg(await readBytes(file)));
+			} catch (err) {
+				item.readError = (err as Error).message;
+			}
+			render(item);
+			added.push(item);
+		}
+		renderSummary();
+		schedule(added);
+	}
+
+	function removeItem(item: Item): void {
+		pending.delete(item);
+		if (running?.item === item) {
+			stop();
+			pending.delete(item);
+		}
+		for (const url of [item.beforeUrl, item.afterUrl]) if (url) URL.revokeObjectURL(url);
+		item.el.remove();
+		items.splice(items.indexOf(item), 1);
+		renderSummary();
+		pump();
+	}
+
+	on('add-paste', 'click', () => {
+		const svg = val('paste');
+		if (!svg.trim()) {
+			showError('Paste SVG code into the box first.');
+			return;
+		}
+		clearError();
+		const item = addItem(pastedName(items.map((i) => i.name)), new Blob([svg]).size);
+		setSource(item, svg);
+		setVal('paste', '');
+		render(item);
+		renderSummary();
+		schedule([item]);
+		item.el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+	});
+
+	on('clear-all', 'click', () => {
+		for (const item of [...items]) removeItem(item);
+		clearError();
+	});
+
+	on('download-all', 'click', () => {
+		const done = items.filter((i) => i.result);
+		if (done.length === 1) return download(outputName(done[0]!.name), done[0]!.result!.data, 'image/svg+xml');
+		const names = uniqueNames(done.map((i) => outputName(i.name)));
+		const encoder = new TextEncoder();
+		const zip = createZip(
+			done.map((item, n) => ({ name: names[n]!, data: encoder.encode(item.result!.data) })),
+		);
+		download('optimised-svgs.zip', toBlob(zip, 'application/zip'));
+	});
+
+	// ----- Options -----
+
+	persist('svg-optimize', OPTION_IDS);
+	syncToggles();
+	const rerun = debounce(() => {
+		version++;
+		// A file still being optimised with the old options starts again with the new ones.
+		stop();
+		schedule(items);
+	}, 300);
+	for (const id of OPTION_IDS) {
+		on(id, 'change', () => {
+			syncToggles();
+			rerun();
+		});
+	}
+
+	onFiles('drop', (files) => void addFiles(files));
+</script>
+
+<style>
+	.checkerboard {
+		background-color: #fff;
+		background-image:
+			linear-gradient(45deg, #e8e8ee 25%, transparent 25%),
+			linear-gradient(-45deg, #e8e8ee 25%, transparent 25%),
+			linear-gradient(45deg, transparent 75%, #e8e8ee 75%),
+			linear-gradient(-45deg, transparent 75%, #e8e8ee 75%);
+		background-size: 16px 16px;
+		background-position:
+			0 0,
+			0 8px,
+			8px -8px,
+			-8px 0;
+	}
+</style>
