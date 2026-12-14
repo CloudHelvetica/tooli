@@ -1,0 +1,255 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+	<Notice id="plain-note" variant="info" />
+
+	<div id="editor" class="tool-stack" hidden>
+		<section class="card flex flex-col gap-3 p-4" aria-labelledby="protection-title">
+			<h2 id="protection-title" class="text-sm font-semibold">
+				How it's protected
+			</h2>
+			<dl id="protection" class="kv [&_dd]:font-sans [&_dd]:text-sm"></dl>
+		</section>
+
+		<form id="unlock-form" class="card flex flex-col gap-3 p-4">
+			<p id="intro" class="text-sm"></p>
+			<div id="password-fields" class="flex flex-col gap-2">
+				<Input
+					id="password"
+					type="password"
+					label="Password"
+					autocomplete="current-password"
+					class="max-w-md"
+				/>
+				<Toggle id="show" label="Show password" />
+			</div>
+			<div class="tool-row items-center">
+				<Button id="unlock" type="submit" variant="primary" icon="lock-open">
+					Unlock PDF
+				</Button>
+				<Button id="lift" type="submit" variant="primary" icon="lock-open" hidden>
+					Remove restrictions
+				</Button>
+				<span id="status" class="text-sm text-muted" role="status"></span>
+			</div>
+			<progress id="progress" class="h-1.5 w-full accent-(--accent)" max="1" value="0" hidden></progress>
+		</form>
+
+		<section id="result" class="card flex flex-col gap-3 p-4" hidden aria-live="polite">
+			<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+				<p class="text-2xl font-semibold">Unlocked</p>
+				<p id="result-size" class="text-sm font-medium text-success"></p>
+			</div>
+			<p id="result-detail" class="text-sm"></p>
+			<div class="tool-row">
+				<Button id="download" variant="primary" icon="download">
+					Download unlocked PDF
+				</Button>
+			</div>
+			<figure id="preview-figure" class="flex max-w-xs flex-col gap-1.5" hidden>
+				<canvas id="preview" class="h-auto w-full bg-white shadow-sm ring-1 ring-line"></canvas>
+				<figcaption class="text-xs text-muted">
+					First page of the unlocked copy, opened without a password
+				</figcaption>
+			</figure>
+		</section>
+
+		<Notice
+			id="signed-note"
+			variant="info"
+			text="This PDF is digitally signed. Unlocking changes the file, so the signature won't be valid in the unlocked copy."
+		/>
+		<p class="text-sm text-muted">
+			Decrypted on your device: the PDF and its password are never uploaded or saved. Only remove protection
+			from PDFs you're allowed to change.
+		</p>
+	</div>
+</div>
+
+<script>
+	import { $, checked, clearError, download, on, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { pages } from '~/lib/pdf-pages';
+	import { closePdf, openPdf, renderPage } from '~/lib/pdf-render';
+	import { loadAnyPdf, restrictions, WRONG_PASSWORD, type EncryptedPdf } from '~/lib/pdf-security';
+	import {
+		describeEncryption,
+		describeUnlock,
+		NOT_ENCRYPTED,
+		opensWithoutPassword,
+		permissionList,
+		unlockLoaded,
+	} from './logic';
+
+	/** The encrypted PDF, until it is unlocked (it can be decrypted only once). */
+	let file: { name: string; size: number; pdf: EncryptedPdf; withoutPassword: boolean } | null = null;
+	let output: { bytes: Uint8Array; name: string } | null = null;
+	let busy = false;
+
+	function reset(): void {
+		file = output = null;
+		clearError();
+		clearError('plain-note');
+		$('editor').hidden = true;
+		$('result').hidden = true;
+		$('preview-figure').hidden = true;
+		$('file-info').hidden = true;
+		$('unlock-form').hidden = false;
+		setVal('status', '');
+		setVal('password', '');
+	}
+
+	function showInfo(text: string): void {
+		const info = $('file-info');
+		info.textContent = text;
+		info.hidden = false;
+	}
+
+	function showProtection(rows: [string, string][]): void {
+		const list = $('protection');
+		list.replaceChildren();
+		for (const [term, value] of rows) {
+			const dt = document.createElement('dt');
+			dt.textContent = term;
+			const dd = document.createElement('dd');
+			dd.textContent = value;
+			list.append(dt, dd);
+		}
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked || busy) return;
+		reset();
+		try {
+			const bytes = await readBytes(picked);
+			const loaded = await loadAnyPdf(bytes);
+			if (files.length > 1) showError('This tool unlocks one PDF at a time — using the first file.');
+			if (!loaded.encrypted) {
+				showInfo(`${picked.name} · ${pages(loaded.doc.getPageCount())} · ${formatBytes(picked.size)}`);
+				showError(NOT_ENCRYPTED, 'plain-note');
+				return;
+			}
+			const { pdf } = loaded;
+			const withoutPassword = await opensWithoutPassword(pdf);
+			file = { name: picked.name, size: picked.size, pdf, withoutPassword };
+			showInfo(
+				`${picked.name} · ${formatBytes(picked.size)} · ${withoutPassword ? 'restricted' : 'password-protected'}`,
+			);
+			showProtection(describeEncryption(pdf.info, withoutPassword));
+			const blocked = restrictions(pdf.info);
+			setVal(
+				'intro',
+				withoutPassword
+					? blocked.length
+						? `This PDF opens without a password, but asks apps to block ${permissionList(blocked)}. Removing these restrictions doesn't need the permissions password.`
+						: 'This PDF is encrypted but opens without a password and restricts nothing. Unlocking removes the encryption.'
+					: 'Enter its password: the password to open it or the owner (permissions) password. Either one removes the password and all restrictions.',
+			);
+			$('password-fields').hidden = withoutPassword;
+			$('unlock').hidden = withoutPassword;
+			$('lift').hidden = !withoutPassword;
+			$('signed-note').hidden = true;
+			$('editor').hidden = false;
+			if (!withoutPassword) $('password').focus();
+		} catch (err) {
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	on('unlock-form', 'submit', async (event) => {
+		event.preventDefault();
+		const current = file;
+		if (!current || busy) return;
+		clearError();
+		const password = val('password');
+		if (!current.withoutPassword && !password) {
+			showError('Enter the password.');
+			$('password').focus();
+			return;
+		}
+		busy = true;
+		const buttons = [$<HTMLButtonElement>('unlock'), $<HTMLButtonElement>('lift')];
+		for (const button of buttons) button.disabled = true;
+		const progress = $<HTMLProgressElement>('progress');
+		try {
+			if (!current.withoutPassword && !(await current.pdf.check(password))) {
+				showError(WRONG_PASSWORD);
+				$<HTMLInputElement>('password').select();
+				return;
+			}
+			progress.value = 0;
+			progress.hidden = false;
+			setVal('status', 'Decrypting…');
+			await nextFrame();
+			const result = await unlockLoaded(current.pdf, password, (done, total) => {
+				progress.value = total ? done / total : 1;
+			});
+			if (file !== current) return;
+			file = null;
+			setVal('password', '');
+			output = { bytes: result.bytes, name: `${splitName(current.name)[0] || 'document'}-unlocked.pdf` };
+			setVal('result-size', `${pages(result.pageCount)} · ${formatBytes(result.bytes.length)}`);
+			setVal('result-detail', describeUnlock(result.info, result.access, result.withoutPassword));
+			$('unlock-form').hidden = true;
+			$('result').hidden = false;
+			$('signed-note').hidden = !result.signed;
+			$('download').focus();
+			void showPreview(result.bytes);
+		} catch (err) {
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			for (const button of buttons) button.disabled = false;
+			progress.hidden = true;
+			setVal('status', '');
+		}
+	});
+
+	/** Draw the first page of the unlocked copy: proof that it opens without a password. */
+	async function showPreview(bytes: Uint8Array): Promise<void> {
+		const shown = output;
+		try {
+			const doc = await openPdf(bytes);
+			try {
+				const target = $<HTMLCanvasElement>('preview');
+				$('preview-figure').hidden = false;
+				const page = await doc.getPage(1);
+				const width = page.getViewport({ scale: 1 }).width;
+				const scale = (Math.max(target.clientWidth, 280) * Math.min(devicePixelRatio, 2)) / width;
+				const { canvas } = await renderPage(doc, 0, { scale });
+				if (output !== shown) return;
+				target.width = canvas.width;
+				target.height = canvas.height;
+				target.getContext('2d')!.drawImage(canvas, 0, 0);
+				canvas.width = canvas.height = 0;
+			} finally {
+				await closePdf(doc);
+			}
+		} catch {
+			// The preview is a nicety: the download still works.
+			if (output === shown) $('preview-figure').hidden = true;
+		}
+	}
+
+	on('download', 'click', () => {
+		if (output) download(output.name, toBlob(output.bytes, 'application/pdf'));
+	});
+
+	on('show', 'change', () => {
+		$<HTMLInputElement>('password').type = checked('show') ? 'text' : 'password';
+	});
+
+	onFiles('drop', (files) => void open(files));
+</script>
