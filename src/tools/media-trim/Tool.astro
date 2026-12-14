@@ -1,0 +1,504 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Timeline from '~/components/ui/Timeline.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { AUDIO_ACCEPTS, VIDEO_ACCEPTS } from '~/lib/media-info';
+import { QUALITIES, TARGETS } from './logic';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept={[...VIDEO_ACCEPTS, ...AUDIO_ACCEPTS].join(',')}
+		label="Choose a video or audio file"
+		hint="or drop MP4, MOV, WebM, MKV, MP3, WAV, Ogg, FLAC or AAC anywhere on this page"
+	>
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+	<p id="loading" class="text-sm text-muted" role="status" hidden>
+		Reading the file…
+	</p>
+
+	<div id="editor" class="tool-stack" hidden>
+		<section class="card flex flex-col gap-4 p-3 sm:p-4" aria-label="Preview and selection">
+			<div id="video-wrap" class="overflow-hidden rounded-lg bg-black" hidden>
+				<video
+					id="video"
+					controls
+					playsinline
+					preload="metadata"
+					class="mx-auto block max-h-[55vh] w-full"
+				></video>
+			</div>
+			<audio id="audio" controls preload="metadata" class="w-full" hidden></audio>
+			<p id="preview-note" class="text-sm text-muted" hidden></p>
+			<Timeline id="timeline" />
+		</section>
+
+		<section class="card flex flex-col gap-2 p-4" aria-labelledby="details-title">
+			<h2 id="details-title" class="text-sm font-semibold">
+				About this file
+			</h2>
+			<dl id="details" class="kv"></dl>
+		</section>
+
+		<section class="card flex flex-col gap-4 p-4" aria-labelledby="export-title">
+			<h2 id="export-title" class="text-sm font-semibold">
+				Export
+			</h2>
+			<div class="tool-row">
+				<Select
+					id="target"
+					label="Save as"
+					value="same"
+					options={Object.entries(TARGETS).map(([value, target]) => ({ value, label: target.label }))}
+					class="w-full sm:w-72"
+				/>
+				<Select id="resolution" label="Size" options={[]} class="w-full sm:w-52" />
+				<Select
+					id="quality"
+					label="Quality"
+					value="keep"
+					options={Object.entries(QUALITIES).map(([value, label]) => ({ value, label }))}
+					class="w-full sm:w-52"
+				/>
+			</div>
+			<div class="flex flex-wrap gap-x-6">
+				<Toggle id="keep-audio" label="Keep audio" checked />
+				<Toggle id="exact-cut" label="Exact cut (re-encodes the video)" />
+			</div>
+			<ul id="plan" class="flex flex-col gap-1 text-sm"></ul>
+			<ul id="notes" class="flex list-disc flex-col gap-1 pl-5 text-sm text-muted"></ul>
+			<Notice id="plan-error" />
+			<div class="tool-row items-center">
+				<Button id="export" variant="primary" icon="scissors">
+					Export
+				</Button>
+				<Button id="cancel" icon="x" hidden>
+					Cancel
+				</Button>
+				<span id="status" class="text-sm text-muted tabular-nums" role="status"></span>
+			</div>
+			<progress id="progress" class="h-1.5 w-full accent-(--accent)" max="1" value="0" hidden></progress>
+		</section>
+
+		<section id="result" class="card flex flex-col gap-3 p-4" aria-live="polite" hidden>
+			<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+				<p id="result-size" class="text-2xl font-semibold tabular-nums"></p>
+				<p id="result-change" class="text-sm font-medium"></p>
+			</div>
+			<p id="result-detail" class="text-sm text-muted"></p>
+			<video
+				id="result-video"
+				controls
+				playsinline
+				class="max-h-80 w-full rounded-lg bg-black"
+				hidden
+			></video>
+			<audio id="result-audio" controls class="w-full" hidden></audio>
+			<div class="tool-row">
+				<Button id="download" variant="primary" icon="download">
+					Download
+				</Button>
+			</div>
+		</section>
+
+		<Notice
+			id="privacy-note"
+			variant="info"
+			text="Everything happens in this browser with its own video and audio encoders: the file is never uploaded. Long videos take a while to re-encode; copying without re-encoding is much faster."
+		/>
+	</div>
+</div>
+
+<script>
+	import { $, checked, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, sizeChange } from '~/lib/file-utils';
+	import { nextFrame, onFiles } from '~/lib/files';
+	import { describeAudio, describeVideo, codecLabel, CONTAINERS, type MediaInfo } from '~/lib/media-info';
+	import type { OpenedMedia } from '~/lib/media-input';
+	import { formatLength, formatTime, initialRange, thumbnailTimes } from '~/lib/media-time';
+	import { Timeline } from '~/lib/timeline';
+	import {
+		describePlan,
+		outputName,
+		planExport,
+		resolutionChoices,
+		targetChoices,
+		TARGETS,
+		type Capabilities,
+		type ExportOptions,
+		type ExportPlan,
+		type QualityId,
+		type TargetId,
+	} from './logic';
+
+	type MediaInput = typeof import('~/lib/media-input');
+	type Converter = typeof import('./convert');
+
+	let library: Promise<[MediaInput, Converter]> | undefined;
+	const load = () => (library ??= Promise.all([import('~/lib/media-input'), import('./convert')]));
+
+	let media: OpenedMedia | null = null;
+	let caps: Capabilities = { video: [], audio: [] };
+	let previewUrl = '';
+	let resultUrl = '';
+	let output: { blob: Blob; name: string } | null = null;
+	let plan: ExportPlan | null = null;
+	let job: { cancel(): void } | null = null;
+	let decorate: AbortController | null = null;
+	const keyframes = new Map<number, number | null>();
+
+	const timeline = new Timeline('timeline', {
+		onChange: (_range, final) => {
+			if (final) void refresh();
+			else stale();
+		},
+	});
+
+	// ----- Opening -----
+
+	async function open(files: File[]): Promise<void> {
+		const file = files[0];
+		if (!file || job) return;
+		clearError();
+		setVal('loading', 'Reading the file…');
+		$('loading').hidden = false;
+		try {
+			const [input] = await load();
+			const opened = await input.openMedia(file);
+			caps = await input.encodableCodecs();
+			close();
+			media = opened;
+			keyframes.clear();
+			show(opened);
+			if (files.length > 1) showError('This tool works on one file at a time — using the first one.');
+		} catch (err) {
+			showError(`${file.name}: ${(err as Error).message}`);
+		} finally {
+			$('loading').hidden = true;
+		}
+	}
+
+	function close(): void {
+		decorate?.abort();
+		media?.input.dispose();
+		media = null;
+		stale();
+		for (const id of ['video', 'audio'] as const) {
+			const el = $<HTMLMediaElement>(id);
+			el.removeAttribute('src');
+			el.load();
+		}
+		if (previewUrl) URL.revokeObjectURL(previewUrl);
+		previewUrl = '';
+	}
+
+	function show(opened: OpenedMedia): void {
+		const { info, file } = opened;
+		const fileInfo = $('file-info');
+		fileInfo.textContent = `${file.name} · ${formatLength(info.duration)} · ${formatBytes(file.size)}`;
+		fileInfo.hidden = false;
+
+		// Preview with the browser's own player; it may not play every codec Mediabunny reads.
+		previewUrl = URL.createObjectURL(file);
+		const isVideo = !!info.video;
+		const player = $<HTMLMediaElement>(isVideo ? 'video' : 'audio');
+		$('video-wrap').hidden = !isVideo;
+		$('audio').hidden = isVideo;
+		$('preview-note').hidden = true;
+		player.onerror = () => {
+			const note = $('preview-note');
+			note.textContent =
+				"This browser can't play this file, so there's no preview — but the timeline, times and export still work.";
+			note.hidden = false;
+		};
+		player.src = previewUrl;
+
+		showDetails(info);
+		fillTargets(info);
+		$('editor').hidden = false;
+		// Loading the timeline selects the whole file, which plans the export.
+		timeline.load(info.duration, initialRange(info.duration), player, info.video?.frameRate ?? null);
+		decorate = new AbortController();
+		void drawTrack(opened, decorate.signal);
+	}
+
+	function showDetails(info: MediaInfo): void {
+		const rows: [string, string][] = [
+			['Format', info.container ? CONTAINERS[info.container].label : info.formatName],
+			['Length', `${formatTime(info.duration)} (${formatLength(info.duration)})`],
+			['Size', formatBytes(info.size)],
+		];
+		if (info.video)
+			rows.push([
+				'Video',
+				describeVideo(info.video) + (info.video.decodable ? '' : ' (this browser can’t decode it)'),
+			]);
+		if (info.audio)
+			rows.push([
+				'Audio',
+				describeAudio(info.audio) + (info.audio.decodable ? '' : ' (this browser can’t decode it)'),
+			]);
+		const others = info.tracks.length - (info.video ? 1 : 0) - (info.audio ? 1 : 0);
+		if (others > 0) {
+			const list = info.tracks
+				.map((t) => `${t.type} ${codecLabel(t.codec)}${t.language !== 'und' ? ` (${t.language})` : ''}`)
+				.join(', ');
+			rows.push(['All tracks', list]);
+		}
+		const dl = $('details');
+		dl.replaceChildren();
+		for (const [term, value] of rows) {
+			const dt = document.createElement('dt');
+			dt.textContent = term;
+			const dd = document.createElement('dd');
+			dd.textContent = value;
+			dl.append(dt, dd);
+		}
+	}
+
+	/** Thumbnails for video, a waveform for audio. */
+	async function drawTrack(opened: OpenedMedia, signal: AbortSignal): Promise<void> {
+		const [input] = await load();
+		try {
+			if (opened.info.video?.decodable) {
+				const aspect = opened.info.video.width / opened.info.video.height;
+				const canvases = timeline.thumbnailCanvases(timeline.thumbnailCount(aspect));
+				const times = thumbnailTimes(opened.info.duration, canvases.length);
+				await input.drawFrames(
+					opened,
+					times,
+					128,
+					(i, frame) => {
+						const canvas = canvases[i]!;
+						canvas.width = frame.width;
+						canvas.height = frame.height;
+						canvas.getContext('2d')?.drawImage(frame, 0, 0);
+					},
+					signal,
+				);
+			} else if (!opened.info.video && opened.info.audio?.decodable) {
+				await input.audioPeaks(
+					opened,
+					600,
+					(peaks) => !signal.aborted && timeline.drawWaveform(peaks),
+					signal,
+				);
+			}
+		} catch {
+			// Thumbnails and waveforms are a nicety; trimming works without them.
+		}
+	}
+
+	// ----- Options -----
+
+	function fillTargets(info: MediaInfo): void {
+		const select = $<HTMLSelectElement>('target');
+		const previous = select.value;
+		select.replaceChildren();
+		for (const choice of targetChoices(info)) {
+			const option = new Option(choice.label, choice.id);
+			option.disabled = !!choice.disabled;
+			if (choice.disabled) option.title = choice.disabled;
+			select.append(option);
+		}
+		const usable = [...select.options].filter((o) => !o.disabled);
+		select.value = usable.some((o) => o.value === previous) ? previous : (usable[0]?.value ?? '');
+
+		const sizes = $<HTMLSelectElement>('resolution');
+		sizes.replaceChildren();
+		for (const choice of info.video ? resolutionChoices(info.video) : []) {
+			sizes.append(new Option(choice.label, String(choice.value)));
+		}
+		sizes.value = '0';
+		showOptions();
+	}
+
+	/** Show only the options that matter for the chosen format. */
+	function showOptions(): void {
+		const info = media?.info;
+		const target = val('target') as TargetId;
+		const videoOut = !!info?.video && TARGETS[target]?.video;
+		$('resolution').parentElement!.hidden = !videoOut;
+		$('quality').parentElement!.hidden = target === 'wav' || target === 'audio';
+		$('keep-audio').closest('label')!.hidden = !videoOut || !info?.audio;
+		$('exact-cut').closest('label')!.hidden = !videoOut;
+	}
+
+	function readOptions(): ExportOptions {
+		const target = val('target') as TargetId;
+		return {
+			target,
+			range: timeline.range,
+			resolution: Number(val('resolution')) || 0,
+			quality: target === 'wav' || target === 'audio' ? 'keep' : (val('quality') as QualityId),
+			keepAudio: checked('keep-audio'),
+			exactCut: checked('exact-cut'),
+		};
+	}
+
+	/** Settings or selection changed: the last export no longer matches them. */
+	function stale(): void {
+		output = null;
+		$('result').hidden = true;
+		if (resultUrl) URL.revokeObjectURL(resultUrl);
+		resultUrl = '';
+		for (const id of ['result-video', 'result-audio']) {
+			const el = $<HTMLMediaElement>(id);
+			el.removeAttribute('src');
+			el.hidden = true;
+		}
+	}
+
+	let planning = 0;
+	async function refresh(): Promise<void> {
+		const current = media;
+		if (!current) return;
+		const generation = ++planning;
+		stale();
+		showOptions();
+		const options = readOptions();
+		let keyframe: number | null = null;
+		if (current.info.video && TARGETS[options.target].video) {
+			const start = options.range.start;
+			if (!keyframes.has(start)) {
+				const [input] = await load();
+				keyframes.set(start, await input.startKeyframe(current, start).catch(() => null));
+			}
+			keyframe = keyframes.get(start) ?? null;
+		}
+		if (generation !== planning || media !== current) return;
+		const planList = $('plan');
+		const notes = $('notes');
+		planList.replaceChildren();
+		notes.replaceChildren();
+		try {
+			plan = planExport(current.info, options, caps, keyframe);
+			clearError('plan-error');
+			for (const line of describePlan(plan)) {
+				const li = document.createElement('li');
+				li.textContent = line;
+				planList.append(li);
+			}
+			const size = document.createElement('li');
+			size.className = 'font-medium';
+			size.textContent = `About ${formatBytes(plan.estimatedBytes)} for ${formatLength(plan.end - plan.start)} as .${plan.extension}`;
+			planList.append(size);
+			for (const note of plan.notes) {
+				const li = document.createElement('li');
+				li.textContent = note;
+				notes.append(li);
+			}
+			timeline.setMarker(plan.snappedBy > 0 ? plan.start : null, 'The copy starts at this keyframe');
+		} catch (err) {
+			plan = null;
+			timeline.setMarker(null);
+			showError((err as Error).message, 'plan-error');
+		}
+		$<HTMLButtonElement>('export').disabled = !plan;
+	}
+
+	for (const id of ['target', 'resolution', 'quality', 'keep-audio', 'exact-cut'])
+		on(id, 'change', () => void refresh());
+
+	// ----- Exporting -----
+
+	function busy(on: boolean): void {
+		$('export').hidden = on;
+		$('cancel').hidden = !on;
+		$('progress').hidden = !on;
+		for (const id of ['target', 'resolution', 'quality', 'keep-audio', 'exact-cut', 'drop-input']) {
+			$<HTMLInputElement>(id).disabled = on;
+		}
+		timeline.disabled = on;
+	}
+
+	on('export', 'click', async () => {
+		const current = media;
+		const currentPlan = plan;
+		if (!current || !currentPlan || job) return;
+		const options = readOptions();
+		stale();
+		busy(true);
+		const progress = $<HTMLProgressElement>('progress');
+		progress.value = 0;
+		const started = performance.now();
+		setVal('status', 'Starting…');
+		await nextFrame();
+		try {
+			const [input, converter] = await load();
+			const running = converter.runExport(current, currentPlan, (fraction) => {
+				progress.value = fraction;
+				const elapsed = (performance.now() - started) / 1000;
+				const left = fraction > 0.05 ? (elapsed / fraction) * (1 - fraction) : NaN;
+				setVal(
+					'status',
+					`${Math.round(fraction * 100)}%${Number.isFinite(left) ? ` · about ${formatLength(Math.max(1, Math.round(left)))} left` : ''}`,
+				);
+			});
+			job = running;
+			const blob = await running.result;
+			if (media !== current) return;
+			const name = outputName(
+				current.file.name,
+				currentPlan,
+				options.range.start > 0.001 || options.range.end < current.info.duration - 0.001,
+			);
+			setVal('status', '');
+			await showResult(input, blob, name, current);
+		} catch (err) {
+			setVal('status', '');
+			if ((err as Error).name === 'CancelledError') setVal('status', 'Cancelled.');
+			else showError((err as Error).message, 'plan-error');
+		} finally {
+			job = null;
+			busy(false);
+		}
+	});
+
+	on('cancel', 'click', () => {
+		job?.cancel();
+		setVal('status', 'Cancelling…');
+	});
+
+	async function showResult(input: MediaInput, blob: Blob, name: string, source: OpenedMedia): Promise<void> {
+		output = { blob, name };
+		const before = source.file.size;
+		setVal('result-size', formatBytes(blob.size));
+		const change = $('result-change');
+		change.textContent = `${sizeChange(before, blob.size)} (from ${formatBytes(before)})`;
+		change.className = `text-sm font-medium ${blob.size < before ? 'text-success' : 'text-muted'}`;
+		// Read the new file back to show what it really holds.
+		let detail = name;
+		try {
+			const check = await input.openMedia(new File([blob], name, { type: blob.type }));
+			const parts = [name, formatLength(check.info.duration)];
+			if (check.info.video) parts.push(describeVideo(check.info.video));
+			if (check.info.audio) parts.push(describeAudio(check.info.audio));
+			detail = parts.join(' · ');
+			check.input.dispose();
+		} catch {
+			// Show the name alone.
+		}
+		setVal('result-detail', detail);
+		resultUrl = URL.createObjectURL(blob);
+		const player = $<HTMLMediaElement>(
+			source.info.video && TARGETS[readOptions().target].video ? 'result-video' : 'result-audio',
+		);
+		player.src = resultUrl;
+		player.hidden = false;
+		$('result').hidden = false;
+	}
+
+	on('download', 'click', () => {
+		if (output) download(output.name, output.blob);
+	});
+
+	persist('media-trim', ['target', 'quality', 'keep-audio', 'exact-cut']);
+	onFiles('drop', (files) => void open(files));
+</script>
