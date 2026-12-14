@@ -46,6 +46,11 @@ export interface ToolMeta {
 	 * must read files through `onFiles()` from `~/lib/files`, which receives them.
 	 */
 	accepts?: string[];
+	/**
+	 * The tool opens several files at once (its `<FileDrop>` is `multiple`). "Continue with another
+	 * tool" only offers such tools when there are several files to pass on.
+	 */
+	multiple?: boolean;
 	/** Third-party libraries to credit on the tool page. */
 	credits?: { name: string; url: string }[];
 }

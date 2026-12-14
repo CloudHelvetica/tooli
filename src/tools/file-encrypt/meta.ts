@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'file-lock',
 	category: 'crypto',
 	accepts: ['*/*'],
+	multiple: true,
 	keywords: [
 		'age',
 		'rage',

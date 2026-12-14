@@ -20,6 +20,7 @@ export default defineTool({
 		'application/vnd.oasis.opendocument.spreadsheet',
 		'application/vnd.oasis.opendocument.presentation',
 	],
+	multiple: true,
 	keywords: [
 		'docx',
 		'xlsx',
