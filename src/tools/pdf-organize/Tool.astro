@@ -1,0 +1,913 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+
+const shortcuts = [
+	['Click', 'Select a page'],
+	['Shift-click', 'Select a range'],
+	['Ctrl-click / ⌘-click', 'Add or remove a page'],
+	['Drag', 'Move the selected pages (touch: press and hold first)'],
+	['Arrow keys', 'Go to another page (Shift: select as you go)'],
+	['Space', 'Select or deselect the current page'],
+	['Alt + ← / →', 'Move the selected pages earlier or later'],
+	['R / Shift + R', 'Turn right / left'],
+	['D', 'Duplicate'],
+	['B', 'Insert a blank page after the selection'],
+	['Delete', 'Delete'],
+	['Ctrl + A / ⌘ + A', 'Select all'],
+	['Ctrl + Z / ⌘ + Z', 'Undo'],
+];
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" multiple label="Choose PDFs">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+		<p id="file-hint" class="text-xs text-muted" hidden>
+			More PDFs you choose or drop are added after the last page.
+		</p>
+	</FileDrop>
+	<input id="add-input" type="file" accept=".pdf,application/pdf" multiple class="hidden" />
+	<Notice />
+
+	<section id="editor" class="flex flex-col gap-3" hidden>
+		<div
+			id="toolbar"
+			role="toolbar"
+			aria-label="Page actions"
+			aria-controls="grid"
+			class="card sticky top-16 z-20 flex flex-wrap items-center gap-1 p-1.5 shadow-sm"
+		>
+			<Button id="select-all" variant="ghost" size="sm" icon="list-checks" title="Select all (Ctrl+A)">
+				<span id="select-all-text">Select all</span>
+			</Button>
+			<span class="mx-0.5 h-5 w-px bg-line max-sm:hidden" aria-hidden="true"></span>
+			<Button id="rotate-left" variant="ghost" size="sm" icon="rotate-ccw" title="Turn left (Shift+R)">
+				<span class="max-md:sr-only">Left</span>
+			</Button>
+			<Button id="rotate-right" variant="ghost" size="sm" icon="rotate-cw" title="Turn right (R)">
+				<span class="max-md:sr-only">Right</span>
+			</Button>
+			<Button id="move-earlier" variant="ghost" size="sm" icon="arrow-left" title="Move earlier (Alt+←)">
+				<span class="max-md:sr-only">Earlier</span>
+			</Button>
+			<Button id="move-later" variant="ghost" size="sm" icon="arrow-right" title="Move later (Alt+→)">
+				<span class="max-md:sr-only">Later</span>
+			</Button>
+			<Button id="duplicate" variant="ghost" size="sm" icon="copy" title="Duplicate (D)">
+				<span class="max-md:sr-only">Duplicate</span>
+			</Button>
+			<Button id="delete" variant="ghost" size="sm" icon="trash-2" title="Delete (Delete)">
+				<span class="max-md:sr-only">Delete</span>
+			</Button>
+			<span class="mx-0.5 h-5 w-px bg-line max-sm:hidden" aria-hidden="true"></span>
+			<Button
+				id="blank"
+				variant="ghost"
+				size="sm"
+				icon="square-plus"
+				title="Insert a blank page after the selection (B)"
+			>
+				<span class="max-md:sr-only">Blank page</span>
+			</Button>
+			<Button id="add" variant="ghost" size="sm" icon="file-plus" title="Add pages from more PDFs">
+				<span class="max-md:sr-only">Add PDFs</span>
+			</Button>
+			<Button id="undo" variant="ghost" size="sm" icon="undo-2" title="Undo (Ctrl+Z)" disabled>
+				<span class="max-md:sr-only">Undo</span>
+			</Button>
+			<span id="selection" class="ml-auto px-2 text-xs text-muted tabular-nums" aria-live="polite"></span>
+		</div>
+
+		<p class="text-xs text-muted">
+			Click pages to select them, then use the buttons above — or drag them to a new place. On a touch screen,
+			press and hold a page before dragging it.
+		</p>
+
+		<div
+			id="grid"
+			role="listbox"
+			aria-multiselectable="true"
+			aria-label="Pages"
+			aria-describedby="shortcuts-summary"
+			class="relative grid grid-cols-[repeat(auto-fill,minmax(6.75rem,1fr))] gap-1.5 sm:grid-cols-[repeat(auto-fill,minmax(8rem,1fr))]"
+		></div>
+
+		<details class="text-xs text-muted">
+			<summary id="shortcuts-summary" class="w-fit cursor-pointer select-none">
+				Keyboard and mouse shortcuts
+			</summary>
+			<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+				{shortcuts.map(([keys, what]) => (
+					<>
+						<dt class="font-medium text-fg">{keys}</dt>
+						<dd>{what}</dd>
+					</>
+				))}
+			</dl>
+		</details>
+
+		<div class="card sticky bottom-3 z-20 flex flex-wrap items-center gap-x-3 gap-y-2 p-3 shadow-lg">
+			<p id="summary" class="min-w-0 flex-1 text-sm font-medium"></p>
+			<span id="status" class="text-sm text-muted empty:hidden" role="status"></span>
+			<Button id="start-over" variant="ghost" icon="x" title="Close these PDFs and start again">
+				<span class="max-sm:sr-only">Start over</span>
+			</Button>
+			<Button id="save" variant="primary" icon="download" disabled>
+				Save PDF
+			</Button>
+		</div>
+	</section>
+	<p id="announce" class="sr-only" aria-live="polite"></p>
+</div>
+
+<div
+	id="drag-ghost"
+	class="pointer-events-none fixed top-0 left-0 z-50 rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-accent-fg shadow-lg"
+	hidden
+></div>
+
+<template id="page-template">
+	<div
+		role="option"
+		aria-selected="false"
+		tabindex="-1"
+		class="page-cell group relative flex cursor-grab touch-manipulation [-webkit-touch-callout:none] flex-col items-center gap-0.5 rounded-lg border-2 border-transparent p-1.5 text-xs outline-none select-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent aria-selected:border-accent aria-selected:bg-accent-soft data-dragging:opacity-40"
+	>
+		<span class="relative m-1 aspect-square w-[calc(100%-0.5rem)]">
+			<img
+				data-img
+				alt=""
+				draggable="false"
+				class="pointer-events-none absolute inset-0 m-auto bg-white shadow-sm ring-1 ring-line transition-transform duration-200 motion-reduce:transition-none"
+			/>
+			<span
+				data-blank
+				class="absolute inset-0 m-auto bg-white shadow-sm ring-1 ring-line transition-transform duration-200 motion-reduce:transition-none"
+				hidden
+			></span>
+			<span
+				class="absolute -top-1 -left-1 hidden size-5 items-center justify-center rounded-full bg-accent text-accent-fg shadow group-aria-selected:flex"
+				aria-hidden="true"
+			>
+				<Icon name="check" class="size-3.5" />
+			</span>
+			<span
+				data-badge
+				class="absolute -top-1 -right-1 rounded-full bg-surface px-1.5 py-px text-[0.6875rem] font-semibold tabular-nums shadow ring-1 ring-line"
+				hidden
+			></span>
+		</span>
+		<span data-label class="font-medium tabular-nums"></span>
+		<span data-from class="max-w-full truncate text-[0.6875rem] text-muted"></span>
+	</div>
+</template>
+
+<script>
+	import { $, clearError, download, on, setVal, showError } from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { sizeImage } from '~/lib/page-grid';
+	import { loadPdf, pages } from '~/lib/pdf';
+	import { closePdf, openPdf, pageSizes, type PageSize, type PDFDocumentProxy } from '~/lib/pdf-render';
+	import {
+		describeChanges,
+		duplicateItems,
+		insertBlank,
+		isUnchanged,
+		itemsFor,
+		moveSelected,
+		moveTo,
+		organizePdf,
+		rangeIds,
+		removeItems,
+		rotateItems,
+		type PageItem,
+	} from './logic';
+	import { Thumbnails } from './thumbnails';
+
+	interface Source {
+		name: string;
+		bytes: Uint8Array;
+		sizes: PageSize[];
+	}
+
+	interface Cell {
+		el: HTMLElement;
+		img: HTMLImageElement;
+		blank: HTMLElement;
+		label: HTMLElement;
+		from: HTMLElement;
+		badge: HTMLElement;
+		/** What the cell currently shows, so unchanged cells are left alone. */
+		shown: string;
+	}
+
+	interface Snapshot {
+		items: PageItem[];
+		selected: number[];
+		focus: number | undefined;
+	}
+
+	const BADGES: Record<number, string> = { 90: '90° ↻', 180: '180°', 270: '90° ↺' };
+	const MAX_HISTORY = 100;
+
+	const grid = $('grid');
+	const template = $<HTMLTemplateElement>('page-template');
+	const marker = document.createElement('div');
+	marker.className =
+		'drop-marker pointer-events-none absolute w-[3px] -translate-x-1/2 rounded-full bg-accent';
+	marker.hidden = true;
+
+	let sources: Source[] = [];
+	let items: PageItem[] = [];
+	let selected = new Set<number>();
+	let anchor: number | undefined;
+	let focusId: number | undefined;
+	let history: Snapshot[] = [];
+	let thumbs: Thumbnails | undefined;
+	let cells = new Map<number, Cell>();
+	let nextId = 1;
+	let busy = false;
+	/** Bumped whenever the document is replaced, so stale async work is dropped. */
+	let generation = 0;
+
+	const newId = () => nextId++;
+	const announce = (text: string) => setVal('announce', text);
+
+	// ----- State -----
+
+	function snapshot(): Snapshot {
+		return { items, selected: [...selected], focus: focusId };
+	}
+
+	/** Apply a change to the page list, remembering the previous state for Undo. */
+	function change(next: PageItem[], message: string, select?: Iterable<number>): void {
+		if (next === items) return;
+		history.push(snapshot());
+		if (history.length > MAX_HISTORY) history.shift();
+		items = next;
+		if (select) selected = new Set(select);
+		const ids = new Set(items.map((item) => item.id));
+		selected = new Set([...selected].filter((id) => ids.has(id)));
+		if (focusId === undefined || !ids.has(focusId)) focusId = [...selected][0] ?? items[0]?.id;
+		render();
+		announce(message);
+	}
+
+	function undo(): void {
+		const last = history.pop();
+		if (!last) return;
+		items = last.items;
+		selected = new Set(last.selected);
+		focusId = last.focus;
+		render();
+		announce('Undone.');
+	}
+
+	/** The selection in page order. */
+	function selection(): PageItem[] {
+		return items.filter((item) => selected.has(item.id));
+	}
+
+	/** The selection, or the focused page if nothing is selected. */
+	function targets(): Set<number> {
+		if (selected.size) return selected;
+		return new Set(focusId === undefined ? [] : [focusId]);
+	}
+
+	/** Displayed size of a page in the list, including turns added here. */
+	function displayedSize(item: PageItem): { width: number; height: number } {
+		const base =
+			'blank' in item.source ? item.source.blank : sources[item.source.file]!.sizes[item.source.page]!;
+		const turned = item.rotation % 180 !== 0;
+		return turned ? { width: base.height, height: base.width } : { width: base.width, height: base.height };
+	}
+
+	function describeItem(item: PageItem): string {
+		if ('blank' in item.source) return 'Blank page';
+		const { file, page } = item.source;
+		return file === 0 ? `Page ${page + 1}` : `${sources[file]!.name}, page ${page + 1}`;
+	}
+
+	// ----- Rendering -----
+
+	function makeCell(item: PageItem): Cell {
+		const el = (template.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+		el.dataset.id = String(item.id);
+		el.id = `page-${item.id}`;
+		const cell: Cell = {
+			el,
+			img: el.querySelector<HTMLImageElement>('[data-img]')!,
+			blank: el.querySelector<HTMLElement>('[data-blank]')!,
+			label: el.querySelector<HTMLElement>('[data-label]')!,
+			from: el.querySelector<HTMLElement>('[data-from]')!,
+			badge: el.querySelector<HTMLElement>('[data-badge]')!,
+			shown: '',
+		};
+		if ('blank' in item.source) {
+			cell.img.hidden = true;
+			cell.blank.hidden = false;
+			sizeImage(cell.blank as HTMLImageElement, item.source.blank);
+		} else {
+			const { file, page } = item.source;
+			sizeImage(cell.img, sources[file]!.sizes[page]!);
+			thumbs?.show(cell.img, file, page);
+		}
+		cells.set(item.id, cell);
+		return cell;
+	}
+
+	function updateCell(cell: Cell, item: PageItem, position: number): void {
+		const isSelected = selected.has(item.id);
+		const state = `${position}|${item.rotation}|${isSelected}|${focusId === item.id}`;
+		if (cell.shown === state) return;
+		cell.shown = state;
+		const box = 'blank' in item.source ? cell.blank : cell.img;
+		// Thumbnails sit in a square, so a turned page still fits.
+		box.style.transform = item.rotation ? `rotate(${item.rotation}deg)` : '';
+		cell.label.textContent = String(position);
+		const from =
+			'blank' in item.source
+				? 'Blank'
+				: item.source.file === 0
+					? `p. ${item.source.page + 1}`
+					: `${sources[item.source.file]!.name} · p. ${item.source.page + 1}`;
+		cell.from.textContent = from;
+		cell.badge.textContent = BADGES[item.rotation] ?? '';
+		cell.badge.hidden = !item.rotation;
+		cell.el.setAttribute('aria-selected', String(isSelected));
+		cell.el.tabIndex = focusId === item.id ? 0 : -1;
+		const turned = item.rotation ? `, turned ${BADGES[item.rotation]}` : '';
+		cell.el.setAttribute('aria-label', `${position}: ${describeItem(item)}${turned}`);
+		cell.el.title = `${describeItem(item)}${turned}`;
+	}
+
+	function render(): void {
+		const hadFocus = grid.contains(document.activeElement);
+		const ids = new Set(items.map((item) => item.id));
+		for (const [id, cell] of cells)
+			if (!ids.has(id)) {
+				thumbs?.forget(cell.img);
+				cell.el.remove();
+				cells.delete(id);
+			}
+		const ordered = items.map((item, i) => {
+			const cell = cells.get(item.id) ?? makeCell(item);
+			updateCell(cell, item, i + 1);
+			return cell.el;
+		});
+		const current = [...grid.children].filter((el) => el !== marker);
+		if (current.length !== ordered.length || current.some((el, i) => el !== ordered[i])) {
+			grid.replaceChildren(...ordered, marker);
+		}
+		if (hadFocus && focusId !== undefined) {
+			const el = cells.get(focusId)?.el;
+			el?.focus({ preventScroll: true });
+			el?.scrollIntoView({ block: 'nearest' });
+		}
+		updateControls();
+	}
+
+	function updateControls(): void {
+		const count = selected.size;
+		const any = count > 0 || focusId !== undefined;
+		const all = count === items.length && items.length > 0;
+		setVal('selection', count ? `${count} of ${pages(items.length)} selected` : pages(items.length));
+		$('select-all-text').textContent = all ? 'Select none' : 'Select all';
+		for (const id of ['rotate-left', 'rotate-right', 'duplicate', 'move-earlier', 'move-later'])
+			$<HTMLButtonElement>(id).disabled = busy || !any;
+		$<HTMLButtonElement>('delete').disabled = busy || !any || targets().size >= items.length;
+		$<HTMLButtonElement>('undo').disabled = busy || !history.length;
+		$<HTMLButtonElement>('blank').disabled = busy || !items.length;
+		$<HTMLButtonElement>('add').disabled = busy;
+		const unchanged = isUnchanged(items, sources[0]?.sizes.length ?? 0);
+		setVal('summary', describeChanges(items, sources[0]?.sizes.length ?? 0));
+		$<HTMLButtonElement>('save').disabled = busy || unchanged || !items.length;
+	}
+
+	// ----- Selection and focus -----
+
+	function setFocus(id: number | undefined, scroll = true): void {
+		focusId = id;
+		render();
+		if (id === undefined) return;
+		const el = cells.get(id)?.el;
+		el?.focus({ preventScroll: true });
+		if (scroll) el?.scrollIntoView({ block: 'nearest' });
+	}
+
+	function clickCell(id: number, event: MouseEvent | KeyboardEvent): void {
+		if (event.shiftKey && anchor !== undefined) {
+			const range = rangeIds(items, anchor, id);
+			selected = event.ctrlKey || event.metaKey ? new Set([...selected, ...range]) : new Set(range);
+		} else if (event.ctrlKey || event.metaKey) {
+			if (selected.has(id)) selected.delete(id);
+			else selected.add(id);
+			anchor = id;
+		} else {
+			selected = new Set([id]);
+			anchor = id;
+		}
+		setFocus(id, false);
+	}
+
+	function selectAll(): void {
+		selected = selected.size === items.length ? new Set() : new Set(items.map((item) => item.id));
+		render();
+		announce(selected.size ? `All ${pages(items.length)} selected.` : 'Nothing selected.');
+	}
+
+	// ----- Actions -----
+
+	function rotate(by: number): void {
+		const ids = targets();
+		if (!ids.size) return;
+		change(rotateItems(items, ids, by), `Turned ${pages(ids.size)} ${by > 0 ? 'right' : 'left'}.`);
+	}
+
+	function remove(): void {
+		const ids = targets();
+		if (!ids.size) return;
+		if (ids.size >= items.length) {
+			showError('A PDF needs at least one page, so the last page can’t be deleted.');
+			return;
+		}
+		const index = items.findIndex((item) => ids.has(item.id));
+		const next = removeItems(items, ids);
+		const neighbour = next[Math.min(index, next.length - 1)];
+		focusId = neighbour?.id;
+		anchor = focusId;
+		change(next, `Deleted ${pages(ids.size)}.`, neighbour ? [neighbour.id] : []);
+	}
+
+	function duplicate(): void {
+		const ids = targets();
+		if (!ids.size) return;
+		const { items: next, copies } = duplicateItems(items, ids, newId);
+		focusId = copies[0];
+		change(next, `Duplicated ${pages(ids.size)}.`, copies);
+	}
+
+	function move(direction: -1 | 1): void {
+		const ids = targets();
+		if (!ids.size) return;
+		const next = moveSelected(items, ids, direction);
+		if (next.every((item, i) => item === items[i])) {
+			announce(direction < 0 ? 'Already at the start.' : 'Already at the end.');
+			return;
+		}
+		const first = next.findIndex((item) => ids.has(item.id));
+		change(next, `Moved to position ${first + 1}.`, ids);
+	}
+
+	function insertBlankPage(): void {
+		const chosen = selection();
+		const after = chosen.length
+			? items.indexOf(chosen.at(-1)!)
+			: focusId !== undefined
+				? items.findIndex((item) => item.id === focusId)
+				: items.length - 1;
+		const neighbour = items[after] ?? items[after + 1] ?? items[0];
+		if (!neighbour) return;
+		const id = newId();
+		focusId = id;
+		anchor = id;
+		change(
+			insertBlank(items, after + 1, displayedSize(neighbour), id),
+			`Inserted a blank page at position ${after + 2}.`,
+			[id],
+		);
+	}
+
+	function dropAt(ids: Set<number>, index: number): void {
+		const next = moveTo(items, ids, index);
+		if (next.every((item, i) => item === items[i])) return;
+		const first = next.findIndex((item) => ids.has(item.id));
+		change(next, `Moved ${pages(ids.size)} to position ${first + 1}.`, ids);
+	}
+
+	// ----- Opening files -----
+
+	async function readSource(file: File): Promise<Source & { doc: PDFDocumentProxy }> {
+		const bytes = await readBytes(file);
+		// pdf-lib must be able to read it to save; PDF.js shows it.
+		await loadPdf(bytes);
+		const doc = await openPdf(bytes);
+		return { name: file.name, bytes, sizes: await pageSizes(doc), doc };
+	}
+
+	function reset(): void {
+		generation++;
+		thumbs?.destroy();
+		thumbs = undefined;
+		sources = [];
+		items = [];
+		selected = new Set();
+		history = [];
+		anchor = undefined;
+		focusId = undefined;
+		cells = new Map();
+		grid.replaceChildren(marker);
+		$('editor').hidden = true;
+		$('file-info').hidden = true;
+		$('file-hint').hidden = true;
+		setVal('status', '');
+	}
+
+	async function addFiles(files: File[]): Promise<void> {
+		const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+		if (busy) return;
+		if (!pdfs.length) {
+			showError('Choose PDF files.');
+			return;
+		}
+		clearError();
+		const opening = !sources.length;
+		const run = generation;
+		busy = true;
+		if (!opening) updateControls();
+		setVal('status', 'Reading…');
+		const failed: string[] = [];
+		const added: PageItem[] = [];
+		for (const file of pdfs) {
+			try {
+				const source = await readSource(file);
+				if (run !== generation) {
+					void closePdf(source.doc);
+					return;
+				}
+				const index = sources.length;
+				if (!thumbs) thumbs = new Thumbnails(140);
+				thumbs.addDocument(index, source.doc);
+				sources.push({ name: source.name, bytes: source.bytes, sizes: source.sizes });
+				added.push(...itemsFor(index, source.sizes.length, newId));
+			} catch (err) {
+				failed.push(`${file.name}: ${(err as Error).message}`);
+			}
+		}
+		busy = false;
+		setVal('status', '');
+		if (failed.length) showError(failed.join(' '));
+		if (!sources.length) return;
+		if (opening) {
+			items = added;
+			focusId = items[0]?.id;
+			const first = sources[0]!;
+			const info = $('file-info');
+			info.textContent = `${first.name} · ${pages(first.sizes.length)} · ${formatBytes(first.bytes.length)}`;
+			info.hidden = false;
+			$('file-hint').hidden = false;
+			$('editor').hidden = false;
+			render();
+			announce(`${pages(items.length)} loaded.`);
+		} else if (added.length) {
+			const ids = added.map((item) => item.id);
+			focusId = ids[0];
+			change([...items, ...added], `Added ${pages(added.length)} at the end.`, ids);
+			cells.get(ids[0]!)?.el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		} else {
+			updateControls();
+		}
+	}
+
+	// ----- Dragging -----
+
+	interface Drag {
+		id: number;
+		pointerId: number;
+		touch: boolean;
+		startX: number;
+		startY: number;
+		x: number;
+		y: number;
+		active: boolean;
+		ids: Set<number>;
+		index: number;
+		timer?: number;
+		frame?: number;
+	}
+
+	let drag: Drag | undefined;
+	let suppressClick = false;
+	const ghost = $('drag-ghost');
+
+	/** Where the pointer would drop: an insertion index, and where to draw the marker. */
+	function dropTarget(
+		x: number,
+		y: number,
+	): { index: number; left: number; top: number; height: number } | undefined {
+		const list = items.map((item) => cells.get(item.id)!.el);
+		if (!list.length) return undefined;
+		const box = grid.getBoundingClientRect();
+		let best = 0;
+		let bestScore = Infinity;
+		list.forEach((el, i) => {
+			const r = el.getBoundingClientRect();
+			const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+			const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+			// Rows matter more than columns: stay in the row the pointer is in.
+			const score = dy * 1000 + dx;
+			if (score < bestScore) {
+				bestScore = score;
+				best = i;
+			}
+		});
+		const r = list[best]!.getBoundingClientRect();
+		const after = x > r.left + r.width / 2;
+		const gap = 3;
+		return {
+			index: best + (after ? 1 : 0),
+			left: (after ? r.right + gap : r.left - gap) - box.left,
+			top: r.top - box.top,
+			height: r.height,
+		};
+	}
+
+	function startDrag(d: Drag): void {
+		const cell = cells.get(d.id);
+		if (!cell) return;
+		if (!selected.has(d.id)) {
+			selected = new Set([d.id]);
+			anchor = d.id;
+		}
+		focusId = d.id;
+		d.active = true;
+		d.ids = new Set(selected);
+		render();
+		for (const id of d.ids) cells.get(id)!.el.dataset.dragging = '';
+		try {
+			cell.el.setPointerCapture(d.pointerId);
+		} catch {
+			// The pointer may already be gone.
+		}
+		ghost.textContent = d.ids.size === 1 ? 'Moving 1 page' : `Moving ${d.ids.size} pages`;
+		ghost.hidden = false;
+		if (d.touch) navigator.vibrate?.(15);
+		updateDrag(d);
+		const scroll = () => {
+			if (!drag?.active) return;
+			const edge = 64;
+			const speed =
+				drag.y < edge
+					? -(edge - drag.y) / 3
+					: drag.y > innerHeight - edge
+						? (drag.y - innerHeight + edge) / 3
+						: 0;
+			if (speed) {
+				window.scrollBy(0, speed);
+				updateDrag(drag);
+			}
+			drag.frame = requestAnimationFrame(scroll);
+		};
+		d.frame = requestAnimationFrame(scroll);
+	}
+
+	function updateDrag(d: Drag): void {
+		ghost.style.transform = `translate(${d.x + 14}px, ${d.y + 14}px)`;
+		const target = dropTarget(d.x, d.y);
+		if (!target) return;
+		d.index = target.index;
+		marker.hidden = false;
+		marker.style.left = `${target.left}px`;
+		marker.style.top = `${target.top}px`;
+		marker.style.height = `${target.height}px`;
+	}
+
+	function endDrag(drop: boolean): void {
+		const d = drag;
+		drag = undefined;
+		if (!d) return;
+		clearTimeout(d.timer);
+		if (d.frame) cancelAnimationFrame(d.frame);
+		if (!d.active) return;
+		suppressClick = true;
+		setTimeout(() => (suppressClick = false), 0);
+		ghost.hidden = true;
+		marker.hidden = true;
+		for (const cell of cells.values()) delete cell.el.dataset.dragging;
+		if (drop) dropAt(d.ids, d.index);
+		else render();
+	}
+
+	grid.addEventListener('pointerdown', (event) => {
+		const el = (event.target as HTMLElement).closest<HTMLElement>('.page-cell');
+		if (!el || busy || event.button !== 0 || drag) return;
+		const id = Number(el.dataset.id);
+		const touch = event.pointerType !== 'mouse';
+		drag = {
+			id,
+			pointerId: event.pointerId,
+			touch,
+			startX: event.clientX,
+			startY: event.clientY,
+			x: event.clientX,
+			y: event.clientY,
+			active: false,
+			ids: new Set(),
+			index: 0,
+		};
+		// Touch: press and hold, so a swipe still scrolls the page.
+		if (touch) drag.timer = window.setTimeout(() => drag && !drag.active && startDrag(drag), 350);
+	});
+
+	grid.addEventListener('pointermove', (event) => {
+		if (!drag || event.pointerId !== drag.pointerId) return;
+		drag.x = event.clientX;
+		drag.y = event.clientY;
+		const moved = Math.hypot(drag.x - drag.startX, drag.y - drag.startY);
+		if (!drag.active) {
+			if (drag.touch && moved > 10) endDrag(false);
+			else if (!drag.touch && moved > 5) startDrag(drag);
+			return;
+		}
+		updateDrag(drag);
+	});
+
+	grid.addEventListener('pointerup', (event) => {
+		if (drag && event.pointerId === drag.pointerId) endDrag(true);
+	});
+	grid.addEventListener('pointercancel', () => endDrag(false));
+	grid.addEventListener('lostpointercapture', (event) => {
+		if (drag?.active && event.pointerId === drag.pointerId) endDrag(true);
+	});
+	// While dragging with a finger, the page mustn't scroll underneath it.
+	grid.addEventListener(
+		'touchmove',
+		(event) => {
+			if (drag?.active) event.preventDefault();
+		},
+		{ passive: false },
+	);
+	// A long press would otherwise open the browser's menu instead of picking the page up.
+	grid.addEventListener('contextmenu', (event) => {
+		if (drag?.touch || drag?.active) event.preventDefault();
+	});
+
+	grid.addEventListener('click', (event) => {
+		const el = (event.target as HTMLElement).closest<HTMLElement>('.page-cell');
+		if (!el || suppressClick) return;
+		clickCell(Number(el.dataset.id), event);
+	});
+
+	// ----- Keyboard -----
+
+	function columns(): number {
+		const list = [...grid.querySelectorAll<HTMLElement>('.page-cell')];
+		if (list.length < 2) return 1;
+		const top = list[0]!.offsetTop;
+		const n = list.findIndex((el) => el.offsetTop !== top);
+		return n < 0 ? list.length : n;
+	}
+
+	grid.addEventListener('keydown', (event) => {
+		if (busy || !items.length) return;
+		if (event.key === 'Escape' && drag) {
+			endDrag(false);
+			return;
+		}
+		const ctrl = event.ctrlKey || event.metaKey;
+		const index = Math.max(
+			0,
+			items.findIndex((item) => item.id === focusId),
+		);
+		const steps: Record<string, number> = {
+			ArrowLeft: -1,
+			ArrowRight: 1,
+			ArrowUp: -columns(),
+			ArrowDown: columns(),
+			Home: -Infinity,
+			End: Infinity,
+			PageUp: -columns() * 3,
+			PageDown: columns() * 3,
+		};
+		const step = steps[event.key];
+		if (step !== undefined && event.altKey) {
+			event.preventDefault();
+			if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') move(-1);
+			else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') move(1);
+			return;
+		}
+		if (step !== undefined) {
+			event.preventDefault();
+			const target = items[Math.min(items.length - 1, Math.max(0, index + step))]!;
+			if (event.shiftKey) {
+				anchor ??= focusId;
+				selected = new Set(rangeIds(items, anchor ?? target.id, target.id));
+			} else if (!ctrl) {
+				selected = new Set([target.id]);
+				anchor = target.id;
+			}
+			setFocus(target.id);
+			return;
+		}
+		const key = event.key.toLowerCase();
+		if (ctrl && key === 'a') {
+			event.preventDefault();
+			selected = new Set(items.map((item) => item.id));
+			render();
+			announce(`All ${pages(items.length)} selected.`);
+		} else if (ctrl && key === 'z') {
+			event.preventDefault();
+			undo();
+		} else if (ctrl || event.altKey) {
+			return;
+		} else if (event.key === ' ' || event.key === 'Enter') {
+			event.preventDefault();
+			if (focusId === undefined) return;
+			if (event.shiftKey && anchor !== undefined)
+				selected = new Set([...selected, ...rangeIds(items, anchor, focusId)]);
+			else if (selected.has(focusId)) selected.delete(focusId);
+			else selected.add(focusId);
+			anchor = focusId;
+			render();
+		} else if (event.key === 'Escape') {
+			if (!selected.size) return;
+			selected = new Set();
+			render();
+			announce('Nothing selected.');
+		} else if (event.key === 'Delete' || event.key === 'Backspace') {
+			event.preventDefault();
+			remove();
+		} else if (key === 'r') {
+			event.preventDefault();
+			rotate(event.shiftKey ? -90 : 90);
+		} else if (key === 'd') {
+			event.preventDefault();
+			duplicate();
+		} else if (key === 'b') {
+			event.preventDefault();
+			insertBlankPage();
+		}
+	});
+
+	grid.addEventListener('focusin', (event) => {
+		const el = (event.target as HTMLElement).closest<HTMLElement>('.page-cell');
+		if (el && Number(el.dataset.id) !== focusId) {
+			focusId = Number(el.dataset.id);
+			render();
+		}
+	});
+
+	// Undo from anywhere in the editor (the toolbar has focus after a button press).
+	$('editor').addEventListener('keydown', (event) => {
+		if (grid.contains(event.target as Node)) return;
+		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !busy) {
+			event.preventDefault();
+			undo();
+		}
+	});
+
+	// ----- Toolbar -----
+
+	on('select-all', 'click', selectAll);
+	on('rotate-left', 'click', () => rotate(-90));
+	on('rotate-right', 'click', () => rotate(90));
+	on('move-earlier', 'click', () => move(-1));
+	on('move-later', 'click', () => move(1));
+	on('duplicate', 'click', duplicate);
+	on('delete', 'click', remove);
+	on('blank', 'click', insertBlankPage);
+	on('undo', 'click', undo);
+	on('add', 'click', () => $('add-input').click());
+	on('add-input', 'change', () => {
+		const input = $<HTMLInputElement>('add-input');
+		const files = [...(input.files ?? [])];
+		input.value = '';
+		if (files.length) void addFiles(files);
+	});
+	on('start-over', 'click', () => {
+		reset();
+		clearError();
+		$('drop-input').focus();
+	});
+
+	on('save', 'click', async () => {
+		if (!sources.length || busy) return;
+		const base = sources[0]!;
+		const list = items;
+		busy = true;
+		updateControls();
+		clearError();
+		setVal('status', 'Saving…');
+		await nextFrame();
+		try {
+			const out = await organizePdf(
+				sources.map((s) => s.bytes),
+				list,
+			);
+			const fileName = `${splitName(base.name)[0] || 'document'}-organised.pdf`;
+			download(fileName, toBlob(out, 'application/pdf'));
+			setVal('status', `Saved ${fileName} (${formatBytes(out.length)}).`);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			updateControls();
+		}
+	});
+
+	onFiles('drop', (files) => void addFiles(files));
+</script>
