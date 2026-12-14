@@ -70,10 +70,12 @@ for (const slug of pages) {
 	if (!response?.ok()) errors.push(`HTTP ${response?.status()}`);
 	if ((await page.locator('h1').count()) < 1) errors.push('page has no <h1>');
 	if (slugs.includes(slug)) {
-		// Poke the first editable field so live handlers run at least once with input.
-		// The UI kit's <Input> renders no type attribute, which also means "text".
+		// Poke the first visible editable field so live handlers run at least once with input.
+		// The UI kit's <Input> renders no type attribute, which also means "text". Hidden fields
+		// (e.g. a timeline's before a file is open) would only make fill() wait for its timeout.
 		const field = page
 			.locator('main textarea:not([readonly]), main input[type=text], main input:not([type])')
+			.filter({ visible: true })
 			.first();
 		if (await field.count()) await field.fill('Hello, Tooli! 123').catch(() => {});
 		await page.waitForTimeout(150);

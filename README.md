@@ -62,6 +62,7 @@ UI kit and conventions.
 | PDF         | [pdf-lib](https://pdf-lib.js.org) to edit and [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0) to show pages, loaded only by the PDF tools; PDF.js's fonts and character maps are served from `/vendor/pdfjs`                                                                                               |
 | HEIC photos | [heic-to](https://github.com/hoppergee/heic-to) (libheif + libde265 in WebAssembly, LGPL-3.0), loaded only when a HEIC file is opened                                                                                                                                                                               |
 | Linux       | [v86](https://github.com/copy/v86) (BSD-2-Clause) emulates a 32-bit PC running [Alpine Linux](https://alpinelinux.org); the boot image is built from Alpine's release files at build time (`src/integrations/linux-image.ts`) and served from `/vendor/linux`, with [xterm.js](https://xtermjs.org) as the terminal |
+| Audio/video | [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0) over the browser's WebCodecs, and [gifenc](https://github.com/mattdesl/gifenc) in a worker for GIFs                                                                                                                                                  |
 | Offline     | A service worker generated at build time (`src/integrations/service-worker.ts`)                                                                                                                                                                                                                                     |
 | Tests       | [Vitest](https://vitest.dev) for logic, Playwright smoke test for pages, online and offline                                                                                                                                                                                                                         |
 | Deploy      | GitHub Pages via Actions (`.github/workflows/deploy.yml`), or any static host                                                                                                                                                                                                                                       |
@@ -69,7 +70,7 @@ UI kit and conventions.
 ```
 src/
 ├── tools/<slug>/     one folder per tool (auto-discovered)
-├── components/ui/    TextArea, Input, Select, Toggle, Button, Notice, Panel, FileDrop, FileList
+├── components/ui/    TextArea, Input, Select, Toggle, Button, Notice, Panel, FileDrop, FileList, Timeline
 ├── components/       Header, Footer, CommandPalette, ToolCard, Icon
 ├── layouts/          Base (page shell) and ToolLayout (sidebar + tool chrome)
 ├── integrations/     build steps: service worker, locally served pdf.js data files, Linux image
@@ -117,3 +118,6 @@ modules (GPL-2.0) and the minimal root filesystem (BusyBox, GPL-2.0; musl, MIT; 
 unmodified; their sources are in [Alpine's aports](https://gitlab.alpinelinux.org/alpine/aports) and
 on [kernel.org](https://kernel.org). The BIOS files in `src/tools/linux-sandbox/bios` are
 [SeaBIOS](https://www.seabios.org) 1.16.2 (LGPL-3.0) and its VGA BIOS as built by the v86 project.
+
+The audio and video tools load [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0) only when a
+file is opened. Its files are shipped unmodified, and its source is at that link.
