@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'image-down',
 	category: 'files',
 	accepts: ['image/*', '.heic', '.heif'],
+	multiple: true,
 	keywords: [
 		'compress',
 		'compressor',

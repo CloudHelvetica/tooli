@@ -103,6 +103,20 @@ export async function readMetadata(bytes: Uint8Array): Promise<PdfMetadata> {
 	};
 }
 
+/**
+ * What a PDF carries, in a few words for a list of files: "Title, Author, dates, XMP, 1 leftover
+ * object", or "no metadata".
+ */
+export function describeFound(meta: PdfMetadata): string {
+	const found: string[] = FIELDS.filter((key) => meta.fields[key].trim());
+	if (meta.created || meta.modified) found.push('dates');
+	found.push(...meta.otherKeys);
+	if (meta.xmp) found.push('XMP');
+	if (meta.pieceInfo) found.push('app data');
+	if (meta.leftovers) found.push(`${meta.leftovers} leftover object${meta.leftovers === 1 ? '' : 's'}`);
+	return found.length ? found.join(', ') : 'no metadata';
+}
+
 export interface CleanOptions {
 	/** Keep CreationDate and ModDate in the information dictionary. */
 	keepDates?: boolean;

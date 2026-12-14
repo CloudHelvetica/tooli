@@ -22,6 +22,14 @@ export interface PageSelection {
 
 const RANGE_HINT = 'Use page numbers like 1-3, 5, 8-.';
 
+export interface PageRangeOptions {
+	/**
+	 * Leave out pages past the end instead of failing, for one list used on PDFs of different
+	 * lengths: "1-3" selects pages 1-2 of a 2-page PDF. It still fails when none are left.
+	 */
+	skipMissing?: boolean;
+}
+
 /**
  * Parse a page list such as "1-3, 5, 8-, odd, last" for a document with
  * `pageCount` pages. Items are separated by commas or spaces:
@@ -32,7 +40,11 @@ const RANGE_HINT = 'Use page numbers like 1-3, 5, 8-.';
  *   odd even all
  * Returns 0-based page indices. An empty string selects nothing.
  */
-export function parsePageRanges(text: string, pageCount: number): PageSelection {
+export function parsePageRanges(
+	text: string,
+	pageCount: number,
+	options: PageRangeOptions = {},
+): PageSelection {
 	const items = text
 		.toLowerCase()
 		.replace(/\s*[-–—]\s*/g, '-')
@@ -45,7 +57,8 @@ export function parsePageRanges(text: string, pageCount: number): PageSelection 
 		if (!/^\d+$/.test(token)) throw new Error(`Couldn't read "${item}". ${RANGE_HINT}`);
 		const n = Number(token);
 		if (n < 1) throw new Error('Page numbers start at 1.');
-		if (n > pageCount) throw new Error(`Page ${n} doesn't exist — this PDF has ${pages(pageCount)}.`);
+		if (n > pageCount && !options.skipMissing)
+			throw new Error(`Page ${n} doesn't exist — this PDF has ${pages(pageCount)}.`);
 		return n;
 	};
 
@@ -71,17 +84,28 @@ export function parsePageRanges(text: string, pageCount: number): PageSelection 
 			throw new Error(`Couldn't read "${item}". ${RANGE_HINT}`);
 		const from = parts[0] === '' ? 1 : pageNumber(parts[0]!, item);
 		const to = parts[1] === '' ? pageCount : pageNumber(parts[1]!, item);
+		// "8-" or "8-last" past the end selects nothing, rather than running backwards to the end.
+		if (from > pageCount && (parts[1] === '' || parts[1] === 'last')) {
+			groups.push([]);
+			continue;
+		}
 		const step = from <= to ? 1 : -1;
 		const group: number[] = [];
 		for (let n = from; n !== to + step; n += step) group.push(n - 1);
 		groups.push(group);
 	}
+	if (options.skipMissing) {
+		const kept = groups.map((group) => group.filter((i) => i < pageCount)).filter((g) => g.length);
+		if (items.length && !kept.length)
+			throw new Error(`None of these pages exist — this PDF has ${pages(pageCount)}.`);
+		return { pages: kept.flat(), groups: kept };
+	}
 	return { pages: groups.flat(), groups };
 }
 
 /** The pages a list selects, once each and in ascending order; an empty list selects every page. */
-export function pageSet(text: string, pageCount: number): number[] {
-	const { pages: list } = parsePageRanges(text, pageCount);
+export function pageSet(text: string, pageCount: number, options?: PageRangeOptions): number[] {
+	const { pages: list } = parsePageRanges(text, pageCount, options);
 	if (!list.length) return Array.from({ length: pageCount }, (_, i) => i);
 	return [...new Set(list)].sort((a, b) => a - b);
 }

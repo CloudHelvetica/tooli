@@ -1,5 +1,6 @@
 ---
 import Icon from '~/components/Icon.astro';
+import NextTools from '~/components/NextTools.astro';
 import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Notice from '~/components/ui/Notice.astro';
@@ -75,6 +76,7 @@ const megabytes = image
 			To save a file to your computer, type <code class="mono">download FILE</code> in the terminal (folders
 			are sent as .tar).
 		</p>
+		<NextTools />
 	</section>
 
 	<section class="flex flex-col gap-3">
@@ -148,6 +150,7 @@ docker save alpine:3.20 -o alpine.tar</pre>
 	import { $, clearError, download, on, persist, setVal, showError, toast, val } from '~/lib/dom';
 	import { formatBytes } from '~/lib/file-utils';
 	import { onFiles, readBytes, toBlob } from '~/lib/files';
+	import { offerNext } from '~/lib/offer-next';
 	import { safeName } from './channel';
 	import { ImageError, decompressLayer, flattenLayers, launcher, readImage } from './image';
 	import type { Machine } from './machine';
@@ -246,6 +249,7 @@ docker save alpine:3.20 -o alpine.tar</pre>
 				download: (name, data) => {
 					download(name, toBlob(data, 'application/octet-stream'));
 					toast(`Saved ${name}`);
+					offerNext([{ name, data }]);
 				},
 				downloadProgress: (name, received, total) => {
 					if (total > 1_000_000)

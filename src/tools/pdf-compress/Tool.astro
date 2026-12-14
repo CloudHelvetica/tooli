@@ -1,7 +1,9 @@
 ---
+import BatchList from '~/components/ui/BatchList.astro';
 import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Notice from '~/components/ui/Notice.astro';
+import NextTools from '~/components/NextTools.astro';
 import Select from '~/components/ui/Select.astro';
 import Toggle from '~/components/ui/Toggle.astro';
 import { LEVELS, RESOLUTIONS } from './logic';
@@ -10,13 +12,13 @@ const DEFAULT = 'recommended';
 ---
 
 <div class="tool-stack">
-	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+	<FileDrop id="drop" accept=".pdf,application/pdf" multiple label="Choose PDFs">
 		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
 	</FileDrop>
 	<Notice />
 
 	<div id="editor" class="tool-stack" hidden>
-		<section class="card flex flex-col gap-3 p-4" aria-labelledby="space-title">
+		<section id="space" class="card flex flex-col gap-3 p-4" aria-labelledby="space-title">
 			<h2 id="space-title" class="text-sm font-semibold">
 				What takes up space
 			</h2>
@@ -96,7 +98,7 @@ const DEFAULT = 'recommended';
 
 		<div class="tool-row items-center">
 			<Button id="compress" variant="primary" icon="shrink">
-				Compress PDF
+				<span id="compress-label">Compress PDF</span>
 			</Button>
 			<span id="status" class="text-sm text-muted" role="status"></span>
 		</div>
@@ -114,6 +116,8 @@ const DEFAULT = 'recommended';
 				</Button>
 			</div>
 		</section>
+		<BatchList id="batch" />
+		<NextTools />
 
 		<section id="compare" class="card flex flex-col gap-3 p-3" hidden>
 			<header class="flex flex-wrap items-center justify-between gap-2">
@@ -145,9 +149,12 @@ const DEFAULT = 'recommended';
 </div>
 
 <script>
+	import { runBatch } from '~/lib/batch';
+	import { BatchList } from '~/lib/batch-list';
 	import { $, checked, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
 	import { formatBytes, sizeChange, splitName } from '~/lib/file-utils';
 	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import { loadPdf, pages } from '~/lib/pdf';
 	import { closePdf, openPdf, renderPage, type PDFDocumentProxy } from '~/lib/pdf-render';
 	import { canvasCodec } from './codec';
@@ -161,15 +168,42 @@ const DEFAULT = 'recommended';
 		type Level,
 	} from './logic';
 
-	let file: { name: string; bytes: Uint8Array; pageCount: number; info: Breakdown } | null = null;
+	interface Pdf {
+		name: string;
+		size: number;
+		bytes: Uint8Array;
+		pageCount: number;
+		info: Breakdown;
+	}
+	interface Unreadable {
+		name: string;
+		size: number;
+		error: string;
+	}
+
+	/** The PDF, when one was opened. */
+	let file: Pdf | null = null;
+	/** Set instead when several PDFs were opened at once. */
+	let batch: (Pdf | Unreadable)[] | null = null;
 	let output: { bytes: Uint8Array; name: string } | null = null;
 	let busy = false;
+	/** Bumped when files are opened, so an older read is dropped. */
+	let generation = 0;
+	/** Bumped when a setting changes, so a batch run started before it is discarded. */
+	let edits = 0;
+	const list = new BatchList('batch', 'compressed-pdfs.zip');
 	/** PDF.js documents for the before/after view, and the page it shows. */
 	let views: { before: PDFDocumentProxy; after: PDFDocumentProxy } | null = null;
 	let shown = 0;
 
 	const radios = () => [...document.querySelectorAll<HTMLInputElement>('input[name=level-choice]')];
 	const isLevel = (value: string): value is Level => value in LEVELS;
+	const outputName = (name: string) => `${splitName(name)[0] || 'document'}-compressed.pdf`;
+	const readable = (): Pdf[] => (batch ?? []).filter((item): item is Pdf => 'bytes' in item);
+	const SIGNED = {
+		one: "This PDF is digitally signed. Compressing changes the file, so the signature won't be valid in the compressed copy.",
+		some: "Some of these PDFs are digitally signed. Compressing changes them, so their signatures won't be valid in the compressed copies.",
+	};
 
 	function options(): CompressOptions {
 		const level = val('level');
@@ -208,7 +242,10 @@ const DEFAULT = 'recommended';
 
 	/** Settings changed: the last result no longer matches them. */
 	function stale(): void {
+		edits++;
 		output = null;
+		hideNext();
+		if (!busy) list.reset();
 		$('result').hidden = true;
 		$('compare').hidden = true;
 		void closeViews();
@@ -280,58 +317,156 @@ const DEFAULT = 'recommended';
 
 	// ----- Opening and compressing -----
 
+	function updateButton(): void {
+		const count = readable().length;
+		$<HTMLButtonElement>('compress').disabled = busy || (!!batch && !count);
+		setVal('compress-label', batch ? `Compress ${count} PDF${count === 1 ? '' : 's'}` : 'Compress PDF');
+	}
+
+	async function read(picked: File): Promise<Pdf> {
+		const bytes = await readBytes(picked);
+		const doc = await loadPdf(bytes);
+		const info = breakdown(doc, bytes.length);
+		return { name: picked.name, size: picked.size, bytes, pageCount: doc.getPageCount(), info };
+	}
+
 	async function open(files: File[]): Promise<void> {
-		const picked = files[0];
-		if (!picked || busy) return;
+		if (!files.length || busy) return;
+		const mine = ++generation;
 		clearError();
 		stale();
+		if (files.length === 1) await openOne(files[0]!, mine);
+		else await openMany(files, mine);
+		updateButton();
+	}
+
+	async function openOne(picked: File, mine: number): Promise<void> {
 		try {
-			const bytes = await readBytes(picked);
-			const doc = await loadPdf(bytes);
-			const info = breakdown(doc, bytes.length);
-			file = { name: picked.name, bytes, pageCount: doc.getPageCount(), info };
+			const pdf = await read(picked);
+			if (mine !== generation) return;
+			file = pdf;
+			batch = null;
+			list.hide();
 			const fileInfo = $('file-info');
-			fileInfo.textContent = `${picked.name} · ${pages(file.pageCount)} · ${formatBytes(picked.size)}`;
+			fileInfo.textContent = `${picked.name} · ${pages(pdf.pageCount)} · ${formatBytes(picked.size)}`;
 			fileInfo.hidden = false;
 			setVal('status', '');
-			showBreakdown(info);
+			$('signed-note').querySelector('[data-notice-body]')!.textContent = SIGNED.one;
+			$('space').hidden = false;
+			showBreakdown(pdf.info);
 			$('editor').hidden = false;
-			if (files.length > 1) showError('This tool works on one PDF at a time — using the first file.');
 		} catch (err) {
-			showError(`${picked.name}: ${(err as Error).message}`);
+			if (mine === generation) showError(`${picked.name}: ${(err as Error).message}`);
 		}
 	}
 
+	/** Several PDFs: each is compressed with the same settings, so there's no breakdown. */
+	async function openMany(files: File[], mine: number): Promise<void> {
+		setVal('status', 'Reading…');
+		const outcomes = await runBatch(files, read, { stopped: () => mine !== generation });
+		if (mine !== generation) return;
+		setVal('status', '');
+		file = null;
+		batch = outcomes.map((outcome, i) =>
+			outcome.ok ? outcome.value : { name: files[i]!.name, size: files[i]!.size, error: outcome.error },
+		);
+		const ok = readable();
+		const fileInfo = $('file-info');
+		fileInfo.textContent = `${files.length} PDFs · ${pages(ok.reduce((n, pdf) => n + pdf.pageCount, 0))} · ${formatBytes(files.reduce((n, f) => n + f.size, 0))}`;
+		fileInfo.hidden = false;
+		list.show(
+			batch.map((item) => ({
+				name: item.name,
+				size: item.size,
+				detail:
+					'bytes' in item
+						? [pages(item.pageCount), formatBytes(item.size), item.info.signed && 'digitally signed']
+								.filter(Boolean)
+								.join(' · ')
+						: formatBytes(item.size),
+				error: 'error' in item ? item.error : undefined,
+			})),
+		);
+		$('signed-note').querySelector('[data-notice-body]')!.textContent = SIGNED.some;
+		$('signed-note').hidden = !ok.some((pdf) => pdf.info.signed);
+		$('space').hidden = true;
+		$('editor').hidden = false;
+		if (!ok.length) showError('None of these files could be opened.');
+	}
+
 	on('compress', 'click', async () => {
-		if (!file || busy) return;
-		const current = file;
+		if (busy || (!file && !batch)) return;
 		busy = true;
-		const button = $<HTMLButtonElement>('compress');
-		button.disabled = true;
+		updateButton();
 		clearError();
 		stale();
 		const progress = $<HTMLProgressElement>('progress');
 		progress.value = 0;
 		progress.hidden = false;
-		setVal('status', 'Reading the PDF…');
-		await nextFrame();
 		try {
-			const result = await compressPdf(current.bytes, options(), canvasCodec, ({ done, total }) => {
-				progress.value = total ? done / total : 1;
-				setVal('status', total ? `Shrinking images… ${done} of ${total}` : 'Compressing…');
-			});
-			if (file !== current) return;
-			setVal('status', '');
-			showResult(current, result.bytes, describeResult(result));
+			if (batch) await compressAll(batch, options(), progress);
+			else await compressOne(file!, progress);
 		} catch (err) {
 			setVal('status', '');
 			showError((err as Error).message);
 		} finally {
 			busy = false;
-			button.disabled = false;
+			updateButton();
 			progress.hidden = true;
 		}
 	});
+
+	async function compressOne(current: Pdf, progress: HTMLProgressElement): Promise<void> {
+		setVal('status', 'Reading the PDF…');
+		await nextFrame();
+		const result = await compressPdf(current.bytes, options(), canvasCodec, ({ done, total }) => {
+			progress.value = total ? done / total : 1;
+			setVal('status', total ? `Shrinking images… ${done} of ${total}` : 'Compressing…');
+		});
+		if (file !== current) return;
+		setVal('status', '');
+		showResult(current, result.bytes, describeResult(result));
+	}
+
+	async function compressAll(
+		items: (Pdf | Unreadable)[],
+		opts: CompressOptions,
+		progress: HTMLProgressElement,
+	): Promise<void> {
+		const mine = generation;
+		const started = edits;
+		let position = 0;
+		let count = 1;
+		const outputs = await list.run(
+			async (index) => {
+				const pdf = items[index] as Pdf;
+				const result = await compressPdf(pdf.bytes, opts, canvasCodec, ({ done, total }) => {
+					progress.value = (position + (total ? done / total : 1)) / count;
+				});
+				if (result.bytes.length >= pdf.bytes.length)
+					return { output: null, note: "Couldn't make it smaller" };
+				return {
+					output: { name: outputName(pdf.name), data: result.bytes, type: 'application/pdf' },
+					note: describeResult(result).replace(/\.$/, ''),
+				};
+			},
+			{
+				working: 'Compressing…',
+				stopped: () => mine !== generation,
+				onStart: (_, n, total) => {
+					position = n;
+					count = total;
+					progress.value = n / total;
+					setVal('status', `Compressing ${n + 1} of ${total}…`);
+				},
+				skipped: "couldn't be made smaller",
+			},
+		);
+		if (!outputs) return;
+		setVal('status', '');
+		if (started !== edits) list.reset();
+		else offerNext(outputs);
+	}
 
 	function showResult(source: NonNullable<typeof file>, bytes: Uint8Array, detail: string): void {
 		const before = source.bytes.length;
@@ -352,7 +487,8 @@ const DEFAULT = 'recommended';
 		);
 		$('download').hidden = !smaller;
 		$('result').hidden = false;
-		output = smaller ? { bytes, name: `${splitName(source.name)[0] || 'document'}-compressed.pdf` } : null;
+		output = smaller ? { bytes, name: outputName(source.name) } : null;
+		if (output) offerNext([{ name: output.name, data: output.bytes, type: 'application/pdf' }]);
 		if (smaller) void showCompare(source.bytes, bytes);
 	}
 
@@ -428,5 +564,6 @@ const DEFAULT = 'recommended';
 
 	persist('pdf-compress', ['level', 'dpi', 'quality', 'extras']);
 	showLevel();
+	updateButton();
 	onFiles('drop', (files) => void open(files));
 </script>

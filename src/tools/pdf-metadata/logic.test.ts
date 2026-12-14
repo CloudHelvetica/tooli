@@ -11,7 +11,7 @@ import {
 	type PDFObject,
 } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { cleanPdf, formatPdfDate, readMetadata } from './logic';
+import { cleanPdf, describeFound, formatPdfDate, readMetadata } from './logic';
 
 /** Every string and (decoded) stream in a PDF, as one searchable text. */
 async function dump(bytes: Uint8Array): Promise<string> {
@@ -86,6 +86,16 @@ describe('readMetadata', () => {
 		expect(meta.pieceInfo).toBe(1);
 		expect(meta.leftovers).toBe(1);
 		expect(meta.pageCount).toBe(1);
+	});
+
+	it('sums up what a PDF carries, for a list of files', async () => {
+		expect(describeFound(await readMetadata(await fixture()))).toBe(
+			'Title, Author, Creator, Producer, dates, Company, XMP, app data, 1 leftover object',
+		);
+		const clean = await cleanPdf(await fixture(), {});
+		expect(describeFound(await readMetadata(clean))).toBe('no metadata');
+		const titled = await cleanPdf(await fixture(), { Title: 'Kept' }, { keepDates: true });
+		expect(describeFound(await readMetadata(titled))).toBe('Title, dates');
 	});
 });
 

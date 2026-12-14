@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'images',
 	category: 'files',
 	accepts: ['.heic', '.heif', 'image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'],
+	multiple: true,
 	keywords: [
 		'heic',
 		'heif',

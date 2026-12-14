@@ -1,5 +1,6 @@
 ---
 import Icon from '~/components/Icon.astro';
+import NextTools from '~/components/NextTools.astro';
 import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import FileList from '~/components/ui/FileList.astro';
@@ -29,6 +30,7 @@ import Notice from '~/components/ui/Notice.astro';
 		</Button>
 		<span id="status" class="text-sm text-muted" role="status"></span>
 	</div>
+	<NextTools />
 
 	<Notice
 		id="note"
@@ -42,6 +44,7 @@ import Notice from '~/components/ui/Notice.astro';
 	import { fileList } from '~/lib/file-list';
 	import { formatBytes } from '~/lib/file-utils';
 	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import { pages } from '~/lib/pdf';
 	import { countPages, mergePdfs } from './logic';
 
@@ -71,6 +74,7 @@ import Notice from '~/components/ui/Notice.astro';
 			$('files').hidden = items.length === 0;
 			setVal('summary', items.length ? `${items.length} files · ${pages(totalPages())} in total` : '');
 			setVal('status', items.length === 1 ? 'Add at least one more PDF to merge.' : '');
+			hideNext();
 			updateControls();
 		},
 	});
@@ -109,6 +113,7 @@ import Notice from '~/components/ui/Notice.astro';
 			const merged = await mergePdfs(list.items.map((item) => item.bytes));
 			download('merged.pdf', toBlob(merged, 'application/pdf'));
 			setVal('status', `Merged ${pages(totalPages())} into merged.pdf (${formatBytes(merged.length)}).`);
+			offerNext([{ name: 'merged.pdf', data: merged, type: 'application/pdf' }]);
 		} catch (err) {
 			setVal('status', '');
 			showError((err as Error).message);

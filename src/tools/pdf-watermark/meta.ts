@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'stamp',
 	category: 'pdf',
 	accepts: ['application/pdf', '.pdf'],
+	multiple: true,
 	keywords: ['watermark', 'stamp', 'confidential', 'draft', 'copy', 'overlay text', 'mark pages', 'sample'],
 	credits: [
 		{ name: 'pdf-lib', url: 'https://pdf-lib.js.org' },

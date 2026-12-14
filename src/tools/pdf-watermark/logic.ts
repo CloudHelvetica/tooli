@@ -132,6 +132,12 @@ export function describeWatermark(text: string, selected: number[], pageCount: n
 	return `Adds “${text.trim()}” to ${which}.`;
 }
 
+/** For several PDFs: e.g. "Adds “DRAFT” to every page of 3 PDFs." */
+export function describeWatermarkBatch(text: string, pageList: string, files: number): string {
+	const which = pageList.trim() ? `pages ${pageList.trim()} of each of` : 'every page of';
+	return `Adds “${text.trim()}” to ${which} ${files} PDFs.`;
+}
+
 /** Draw the watermark on the given pages of `doc` (0-based). */
 export async function stampWatermark(
 	doc: PDFDocument,

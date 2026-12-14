@@ -1,7 +1,8 @@
 /**
  * Bundle the library and the CLI with esbuild, then emit type declarations with tsc.
  * The site's logic modules (../src) and their small dependencies are bundled in, so the
- * package depends only on the MCP SDK and zod at run time.
+ * package depends only on the MCP SDK, zod and pdfjs-dist at run time. pdfjs-dist stays
+ * external: it loads its worker, character maps and fonts from its own package folder.
  */
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
@@ -22,7 +23,7 @@ await build({
 	format: 'esm',
 	platform: 'node',
 	target: 'node22',
-	external: ['@modelcontextprotocol/sdk', 'zod'],
+	external: ['@modelcontextprotocol/sdk', 'zod', 'pdfjs-dist'],
 	chunkNames: 'chunks/[name]-[hash]',
 	// Some bundled CommonJS dependencies (yaml) call require() for Node built-ins.
 	banner: {

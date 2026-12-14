@@ -1,4 +1,5 @@
 ---
+import NextTools from '~/components/NextTools.astro';
 import Button from '~/components/ui/Button.astro';
 import Input from '~/components/ui/Input.astro';
 import Notice from '~/components/ui/Notice.astro';
@@ -64,11 +65,13 @@ import TextArea from '~/components/ui/TextArea.astro';
 			</Button>
 			<span id="info" class="text-xs text-muted"></span>
 		</div>
+		<NextTools />
 	</div>
 </div>
 
 <script>
 	import { $, attempt, download, live, on, persist, setVal, toast, val } from '~/lib/dom';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import { matrixToPath, matrixToSvg, qrMatrix, type EccLevel, type QrMatrix } from './logic';
 
 	const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -99,10 +102,14 @@ import TextArea from '~/components/ui/TextArea.astro';
 	live(['input', 'ecc', 'border'], () => {
 		current = attempt(() => qrMatrix(val('input'), val('ecc') as EccLevel, Number(val('border'))));
 		draw(current);
+		hideNext();
 	});
 
 	on('download-svg', 'click', () => {
-		if (current) download('qr-code.svg', matrixToSvg(current), 'image/svg+xml');
+		if (!current) return;
+		const image = new Blob([matrixToSvg(current)], { type: 'image/svg+xml' });
+		download('qr-code.svg', image);
+		offerNext([{ name: 'qr-code.svg', data: image }]);
 	});
 
 	on('download-png', 'click', () => {
@@ -121,8 +128,9 @@ import TextArea from '~/components/ui/TextArea.astro';
 			}),
 		);
 		canvas.toBlob((blob) => {
-			if (blob) download('qr-code.png', blob);
-			else toast('Could not create the PNG');
+			if (!blob) return toast('Could not create the PNG');
+			download('qr-code.png', blob);
+			offerNext([{ name: 'qr-code.png', data: blob }]);
 		}, 'image/png');
 	});
 </script>

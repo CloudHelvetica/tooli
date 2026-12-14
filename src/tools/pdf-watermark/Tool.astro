@@ -1,15 +1,17 @@
 ---
+import BatchList from '~/components/ui/BatchList.astro';
 import Button from '~/components/ui/Button.astro';
 import FileDrop from '~/components/ui/FileDrop.astro';
 import Input from '~/components/ui/Input.astro';
 import Notice from '~/components/ui/Notice.astro';
+import NextTools from '~/components/NextTools.astro';
 import Select from '~/components/ui/Select.astro';
 import { FONTS } from '~/lib/pdf-stamp';
 import { DEFAULTS } from './logic';
 ---
 
 <div class="tool-stack">
-	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+	<FileDrop id="drop" accept=".pdf,application/pdf" multiple label="Choose PDFs">
 		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
 	</FileDrop>
 
@@ -117,10 +119,12 @@ import { DEFAULTS } from './logic';
 
 	<div class="tool-row items-center">
 		<Button id="apply" variant="primary" icon="download" disabled>
-			Add watermark &amp; download
+			<span id="apply-label">Add watermark &amp; download</span>
 		</Button>
 		<span id="status" class="text-sm text-muted" role="status"></span>
 	</div>
+	<BatchList id="batch" />
+	<NextTools />
 
 	<Notice
 		id="note"
@@ -131,6 +135,8 @@ import { DEFAULTS } from './logic';
 
 <script>
 	import type { PDFDocument } from 'pdf-lib';
+	import { runBatch } from '~/lib/batch';
+	import { BatchList } from '~/lib/batch-list';
 	import {
 		$,
 		attempt,
@@ -146,24 +152,50 @@ import { DEFAULTS } from './logic';
 	} from '~/lib/dom';
 	import { formatBytes, splitName } from '~/lib/file-utils';
 	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
 	import { loadPdf, pages, pageSet } from '~/lib/pdf';
 	import { StampPreview } from '~/lib/stamp-preview';
 	import {
 		addWatermark,
 		checkOptions,
 		describeWatermark,
+		describeWatermarkBatch,
 		stampWatermark,
 		type WatermarkOptions,
 	} from './logic';
 
-	let file: { name: string; bytes: Uint8Array; doc: PDFDocument } | null = null;
+	interface Pdf {
+		name: string;
+		size: number;
+		bytes: Uint8Array;
+		pageCount: number;
+	}
+	interface Unreadable {
+		name: string;
+		size: number;
+		error: string;
+	}
+
+	/** The PDF the preview shows: the only one, or the first of a batch that opens. */
+	let file: (Pdf & { doc: PDFDocument }) | null = null;
+	/** Set when several PDFs were opened at once. */
+	let batch: (Pdf | Unreadable)[] | null = null;
+	/** Pages of `file` to watermark. */
 	let selected: number[] | undefined;
+	let ready = false;
 	/** Which of the selected pages the preview shows. */
 	let shown = 0;
 	let busy = false;
+	/** Bumped when files are opened, so an older batch run stops. */
+	let generation = 0;
+	/** Bumped when a setting changes, so a batch run started before it is discarded. */
+	let edits = 0;
 	const preview = new StampPreview($<HTMLCanvasElement>('preview'), 560);
+	const list = new BatchList('batch', 'watermarked-pdfs.zip');
 
 	const num = (id: string) => (val(id).trim() === '' ? NaN : Number(val(id)));
+	const outputName = (name: string) => `${splitName(name)[0] || 'document'}-watermarked.pdf`;
+	const readable = (): Pdf[] => (batch ?? []).filter((item): item is Pdf => 'bytes' in item);
 
 	function options(): WatermarkOptions {
 		return {
@@ -178,7 +210,12 @@ import { DEFAULTS } from './logic';
 	}
 
 	function updateButton(): void {
-		$<HTMLButtonElement>('apply').disabled = busy || !selected?.length;
+		$<HTMLButtonElement>('apply').disabled = busy || !ready;
+		const count = readable().length;
+		setVal(
+			'apply-label',
+			batch ? `Add watermark to ${count} PDF${count === 1 ? '' : 's'}` : 'Add watermark & download',
+		);
 	}
 
 	const showPreview = debounce(async () => {
@@ -190,7 +227,8 @@ import { DEFAULTS } from './logic';
 		}
 		$<HTMLButtonElement>('prev').disabled = shown === 0;
 		$<HTMLButtonElement>('next').disabled = shown >= selected!.length - 1;
-		setVal('preview-label', `Page ${index + 1} of ${current.doc.getPageCount()}`);
+		const where = `${index + 1} of ${current.pageCount}`;
+		setVal('preview-label', batch ? `${current.name}: page ${where}` : `Page ${where}`);
 		const opts = options();
 		try {
 			await preview.show(current.doc, index, (doc) => stampWatermark(doc, [0], opts));
@@ -199,73 +237,164 @@ import { DEFAULTS } from './logic';
 			if (file !== current) return;
 			showError((err as Error).message);
 			selected = undefined;
+			ready = false;
 			updateButton();
 		}
 	}, 150);
 
 	function refresh(): void {
-		if (!busy) setVal('status', '');
+		edits++;
+		if (!busy) {
+			setVal('status', '');
+			hideNext();
+			list.reset();
+		}
 		setVal('opacity-value', `${val('opacity')}%`);
 		if (!file) {
 			selected = undefined;
+			ready = false;
 		} else {
-			const count = file.doc.getPageCount();
-			selected = attempt(() => {
+			const count = file.pageCount;
+			// A batch is checked against its longest PDF; each file gets the pages of the list it has.
+			const most = batch ? Math.max(...readable().map((pdf) => pdf.pageCount)) : count;
+			const chosen = attempt(() => {
 				checkOptions(options());
-				return pageSet(val('pages'), count);
+				return pageSet(val('pages'), most, { skipMissing: !!batch });
 			});
-			setVal('summary', selected ? describeWatermark(val('text'), selected, count) : '—');
+			selected = chosen && (batch ? pagesOf(count) : chosen);
+			ready = !!chosen?.length;
+			setVal(
+				'summary',
+				!chosen
+					? '—'
+					: batch
+						? describeWatermarkBatch(val('text'), val('pages'), readable().length)
+						: describeWatermark(val('text'), selected!, count),
+			);
 			shown = Math.min(shown, Math.max(0, (selected?.length ?? 1) - 1));
-			if (selected) void showPreview();
+			void showPreview();
 		}
 		updateButton();
 	}
 
+	/** The pages of the list a PDF of a batch has; none if it has none of them. */
+	function pagesOf(count: number): number[] {
+		try {
+			return pageSet(val('pages'), count, { skipMissing: true });
+		} catch {
+			return [];
+		}
+	}
+
 	function step(by: number): void {
 		shown += by;
-		refresh();
+		void showPreview();
+	}
+
+	async function read(picked: File): Promise<Pdf & { doc: PDFDocument }> {
+		const bytes = await readBytes(picked);
+		const doc = await loadPdf(bytes);
+		return { name: picked.name, size: picked.size, bytes, doc, pageCount: doc.getPageCount() };
 	}
 
 	async function open(files: File[]): Promise<void> {
-		const picked = files[0];
-		if (!picked) return;
+		if (!files.length) return;
+		const mine = ++generation;
 		setVal('status', 'Reading…');
-		try {
-			const bytes = await readBytes(picked);
-			const doc = await loadPdf(bytes);
-			preview.cancel();
-			file = { name: picked.name, bytes, doc };
-			shown = 0;
+		const outcomes = await runBatch(files, read, { stopped: () => mine !== generation });
+		if (mine !== generation) return;
+		setVal('status', '');
+		if (files.length === 1) {
+			const [outcome] = outcomes;
+			if (!outcome!.ok) return showError(`${files[0]!.name}: ${outcome!.error}`);
+			clearError();
+			batch = null;
+			list.hide();
+			file = outcome!.value;
 			const info = $('file-info');
-			info.textContent = `${picked.name} · ${pages(doc.getPageCount())} · ${formatBytes(picked.size)}`;
+			info.textContent = `${file.name} · ${pages(file.pageCount)} · ${formatBytes(file.size)}`;
 			info.hidden = false;
-			setVal('status', '');
-			refresh();
-			if (files.length > 1) showError('Watermarks are added to one PDF at a time — using the first file.');
-		} catch (err) {
-			setVal('status', '');
-			showError(`${picked.name}: ${(err as Error).message}`);
+		} else {
+			clearError();
+			batch = outcomes.map((outcome, i) =>
+				outcome.ok
+					? { ...outcome.value, doc: undefined }
+					: { name: files[i]!.name, size: files[i]!.size, error: outcome.error },
+			);
+			const first = outcomes.find((outcome) => outcome.ok);
+			file = first?.ok ? first.value : null;
+			const ok = readable();
+			const info = $('file-info');
+			info.textContent = `${files.length} PDFs · ${pages(ok.reduce((n, pdf) => n + pdf.pageCount, 0))} · ${formatBytes(files.reduce((n, f) => n + f.size, 0))}`;
+			info.hidden = false;
+			list.show(
+				batch.map((item) => ({
+					name: item.name,
+					size: item.size,
+					detail:
+						'bytes' in item ? `${pages(item.pageCount)} · ${formatBytes(item.size)}` : formatBytes(item.size),
+					error: 'error' in item ? item.error : undefined,
+				})),
+			);
+			if (!file) showError('None of these files could be opened.');
 		}
+		preview.cancel();
+		shown = 0;
+		refresh();
 	}
 
 	on('prev', 'click', () => step(-1));
 	on('next', 'click', () => step(1));
 
+	async function applyOne(current: Pdf, chosen: number[], opts: WatermarkOptions): Promise<void> {
+		setVal('status', 'Adding watermark…');
+		await nextFrame();
+		const out = await addWatermark(current.bytes, chosen, opts);
+		const fileName = outputName(current.name);
+		download(fileName, toBlob(out, 'application/pdf'));
+		setVal('status', `Saved ${fileName} (${formatBytes(out.length)}).`);
+		offerNext([{ name: fileName, data: out, type: 'application/pdf' }]);
+	}
+
+	async function applyAll(
+		items: (Pdf | Unreadable)[],
+		pageList: string,
+		opts: WatermarkOptions,
+	): Promise<void> {
+		const mine = generation;
+		const started = edits;
+		const outputs = await list.run(
+			async (index) => {
+				const pdf = items[index] as Pdf;
+				const chosen = pageSet(pageList, pdf.pageCount, { skipMissing: true });
+				const out = await addWatermark(pdf.bytes, chosen, opts);
+				return {
+					output: { name: outputName(pdf.name), data: out, type: 'application/pdf' },
+					note: `${pages(chosen.length)} watermarked`,
+				};
+			},
+			{
+				working: 'Adding watermark…',
+				stopped: () => mine !== generation,
+				onStart: (_, n, total) => setVal('status', `Watermarking ${n + 1} of ${total}…`),
+			},
+		);
+		if (!outputs) return;
+		setVal('status', '');
+		if (started !== edits) list.reset();
+		else offerNext(outputs);
+	}
+
 	on('apply', 'click', async () => {
-		if (!file || !selected) return;
-		const { name, bytes } = file;
-		const list = selected;
+		if (!file || !ready || busy) return;
 		const opts = options();
 		busy = true;
 		updateButton();
 		clearError();
-		setVal('status', 'Adding watermark…');
-		await nextFrame();
+		hideNext();
 		try {
-			const out = await addWatermark(bytes, list, opts);
-			const fileName = `${splitName(name)[0] || 'document'}-watermarked.pdf`;
-			download(fileName, toBlob(out, 'application/pdf'));
-			setVal('status', `Saved ${fileName} (${formatBytes(out.length)}).`);
+			if (batch) await applyAll(batch, val('pages'), opts);
+			else await applyOne(file, selected!, opts);
 		} catch (err) {
 			setVal('status', '');
 			showError((err as Error).message);

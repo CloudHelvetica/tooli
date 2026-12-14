@@ -4,7 +4,7 @@ Tooli's exact, offline tools for coding agents: an [MCP](https://modelcontextpro
 
 Language models are good at writing code and bad at being exact. They guess hashes, miscount subnet hosts, misread cron schedules, invent UUIDs that aren't random and get Base64 subtly wrong. This server gives an agent the real computation instead. It is built from the same logic modules as the website (`../src`), so both always give the same answers.
 
-Everything runs locally: no network access, no telemetry. File tools read the paths they are given and write only new files; they never overwrite an existing file.
+Everything runs locally: no network access, no telemetry. File tools read the paths they are given and write only new files; they never overwrite an existing file (see [Files and paths](#files-and-paths)).
 
 ## Tools
 
@@ -34,8 +34,28 @@ Everything runs locally: no network access, no telemetry. File tools read the pa
 | `strip_image_metadata`   | A copy of the image without that metadata, pixels untouched.                                                |
 | `pdf_metadata`           | A PDF's title, author, producer, dates, XMP and leftovers from earlier edits.                               |
 | `clean_pdf_metadata`     | A copy of the PDF without that metadata.                                                                    |
+| `pdf_info`               | Pages, page sizes (with paper names), PDF version, encryption, signatures, form fields and metadata.        |
+| `pdf_merge`              | Two or more PDFs joined, in order, into a new PDF.                                                          |
+| `pdf_split`              | A PDF split into new files by page ranges, single pages or every N pages; or pages extracted or removed.    |
+| `pdf_rotate`             | Pages turned by 90, 180 or 270 degrees.                                                                     |
+| `pdf_compress`           | Lossless structure optimisation only (see below): duplicates merged, streams recompressed, extras dropped.  |
+| `pdf_page_numbers`       | Page numbers, or any header or footer text with `{n}` and `{total}`, stamped on chosen pages.               |
+| `pdf_watermark`          | A text watermark across chosen pages, once or tiled.                                                        |
+| `pdf_to_text`            | The text of a PDF, line by line with page markers, and which pages have none (probably scans).              |
 
-File paths may be absolute or relative; relative paths resolve against the server's working directory, which is usually the project the agent is working in.
+`pdf_compress` keeps images exactly as they are. Shrinking images means decoding and re-encoding them, and Node has no image codec built in (the website does it with the browser's); text, drawings and images look the same afterwards, and nothing is written if the file can't be made smaller. For scanned or photo-heavy PDFs, use [Compress PDF](https://tooli.tools/pdf-compress/) on the website.
+
+## Files and paths
+
+The file tools work on local paths the agent gives them, with these rules:
+
+- **Paths** may be absolute or relative. Relative paths resolve against the server's working directory, which is usually the project the agent is working in; `~` is not expanded. Outputs are reported as absolute paths.
+- **Inputs are only read.** No tool changes, moves or deletes a file it was given.
+- **Outputs are always new files.** A tool refuses to write to a path that exists (there is no overwrite option: to replace a file, the agent deletes or renames it first with its own tools), and refuses an output path that is one of its inputs, even through a symlink. The default output is next to the input with a suffix: `report-rotated.pdf`, `report-numbered.pdf`, `photo-clean.jpg`.
+- **Folders must exist**, so a mistyped path fails instead of scattering files. The one exception is `pdf_split`'s `output_dir`, which is created if it is missing; its parent must exist. `pdf_split` checks every file name before writing and writes nothing if any is taken; it writes at most 1,000 files.
+- **Size limits:** each input may be up to 256 MB, and `pdf_merge`'s inputs up to 256 MB together. `pdf_to_text` returns up to 200,000 characters; give `output_path` to write all of it to a file.
+- **Encrypted PDFs** are refused by the tools that change PDFs. `pdf_info` reports encryption instead of failing; `pdf_to_text` reads PDFs that are only restricted, not those that need a password to open.
+- **PDF content is never run:** pdf.js reads text without running a PDF's scripts, and fonts and character maps come from the installed `pdfjs-dist` package, never the network.
 
 ## Build
 
@@ -96,4 +116,4 @@ subnet('10.0.0.0/22').details['Usable hosts'];
 
 ## How it's built
 
-`src/tools.ts` wraps the site's `src/tools/*/logic.ts` and `src/lib/*` modules; nothing is copied. `scripts/build.mjs` bundles them, with their small dependencies, into `dist/` with esbuild, so at run time the package needs only the MCP SDK and zod. Tools that need a browser (image conversion, rendering) or the network (DNS lookups) are left out.
+`src/tools.ts` and `src/pdf-tools.ts` wrap the site's `src/tools/*/logic.ts` and `src/lib/*` modules; nothing is copied. `src/files.ts` holds the file rules above. `scripts/build.mjs` bundles them, with their small dependencies (pdf-lib among them), into `dist/` with esbuild, so at run time the package needs only the MCP SDK, zod and `pdfjs-dist`, which stays a separate package because pdf.js loads its worker, character maps and fonts from its own folder. Tools that need a browser (image conversion, rendering, image compression) or the network (DNS lookups) are left out.

@@ -6,8 +6,7 @@
  * helpers read and write local paths, nothing touches the network.
  */
 import cronstrue from 'cronstrue';
-import { closeSync, openSync, readSync, realpathSync, statSync, writeFileSync, readFileSync } from 'node:fs';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { stripMetadata } from '~/lib/image-metadata';
 import { decodeBase64, encodeBase64 } from '~/tools/base64/logic';
@@ -48,6 +47,7 @@ import { decodeUrl, encodeUrl } from '~/tools/url-encode/logic';
 import { parseUrl as parseUrlParts } from '~/tools/url-parser/logic';
 import { generateIds as makeIds } from '~/tools/uuid/logic';
 import { jsonToYaml, yamlToJson } from '~/tools/yaml-json/logic';
+import { MAX_FILE_BYTES, readFile, readHead, siblingPath, writeNew } from './files.js';
 
 // Public types are declared here rather than re-exported from the site's modules, so the
 // package's type declarations stand alone.
@@ -63,8 +63,7 @@ export interface Finding {
 	sensitive?: boolean;
 }
 
-/** Largest file the file tools will read into memory. */
-export const MAX_FILE_BYTES = 256 * 1024 * 1024;
+export { MAX_FILE_BYTES };
 /** How long a regular expression may run before it is stopped (catastrophic backtracking). */
 export const REGEX_TIMEOUT_MS = 2000;
 
@@ -839,71 +838,4 @@ function readInput(input: { text?: string; base64?: string; path?: string }, wha
 	if (input.text !== undefined) return new TextEncoder().encode(input.text);
 	if (input.base64 !== undefined) return fromBase64(input.base64);
 	return readFile(resolve(input.path!));
-}
-
-function checkFile(path: string): number {
-	let stats;
-	try {
-		stats = statSync(path);
-	} catch (err) {
-		const code = (err as NodeJS.ErrnoException).code;
-		throw new Error(code === 'ENOENT' ? `No such file: ${path}` : `Cannot read ${path} (${code}).`);
-	}
-	if (!stats.isFile()) throw new Error(`Not a file: ${path}`);
-	if (stats.size > MAX_FILE_BYTES)
-		throw new Error(`${path} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
-	return stats.size;
-}
-
-function readFile(path: string): Uint8Array {
-	checkFile(path);
-	return new Uint8Array(readFileSync(path));
-}
-
-function readHead(path: string, length: number): Uint8Array {
-	const size = checkFile(path);
-	const buffer = new Uint8Array(Math.min(size, length));
-	const fd = openSync(path, 'r');
-	try {
-		let read = 0;
-		while (read < buffer.length) {
-			const n = readSync(fd, buffer, read, buffer.length - read, read);
-			if (n === 0) break;
-			read += n;
-		}
-		return buffer.subarray(0, read);
-	} finally {
-		closeSync(fd);
-	}
-}
-
-/** `photo.jpg` → `photo-clean.jpg` in the same folder. */
-function siblingPath(path: string, suffix: string): string {
-	const ext = extname(path);
-	return join(dirname(path), `${basename(path, ext)}${suffix}${ext}`);
-}
-
-/** Write a file that must not exist yet (and is never the input). Returns its absolute path. */
-function writeNew(path: string, data: string | Uint8Array, input?: string): string {
-	const target = resolve(path);
-	if (input && sameFile(target, input))
-		throw new Error('The output path is the input file. Choose another path.');
-	try {
-		writeFileSync(target, data, { flag: 'wx' });
-	} catch (err) {
-		const code = (err as NodeJS.ErrnoException).code;
-		if (code === 'EEXIST')
-			throw new Error(`${target} already exists. Choose a new output path; files are never overwritten.`);
-		if (code === 'ENOENT') throw new Error(`The folder ${dirname(target)} does not exist.`);
-		throw new Error(`Cannot write ${target} (${code}).`);
-	}
-	return target;
-}
-
-function sameFile(a: string, b: string): boolean {
-	try {
-		return realpathSync(a) === realpathSync(b);
-	} catch {
-		return resolve(a) === resolve(b);
-	}
 }

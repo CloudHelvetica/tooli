@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'list-ordered',
 	category: 'pdf',
 	accepts: ['application/pdf', '.pdf'],
+	multiple: true,
 	keywords: [
 		'page numbers',
 		'number pages',

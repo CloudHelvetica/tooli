@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'map-pin-off',
 	category: 'files',
 	accepts: ['image/jpeg', 'image/png', 'image/webp'],
+	multiple: true,
 	keywords: [
 		'exif',
 		'gps',
