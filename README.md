@@ -111,6 +111,12 @@ Built on the shoulders of open-source giants; libraries are credited on the page
 use them. Each dependency is licensed under its own terms. heic-to is LGPL-3.0: it is shipped unmodified as its own
 lazily loaded file, so it can be replaced, and its source is at the link above.
 
+The diagram editor serves Mermaid's own bundle (MIT) unmodified, loaded only on that page. Besides MIT,
+ISC and BSD code, it bundles [DOMPurify](https://github.com/cure53/DOMPurify) (MPL-2.0 or Apache-2.0),
+chevrotain (Apache-2.0) and the [Eclipse Layout Kernel](https://github.com/kieler/elkjs) through elkjs
+(EPL-2.0 or GPL-3.0); their sources are at those links. The SVG optimiser bundles
+[SVGO](https://github.com/svg/svgo) (MIT) and sax (BlueOak-1.0.0).
+
 The Linux sandbox serves binaries from Alpine Linux 3.25.0 for x86, downloaded at build time from
 Alpine's release mirror and checked against pinned checksums: the `linux-lts` kernel and six of its
 modules (GPL-2.0) and the minimal root filesystem (BusyBox, GPL-2.0; musl, MIT; and others). They are
