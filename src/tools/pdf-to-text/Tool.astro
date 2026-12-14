@@ -1,0 +1,163 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+
+	<div class="tool-row">
+		<Select
+			id="layout"
+			label="Line breaks"
+			value="lines"
+			class="w-60"
+			options={[
+				{ value: 'lines', label: 'Keep lines as in the PDF' },
+				{ value: 'paragraphs', label: 'Join lines into paragraphs' },
+			]}
+		/>
+		<Select
+			id="page-break"
+			label="Between pages"
+			value="blank"
+			class="w-48"
+			options={[
+				{ value: 'blank', label: 'A blank line' },
+				{ value: 'marker', label: '--- Page 2 ---' },
+				{ value: 'formfeed', label: 'Page break (form feed)' },
+				{ value: 'none', label: 'Nothing' },
+			]}
+		/>
+		<Input id="pages" label="Pages (empty = all)" placeholder="All pages" mono class="flex-1 min-w-40" />
+	</div>
+
+	<p id="summary" class="output" role="status">
+		Choose a PDF to read its text.
+	</p>
+	<Notice />
+	<Notice id="scanned" variant="info" />
+
+	<TextArea id="output" label="Text" readonly copy rows={18} mono={false} />
+
+	<div class="tool-row items-center">
+		<Button id="save" variant="primary" icon="download" disabled>
+			Download .txt
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+</div>
+
+<script>
+	import { $, attempt, clearError, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { onFiles, readBytes } from '~/lib/files';
+	import { describePages, pages, pageSet } from '~/lib/pdf-pages';
+	import { closePdf, openPdf, pageText as readPage } from '~/lib/pdf-render';
+	import {
+		describeText,
+		joinPages,
+		pageText,
+		toRuns,
+		type Layout,
+		type PageBreak,
+		type TextRun,
+	} from './logic';
+
+	let file: { name: string; runs: TextRun[][] } | null = null;
+	let text = '';
+	/** Bumped whenever a new file is opened, so an older read stops. */
+	let generation = 0;
+
+	function refresh(): void {
+		clearError('scanned');
+		if (!file) {
+			setVal('output', '');
+			text = '';
+		} else {
+			const { runs } = file;
+			const list = attempt(() => pageSet(val('pages'), runs.length));
+			if (!list) {
+				text = '';
+			} else {
+				const layout = val('layout') as Layout;
+				const texts = list.map((i) => pageText(runs[i]!, layout));
+				text = joinPages(
+					texts,
+					list.map((i) => i + 1),
+					val('page-break') as PageBreak,
+				);
+				const empty = list.filter((_, k) => !texts[k]);
+				setVal('summary', `${pages(list.length)} · ${describeText(text)}`);
+				if (empty.length === list.length) {
+					setVal('summary', 'No text found.');
+					showError(
+						'These pages have no text to copy — they are probably scanned images. Reading text from images (OCR) isn’t supported yet.',
+						'scanned',
+					);
+				} else if (empty.length) {
+					showError(
+						`${describePages(empty).replace(/^./, (c) => c.toUpperCase())} ${empty.length === 1 ? 'has' : 'have'} no text, probably because ${empty.length === 1 ? 'it is a scanned image' : 'they are scanned images'}.`,
+						'scanned',
+					);
+				}
+			}
+			setVal('output', text);
+		}
+		$<HTMLButtonElement>('save').disabled = !text;
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked) return;
+		const mine = ++generation;
+		clearError();
+		file = null;
+		refresh();
+		setVal('summary', 'Reading…');
+		try {
+			const doc = await openPdf(await readBytes(picked));
+			try {
+				const runs: TextRun[][] = [];
+				for (let i = 0; i < doc.numPages; i++) {
+					if (mine !== generation) return;
+					setVal('status', `Reading page ${i + 1} of ${doc.numPages}…`);
+					const page = await readPage(doc, i);
+					runs.push(toRuns(page.items, page.toView));
+				}
+				if (mine !== generation) return;
+				file = { name: picked.name, runs };
+				const info = $('file-info');
+				info.textContent = `${picked.name} · ${pages(runs.length)} · ${formatBytes(picked.size)}`;
+				info.hidden = false;
+			} finally {
+				void closePdf(doc);
+			}
+			setVal('status', '');
+			refresh();
+			if (files.length > 1) showError('Text is read from one PDF at a time — using the first file.');
+		} catch (err) {
+			if (mine !== generation) return;
+			setVal('status', '');
+			setVal('summary', 'Choose a PDF to read its text.');
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	on('save', 'click', () => {
+		if (!file || !text) return;
+		const fileName = `${splitName(file.name)[0] || 'document'}.txt`;
+		download(fileName, text, 'text/plain;charset=utf-8');
+		setVal('status', `Saved ${fileName}.`);
+	});
+
+	persist('pdf-to-text', ['layout', 'page-break']);
+	live(['layout', 'page-break', 'pages'], refresh);
+	onFiles('drop', (files) => void open(files));
+</script>

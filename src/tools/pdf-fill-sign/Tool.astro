@@ -1,0 +1,1101 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+
+const sources = [
+	{ source: 'draw', icon: 'pen-line', label: 'Draw' },
+	{ source: 'type', icon: 'type', label: 'Type' },
+	{ source: 'image', icon: 'image', label: 'Image' },
+];
+const pressed =
+	'aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent aria-pressed:hover:bg-accent-soft';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+
+	<div id="editor" class="flex flex-col gap-4 lg:flex-row lg:items-start" hidden>
+		<aside class="flex flex-col gap-4 lg:sticky lg:top-4 lg:order-2 lg:max-h-[calc(100vh-2rem)] lg:w-80 lg:shrink-0 lg:overflow-y-auto">
+			<section class="card flex flex-col gap-3 p-4" aria-labelledby="sign-heading">
+				<header class="flex flex-wrap items-center justify-between gap-2">
+					<h2 id="sign-heading" class="text-sm font-semibold">
+						Your signature
+					</h2>
+					<div class="flex gap-1" role="group" aria-label="How to make your signature">
+						{sources.map(({ source, icon, label }) => (
+							<Button data-source={source} size="sm" icon={icon} aria-pressed="false" class={pressed}>
+								{label}
+							</Button>
+						))}
+					</div>
+				</header>
+
+				<div data-panel="draw" class="flex flex-col gap-1.5">
+					<canvas
+						id="pad"
+						width="1200"
+						height="400"
+						class="aspect-[3/1] w-full cursor-crosshair touch-none rounded-lg border border-dashed border-line bg-white"
+						aria-label="Signature pad: sign with your mouse, finger or pen"
+					></canvas>
+					<div class="flex items-center justify-between gap-2">
+						<span class="text-xs text-muted">Sign in the box above.</span>
+						<Button id="pad-clear" variant="ghost" size="sm" icon="eraser">
+							Clear
+						</Button>
+					</div>
+				</div>
+
+				<div data-panel="type" class="flex flex-col gap-3" hidden>
+					<Input id="typed" label="Your name" autocomplete="name" />
+					<Select
+						id="typed-style"
+						label="Style"
+						value="script"
+						options={[
+							{ value: 'script', label: 'Handwriting' },
+							{ value: 'serif', label: 'Italic' },
+							{ value: 'sans', label: 'Plain' },
+						]}
+					/>
+				</div>
+
+				<div data-panel="image" class="flex flex-col gap-2" hidden>
+					<input id="image-input" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+					<Button id="pick-image" icon="upload">
+						Choose a photo or scan
+					</Button>
+					<Toggle id="clear-bg" label="Remove the paper background" checked />
+				</div>
+
+				<div class="flex items-center gap-3">
+					<div
+						class="flex h-16 flex-1 items-center justify-center rounded-lg border border-line bg-white p-1.5"
+						aria-live="polite"
+					>
+						<img id="sig-preview" alt="Your signature" class="max-h-full max-w-full" hidden />
+						<span id="sig-empty" class="text-xs text-gray-500">
+							No signature yet
+						</span>
+					</div>
+					<Select
+						id="ink"
+						label="Ink"
+						value="#000000"
+						class="w-28"
+						options={[
+							{ value: '#000000', label: 'Black' },
+							{ value: '#1d3c8f', label: 'Blue' },
+						]}
+					/>
+				</div>
+
+				<div class="flex flex-wrap gap-2">
+					<Button id="place-sig" variant="primary" icon="signature" disabled>
+						Place signature
+					</Button>
+					<Button id="add-date" icon="calendar">
+						Date
+					</Button>
+					<Button id="add-text" icon="text-cursor">
+						Text
+					</Button>
+				</div>
+				<p id="sig-hint" class="text-xs text-muted"></p>
+			</section>
+
+			<section id="text-editor" class="card flex flex-col gap-2 p-4" hidden>
+				<Input id="item-text" label="Selected text" />
+			</section>
+
+			<section id="form-section" class="card flex flex-col gap-3 p-4" hidden>
+				<header class="flex flex-wrap items-baseline justify-between gap-2">
+					<h2 class="text-sm font-semibold">Form fields</h2>
+					<span id="form-summary" class="text-xs text-muted"></span>
+				</header>
+				<div id="fields" class="flex flex-col gap-3"></div>
+				<Toggle id="flatten" label="Flatten: lock the answers into the page" />
+				<Notice id="form-note" variant="info" />
+			</section>
+		</aside>
+
+		<div class="flex min-w-0 flex-1 flex-col gap-3 lg:order-1">
+			<p class="text-xs text-muted">
+				Drag what you place to move it, and its corner to resize it. Select it and press Delete to remove it.
+			</p>
+			<div id="sheets" class="mx-auto flex w-full max-w-3xl flex-col gap-6"></div>
+			<div class="card sticky bottom-3 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 p-3 shadow-lg">
+				<p id="summary" class="flex-1 text-sm font-medium">
+					Nothing to save yet.
+				</p>
+				<span id="status" class="text-sm text-muted" role="status"></span>
+				<Button id="save" variant="primary" icon="download" disabled>
+					Save &amp; download
+				</Button>
+			</div>
+			<Notice
+				id="note"
+				variant="info"
+				text="Your signature is added as a picture, like signing a printout. That's what most forms ask for, but it isn't a certificate-based digital signature that proves who signed."
+			/>
+		</div>
+	</div>
+</div>
+
+<template id="sheet-template">
+	<figure class="flex flex-col gap-1.5">
+		<figcaption data-label class="text-xs font-semibold text-muted"></figcaption>
+		<div data-sheet class="@container relative touch-pan-y bg-white shadow-sm ring-1 ring-line select-none">
+			<img data-img alt="" draggable="false" class="block w-full" />
+			<div data-layer class="absolute inset-0"></div>
+		</div>
+	</figure>
+</template>
+
+<template id="item-template">
+	<div
+		tabindex="0"
+		role="group"
+		class="group absolute cursor-move touch-none text-black outline-none ring-1 ring-transparent hover:ring-accent/60 focus-visible:ring-2 focus-visible:ring-accent data-selected:ring-2 data-selected:ring-accent"
+	>
+		<img data-img alt="" draggable="false" class="pointer-events-none block h-full w-full" hidden />
+		<span
+			data-text
+			class="pointer-events-none block whitespace-pre"
+			style="font-family: Helvetica, Arial, sans-serif"
+			hidden
+		></span>
+		<button
+			type="button"
+			data-remove
+			tabindex="-1"
+			aria-label="Remove"
+			class="absolute -top-2.5 -right-2.5 hidden size-5 items-center justify-center rounded-full bg-danger text-white shadow group-hover:flex group-focus-within:flex group-data-selected:flex"
+		>
+			<Icon name="x" class="size-3.5" />
+		</button>
+		<span
+			data-resize
+			aria-hidden="true"
+			class="absolute -right-2 -bottom-2 hidden size-4 cursor-nwse-resize rounded-sm border-2 border-accent bg-white group-hover:block group-focus-within:block group-data-selected:block"
+		></span>
+	</div>
+</template>
+
+<script>
+	import { PDFDocument, StandardFonts, type PDFFont } from 'pdf-lib';
+	import { $, checked, clearError, debounce, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { loadPdf, pages } from '~/lib/pdf';
+	import {
+		canvasToBlob,
+		closePdf,
+		openPdf,
+		PagePreviews,
+		pageSizes,
+		releaseCanvas,
+		type PageSize,
+		type PDFDocumentProxy,
+	} from '~/lib/pdf-render';
+	import { unsupportedCharacters } from '~/lib/pdf-stamp';
+	import {
+		changedValues,
+		describeChanges,
+		fillAndSign,
+		fitInBox,
+		freeSignatureBox,
+		isSigned,
+		readForm,
+		TEXT_SCALE,
+		type FieldBox,
+		type FieldValue,
+		type FormField,
+		type FormInfo,
+		type Placement,
+	} from './logic';
+	import { clearBackground, inkBounds, pad } from './signature';
+
+	type Source = 'draw' | 'type' | 'image';
+	interface Signature {
+		png: Uint8Array;
+		url: string;
+		/** Width / height. */
+		aspect: number;
+	}
+	type Item = Placement & { id: number; url?: string; aspect?: number };
+
+	let file: { name: string; bytes: Uint8Array; info: FormInfo; sizes: PageSize[] } | null = null;
+	let items: Item[] = [];
+	let selected: number | undefined;
+	let nextId = 1;
+	let busy = false;
+	let generation = 0;
+	let sheets: { sheet: HTMLElement; layer: HTMLElement }[] = [];
+	let previews: PagePreviews | undefined;
+	let rendered: PDFDocumentProxy | undefined;
+	const elements = new Map<number, HTMLElement>();
+	/** Reads each field's current value from its control. */
+	const getters = new Map<string, () => FieldValue>();
+	/** Each field's controls in the side panel (for radio buttons, one per option). */
+	const controls = new Map<string, HTMLElement[]>();
+	/** Each field's boxes drawn over the page, showing its value. */
+	const overlays = new Map<string, HTMLElement[]>();
+	let source: Source = 'draw';
+	const signatures: Record<Source, Signature | null> = { draw: null, type: null, image: null };
+	/** Helvetica's metrics, to size text boxes exactly as they will be drawn. */
+	let helvetica: PDFFont | undefined;
+	void PDFDocument.create()
+		.then((doc) => doc.embedFont(StandardFonts.Helvetica))
+		.then((font) => (helvetica = font));
+
+	const clamp = (n: number, min: number, max: number) => Math.min(Math.max(n, min), Math.max(min, max));
+
+	// ----- Summary and saving -----
+
+	function values(): Record<string, FieldValue> {
+		const out: Record<string, FieldValue> = {};
+		for (const [name, get] of getters) out[name] = get();
+		return out;
+	}
+
+	function update(): void {
+		if (!file) return;
+		showValues();
+		const changed = Object.keys(changedValues(file.info.fields, values())).length;
+		const flatten = checked('flatten');
+		const hasFields = file.info.fields.length > 0;
+		setVal('summary', describeChanges(changed, items, flatten, hasFields));
+		$<HTMLButtonElement>('save').disabled = busy || !(changed || items.length || (flatten && hasFields));
+		const free = freeSignatureBox(file.info.fields, items);
+		setVal(
+			'sig-hint',
+			free
+				? `Place signature puts it in the signature field on page ${free.page + 1}.`
+				: 'Place signature puts it in the middle of the page you are looking at.',
+		);
+	}
+
+	on('save', 'click', async () => {
+		if (!file) return;
+		const { name, bytes, info } = file;
+		busy = true;
+		update();
+		clearError();
+		setVal('status', 'Saving…');
+		await nextFrame();
+		try {
+			const out = await fillAndSign(bytes, {
+				values: changedValues(info.fields, values()),
+				placements: items,
+				flatten: checked('flatten'),
+			});
+			const signed = items.some((item) => item.kind === 'image');
+			const fileName = `${splitName(name)[0] || 'document'}-${signed ? 'signed' : 'filled'}.pdf`;
+			download(fileName, toBlob(out, 'application/pdf'));
+			setVal('status', `Saved ${fileName} (${formatBytes(out.length)}).`);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			update();
+		}
+	});
+
+	// ----- Form fields -----
+
+	function control(field: FormField, index: number): HTMLElement {
+		const id = `field-${index}`;
+		const wrap = document.createElement('div');
+		wrap.className = 'flex flex-col gap-1.5';
+		wrap.title = field.name;
+		const label = document.createElement('label');
+		label.className = 'label';
+		label.htmlFor = id;
+		label.textContent = `${field.label}${field.required ? ' *' : ''}`;
+
+		const input = (el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) => {
+			el.id = id;
+			el.className = 'input';
+			el.disabled = field.readOnly;
+			return el;
+		};
+
+		switch (field.kind) {
+			case 'text': {
+				const el = input(document.createElement(field.multiline ? 'textarea' : 'input')) as
+					HTMLInputElement | HTMLTextAreaElement;
+				if (el instanceof HTMLTextAreaElement) el.rows = 3;
+				el.value = field.value;
+				if (field.maxLength !== undefined) el.maxLength = field.maxLength;
+				el.spellcheck = false;
+				getters.set(field.name, () => el.value);
+				controls.set(field.name, [el]);
+				wrap.append(label, el);
+				break;
+			}
+			case 'checkbox': {
+				const box = document.createElement('input');
+				box.type = 'checkbox';
+				box.id = id;
+				box.checked = field.value;
+				box.disabled = field.readOnly;
+				box.className = 'size-4 cursor-pointer accent-(--accent)';
+				label.className = 'inline-flex cursor-pointer items-center gap-2 text-sm';
+				label.textContent = '';
+				label.append(box, `${field.label}${field.required ? ' *' : ''}`);
+				getters.set(field.name, () => box.checked);
+				controls.set(field.name, [box]);
+				wrap.append(label);
+				break;
+			}
+			case 'radio': {
+				const set = document.createElement('fieldset');
+				set.className = 'flex flex-wrap gap-x-4 gap-y-1';
+				const legend = document.createElement('legend');
+				legend.className = 'label mb-1.5';
+				legend.textContent = label.textContent;
+				set.append(legend);
+				const radios = field.options.map((option, n) => {
+					const radio = document.createElement('input');
+					radio.type = 'radio';
+					radio.name = id;
+					radio.value = option;
+					radio.id = `${id}-${n}`;
+					radio.checked = option === field.value;
+					radio.disabled = field.readOnly;
+					radio.className = 'size-4 cursor-pointer accent-(--accent)';
+					const text = document.createElement('label');
+					text.className = 'inline-flex cursor-pointer items-center gap-1.5 text-sm';
+					text.append(radio, option);
+					set.append(text);
+					return radio;
+				});
+				getters.set(field.name, () => radios.find((r) => r.checked)?.value ?? '');
+				controls.set(field.name, radios);
+				wrap.append(set);
+				break;
+			}
+			case 'dropdown': {
+				if (field.editable) {
+					const el = input(document.createElement('input')) as HTMLInputElement;
+					const list = document.createElement('datalist');
+					list.id = `${id}-options`;
+					list.append(
+						...field.options.map((o) => Object.assign(document.createElement('option'), { value: o })),
+					);
+					el.setAttribute('list', list.id);
+					el.value = field.value;
+					getters.set(field.name, () => el.value);
+					controls.set(field.name, [el]);
+					wrap.append(label, el, list);
+				} else {
+					const el = input(document.createElement('select')) as HTMLSelectElement;
+					el.append(new Option('—', ''), ...field.options.map((o) => new Option(o, o)));
+					el.value = field.value;
+					getters.set(field.name, () => el.value);
+					controls.set(field.name, [el]);
+					wrap.append(label, el);
+				}
+				break;
+			}
+			case 'list': {
+				const el = input(document.createElement('select')) as HTMLSelectElement;
+				el.multiple = field.multiple;
+				el.size = Math.min(5, Math.max(2, field.options.length));
+				el.append(...field.options.map((o) => new Option(o, o, false, field.value.includes(o))));
+				getters.set(field.name, () => [...el.selectedOptions].map((o) => o.value));
+				controls.set(field.name, [el]);
+				wrap.append(label, el);
+				break;
+			}
+			case 'signature': {
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.id = id;
+				button.className = 'btn btn-sm self-start';
+				button.textContent = 'Sign here';
+				button.disabled = !field.boxes.length;
+				button.addEventListener('click', () => signField(field.boxes[0]));
+				controls.set(field.name, [button]);
+				wrap.append(label, button);
+				break;
+			}
+		}
+		// Show where the field is on the page while it has focus.
+		wrap.addEventListener('focusin', () => highlight(field));
+		wrap.addEventListener('focusout', () => highlight(undefined));
+		return wrap;
+	}
+
+	/** Mark a field's boxes on the page while its control has focus. */
+	function highlight(field: FormField | undefined): void {
+		for (const list of overlays.values()) for (const el of list) el.removeAttribute('data-focus');
+		const boxes = field ? (overlays.get(field.name) ?? []) : [];
+		for (const el of boxes) el.setAttribute('data-focus', '');
+		// With the side panel beside the pages, bring the field into view; stacked, that would scroll the panel away.
+		if (boxes[0] && matchMedia('(min-width: 1024px)').matches)
+			boxes[0].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+	}
+
+	/** Put the current signature in a signature field's box, or ask for a signature first. */
+	function signField(box: FieldBox | undefined): void {
+		const sig = signatures[source];
+		if (!sig || !box) {
+			$('pad').scrollIntoView({ block: 'center', behavior: 'smooth' });
+			setVal('sig-hint', 'Make your signature first: draw it, type it or choose an image.');
+			return;
+		}
+		placeSignature(sig, box.page, box);
+	}
+
+	/** Font size for text in a box, in container units of its page (so it scales with the page). */
+	function overlayFont(box: FieldBox, share: number, max: number): string {
+		const page = view(box.page);
+		const points = Math.min(box.height * page.height * share, max);
+		return `${(points / page.width) * 100}cqw`;
+	}
+
+	/**
+	 * Draw each fillable field over the page, highlighted as PDF apps do, showing
+	 * the value entered in the side panel. Clicking one edits it there.
+	 */
+	function drawOverlays(fields: FormField[]): void {
+		overlays.clear();
+		for (const field of fields) {
+			if (field.readOnly) continue;
+			const list = field.boxes.flatMap((box, index) => {
+				const target = sheets[box.page];
+				if (!target) return [];
+				const el = document.createElement('button');
+				el.type = 'button';
+				el.tabIndex = -1;
+				el.title = field.label;
+				el.setAttribute('aria-label', field.label);
+				Object.assign(el.style, {
+					left: `${box.x * 100}%`,
+					top: `${box.y * 100}%`,
+					width: `${box.width * 100}%`,
+					height: `${box.height * 100}%`,
+				});
+				const base =
+					'absolute flex overflow-hidden rounded-[2px] leading-tight text-black data-focus:ring-2 data-focus:ring-accent';
+				if (field.kind === 'signature') {
+					el.className = `${base} items-center justify-center border-2 border-dashed border-accent/70 bg-accent/5 font-semibold text-accent hover:bg-accent/15`;
+					el.textContent = 'Sign here';
+					el.style.fontSize = overlayFont(box, 0.3, 11);
+					el.addEventListener('click', () => signField(box));
+				} else {
+					const centred = field.kind === 'checkbox' || field.kind === 'radio';
+					const multiline = field.kind === 'text' && field.multiline;
+					el.className = `${base} bg-sky-100/90 ring-1 ring-sky-300/80 hover:bg-sky-200/90 ${centred ? 'items-center justify-center' : multiline ? 'items-start px-[0.4%] whitespace-pre-wrap text-left' : 'items-center px-[0.4%] whitespace-pre text-left'}`;
+					el.style.fontFamily = 'Helvetica, Arial, sans-serif';
+					el.style.fontSize = centred
+						? overlayFont(box, 0.8, 40)
+						: overlayFont(box, multiline ? 0.25 : 0.62, 12);
+					el.addEventListener('click', () => {
+						const targets = controls.get(field.name) ?? [];
+						if (field.kind === 'checkbox') targets[0]?.click();
+						else if (field.kind === 'radio') targets[box.widget]?.click();
+						else targets[0]?.focus();
+					});
+				}
+				el.dataset.box = String(index);
+				// Before anything placed on the page, so signatures and text stay on top.
+				target.layer.insertBefore(el, target.layer.querySelector('[role=group]'));
+				return [el];
+			});
+			overlays.set(field.name, list);
+		}
+		showValues();
+	}
+
+	/** Show each field's current value in its boxes on the page. */
+	function showValues(): void {
+		if (!file) return;
+		for (const field of file.info.fields) {
+			const list = overlays.get(field.name);
+			if (!list) continue;
+			if (field.kind === 'signature') {
+				for (const el of list) {
+					const box = field.boxes[Number(el.dataset.box)];
+					el.textContent = box && isSigned(box, items) ? '' : 'Sign here';
+				}
+				continue;
+			}
+			const value = getters.get(field.name)?.();
+			for (const el of list) {
+				if (field.kind === 'checkbox') el.textContent = value ? '✓' : '';
+				else if (field.kind === 'radio') {
+					const box = field.boxes[Number(el.dataset.box)];
+					el.textContent = value && box && field.options[box.widget] === value ? '●' : '';
+				} else el.textContent = Array.isArray(value) ? value.join(', ') : String(value ?? '');
+			}
+		}
+	}
+
+	function showForm(info: FormInfo): void {
+		getters.clear();
+		controls.clear();
+		const container = $('fields');
+		container.replaceChildren(...info.fields.map(control));
+		const editable = info.fields.filter((f) => f.kind !== 'signature').length;
+		const signing = info.fields.length - editable;
+		$('form-section').hidden = !info.fields.length && !info.xfa;
+		$('flatten').closest('label')!.hidden = !info.fields.length;
+		setVal(
+			'form-summary',
+			[editable && `${editable} field${editable === 1 ? '' : 's'}`, signing && `${signing} to sign`]
+				.filter(Boolean)
+				.join(' · '),
+		);
+		const notes: string[] = [];
+		if (info.xfa && info.fields.length)
+			notes.push(
+				'This form also has an Adobe XFA version, which is removed when you save, so every PDF app shows the answers you enter here.',
+			);
+		if (info.xfa && !info.fields.length)
+			notes.push(
+				'This is an Adobe XFA form, which only Adobe Reader can fill in. You can still add your signature and text.',
+			);
+		if (info.skipped)
+			notes.push(
+				`${info.skipped} button${info.skipped === 1 ? ' is' : 's are'} left as ${info.skipped === 1 ? 'it is' : 'they are'}.`,
+			);
+		if (notes.length) showError(notes.join(' '), 'form-note');
+		else clearError('form-note');
+	}
+
+	$('fields').addEventListener('input', update);
+	$('fields').addEventListener('change', update);
+	on('flatten', 'change', update);
+
+	// ----- Pages and placed items -----
+
+	function view(page: number): PageSize {
+		return file!.sizes[page]!;
+	}
+
+	/** Width of a text item as a share of its page, from its height. */
+	function textWidth(text: string, height: number, page: number): number {
+		const size = height * view(page).height * TEXT_SCALE;
+		const width = helvetica
+			? helvetica.widthOfTextAtSize(text || ' ', size)
+			: (text.length || 1) * size * 0.55;
+		return width / view(page).width;
+	}
+
+	function position(el: HTMLElement, item: Item): void {
+		Object.assign(el.style, {
+			left: `${item.x * 100}%`,
+			top: `${item.y * 100}%`,
+			width: `${item.width * 100}%`,
+			height: `${item.height * 100}%`,
+		});
+		if (item.kind === 'text') {
+			const span = el.querySelector<HTMLElement>('[data-text]')!;
+			const px = sheets[item.page]!.sheet.clientHeight * item.height;
+			span.textContent = item.text;
+			span.style.fontSize = `${px * TEXT_SCALE}px`;
+			span.style.lineHeight = `${px}px`;
+			span.style.color = item.color;
+		}
+	}
+
+	function select(id: number | undefined): void {
+		selected = id;
+		for (const [itemId, el] of elements) el.toggleAttribute('data-selected', itemId === id);
+		const item = items.find((i) => i.id === id);
+		$('text-editor').hidden = item?.kind !== 'text';
+		if (item?.kind === 'text') setVal('item-text', item.text);
+	}
+
+	function remove(id: number): void {
+		const item = items.find((i) => i.id === id);
+		items = items.filter((i) => i.id !== id);
+		elements.get(id)?.remove();
+		elements.delete(id);
+		if (item?.url) URL.revokeObjectURL(item.url);
+		if (selected === id) select(undefined);
+		update();
+	}
+
+	function resize(item: Item, start: Item, dx: number): void {
+		const page = view(item.page);
+		// Keep proportions; no smaller than 6 pt tall, and inside the page.
+		const min = 6 / page.height / start.height;
+		const max = Math.min((1 - start.x) / start.width, (1 - start.y) / start.height);
+		const scale = clamp((start.width + dx) / start.width, min, max);
+		item.height = start.height * scale;
+		item.width = item.kind === 'text' ? textWidth(item.text, item.height, item.page) : start.width * scale;
+	}
+
+	function render(item: Item): HTMLElement {
+		const template = $<HTMLTemplateElement>('item-template');
+		const el = (template.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+		el.setAttribute(
+			'aria-label',
+			`${item.kind === 'image' ? 'Signature' : `Text “${item.text}”`} — use the arrow keys to move it, Delete to remove it`,
+		);
+		if (item.kind === 'image') {
+			const img = el.querySelector<HTMLImageElement>('[data-img]')!;
+			img.src = item.url!;
+			img.hidden = false;
+		} else {
+			el.querySelector<HTMLElement>('[data-text]')!.hidden = false;
+		}
+		el.querySelector('[data-remove]')!.addEventListener('click', () => remove(item.id));
+
+		let drag: { mode: 'move' | 'resize'; x: number; y: number; start: Item; rect: DOMRect } | undefined;
+		el.addEventListener('pointerdown', (event) => {
+			const target = event.target as HTMLElement;
+			if (busy || event.button !== 0 || target.closest('[data-remove]')) return;
+			event.preventDefault();
+			event.stopPropagation();
+			el.focus({ preventScroll: true });
+			select(item.id);
+			el.setPointerCapture(event.pointerId);
+			drag = {
+				mode: target.closest('[data-resize]') ? 'resize' : 'move',
+				x: event.clientX,
+				y: event.clientY,
+				start: { ...item },
+				rect: sheets[item.page]!.sheet.getBoundingClientRect(),
+			};
+		});
+		el.addEventListener('pointermove', (event) => {
+			if (!drag) return;
+			const dx = (event.clientX - drag.x) / drag.rect.width;
+			const dy = (event.clientY - drag.y) / drag.rect.height;
+			if (drag.mode === 'move') {
+				item.x = clamp(drag.start.x + dx, 0, 1 - item.width);
+				item.y = clamp(drag.start.y + dy, 0, 1 - item.height);
+			} else {
+				resize(item, drag.start, dx);
+			}
+			position(el, item);
+		});
+		const end = () => {
+			if (!drag) return;
+			drag = undefined;
+			update();
+		};
+		el.addEventListener('pointerup', end);
+		el.addEventListener('pointercancel', end);
+		el.addEventListener('focus', () => select(item.id));
+		el.addEventListener('keydown', (event) => {
+			if (event.key === 'Delete' || event.key === 'Backspace') {
+				event.preventDefault();
+				remove(item.id);
+				return;
+			}
+			const step = event.shiftKey ? 0.05 : 0.005;
+			const moves: Record<string, [number, number]> = {
+				ArrowLeft: [-step, 0],
+				ArrowRight: [step, 0],
+				ArrowUp: [0, -step],
+				ArrowDown: [0, step],
+			};
+			const move = moves[event.key];
+			if (!move) return;
+			event.preventDefault();
+			item.x = clamp(item.x + move[0], 0, 1 - item.width);
+			item.y = clamp(item.y + move[1], 0, 1 - item.height);
+			position(el, item);
+			moved();
+		});
+		elements.set(item.id, el);
+		sheets[item.page]!.layer.append(el);
+		position(el, item);
+		return el;
+	}
+
+	/** After a keyboard move: refresh the summary and hints once the keys settle. */
+	const moved = debounce(update, 150);
+
+	function add(item: Item): void {
+		items.push(item);
+		const el = render(item);
+		select(item.id);
+		el.focus({ preventScroll: true });
+		el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		update();
+	}
+
+	/** The page most in view, and the middle of its visible part (as a share of its height). */
+	function pageInView(): { page: number; y: number } {
+		let best = { page: 0, y: 0.5, visible: -1 };
+		sheets.forEach(({ sheet }, page) => {
+			const rect = sheet.getBoundingClientRect();
+			const top = Math.max(rect.top, 0);
+			const bottom = Math.min(rect.bottom, innerHeight);
+			const visible = bottom - top;
+			if (visible > best.visible) best = { page, y: ((top + bottom) / 2 - rect.top) / rect.height, visible };
+		});
+		return { page: best.page, y: clamp(best.y, 0, 1) };
+	}
+
+	function placeSignature(
+		sig: Signature,
+		page?: number,
+		box?: { x: number; y: number; width: number; height: number },
+	): void {
+		if (!file) return;
+		const target = page ?? pageInView().page;
+		const size = view(target);
+		let spot;
+		if (box) {
+			spot = fitInBox(box, sig.aspect, size);
+		} else {
+			const { y } = page === undefined ? pageInView() : { y: 0.5 };
+			let width = 0.3 * size.width;
+			let height = width / sig.aspect;
+			if (height > 0.12 * size.height) {
+				height = 0.12 * size.height;
+				width = height * sig.aspect;
+			}
+			const w = width / size.width;
+			const h = height / size.height;
+			spot = { x: (1 - w) / 2, y: clamp(y - h / 2, 0, 1 - h), width: w, height: h };
+		}
+		// Each placement keeps its own copy of the image URL, so a new signature doesn't change it.
+		const url = URL.createObjectURL(toBlob(sig.png, 'image/png'));
+		add({ id: nextId++, kind: 'image', png: sig.png, url, aspect: sig.aspect, page: target, ...spot });
+	}
+
+	function placeText(text: string): void {
+		if (!file) return;
+		const { page, y } = pageInView();
+		const height = 15 / view(page).height;
+		const width = textWidth(text, height, page);
+		add({
+			id: nextId++,
+			kind: 'text',
+			text,
+			color: val('ink'),
+			page,
+			x: clamp(0.5 - width / 2, 0, 1 - width),
+			y: clamp(y - height / 2, 0, 1 - height),
+			width,
+			height,
+		});
+	}
+
+	/** Today's date, written the reader's way if the PDF fonts can draw it. */
+	function today(): string {
+		const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date());
+		if (helvetica && !unsupportedCharacters(helvetica, date).length) return date;
+		return new Date().toISOString().slice(0, 10);
+	}
+
+	on('place-sig', 'click', () => {
+		const sig = signatures[source];
+		if (!sig || !file) return;
+		const free = freeSignatureBox(file.info.fields, items);
+		if (free) placeSignature(sig, free.page, free);
+		else placeSignature(sig);
+	});
+	on('add-date', 'click', () => placeText(today()));
+	on('add-text', 'click', () => {
+		placeText('Text');
+		$<HTMLInputElement>('item-text').select();
+		$('item-text').focus();
+	});
+
+	on('item-text', 'input', () => {
+		const item = items.find((i) => i.id === selected);
+		if (item?.kind !== 'text') return;
+		item.text = val('item-text');
+		item.width = textWidth(item.text, item.height, item.page);
+		item.x = clamp(item.x, 0, 1 - item.width);
+		const el = elements.get(item.id);
+		if (el) position(el, item);
+		const missing = helvetica ? unsupportedCharacters(helvetica, item.text) : [];
+		if (missing.length)
+			showError(
+				`The PDF fonts can't show ${missing.join(' ')} — use Latin letters, digits and common punctuation.`,
+			);
+		else clearError();
+	});
+
+	on('ink', 'change', () => {
+		redrawPad();
+		void makeTyped();
+		const item = items.find((i) => i.id === selected);
+		if (item?.kind === 'text') {
+			item.color = val('ink');
+			const el = elements.get(item.id);
+			if (el) position(el, item);
+		}
+	});
+
+	function showSheets(doc: PDFDocumentProxy, sizes: PageSize[]): void {
+		previews?.destroy();
+		previews = new PagePreviews(doc, { size: 1000, margin: '800px' });
+		const template = $<HTMLTemplateElement>('sheet-template');
+		sheets = sizes.map((size, index) => {
+			const figure = (template.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+			figure.querySelector('[data-label]')!.textContent = `Page ${index + 1}`;
+			const sheet = figure.querySelector<HTMLElement>('[data-sheet]')!;
+			const img = figure.querySelector<HTMLImageElement>('[data-img]')!;
+			img.alt = `Page ${index + 1}`;
+			img.style.aspectRatio = `${size.width} / ${size.height}`;
+			previews!.observe(img, index);
+			sheet.addEventListener('pointerdown', () => select(undefined));
+			return { sheet, layer: figure.querySelector<HTMLElement>('[data-layer]')! };
+		});
+		$('sheets').replaceChildren(...sheets.map((s) => s.sheet.closest('figure')!));
+	}
+
+	// Text scales with the page as the window is resized.
+	new ResizeObserver(() => {
+		for (const item of items) {
+			const el = elements.get(item.id);
+			if (el && item.kind === 'text') position(el, item);
+		}
+	}).observe($('sheets'));
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked) return;
+		const mine = ++generation;
+		clearError();
+		setVal('status', 'Reading…');
+		try {
+			const bytes = await readBytes(picked);
+			const info = readForm(await loadPdf(bytes));
+			const doc = await openPdf(bytes);
+			const sizes = await pageSizes(doc);
+			if (mine !== generation) {
+				void closePdf(doc);
+				return;
+			}
+			const previous = rendered;
+			rendered = doc;
+			if (previous) void closePdf(previous);
+			for (const item of items) if (item.url) URL.revokeObjectURL(item.url);
+			items = [];
+			elements.clear();
+			select(undefined);
+			file = { name: picked.name, bytes, info, sizes };
+			showSheets(doc, sizes);
+			showForm(info);
+			drawOverlays(info.fields);
+			const fileInfo = $('file-info');
+			fileInfo.textContent = `${picked.name} · ${pages(sizes.length)} · ${formatBytes(picked.size)}`;
+			fileInfo.hidden = false;
+			$('editor').hidden = false;
+			setVal('status', '');
+			update();
+			if (files.length > 1) showError('Fill & Sign works on one PDF at a time — using the first file.');
+		} catch (err) {
+			if (mine !== generation) return;
+			setVal('status', '');
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	// ----- Making the signature -----
+
+	function showSignature(): void {
+		const sig = signatures[source];
+		const img = $<HTMLImageElement>('sig-preview');
+		img.hidden = !sig;
+		$('sig-empty').hidden = !!sig;
+		if (sig) img.src = sig.url;
+		$<HTMLButtonElement>('place-sig').disabled = !sig;
+		update();
+	}
+
+	function setSignature(which: Source, sig: Signature | null): void {
+		const old = signatures[which];
+		if (old) URL.revokeObjectURL(old.url);
+		signatures[which] = sig;
+		if (which === source) showSignature();
+	}
+
+	/** Crop a canvas to its ink and turn it into a PNG signature (null if it is empty). */
+	async function exportSignature(canvas: HTMLCanvasElement): Promise<Signature | null> {
+		const ctx = canvas.getContext('2d')!;
+		const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+		const ink = inkBounds(data.data, canvas.width, canvas.height);
+		if (!ink) return null;
+		const box = pad(ink, 6, canvas.width, canvas.height);
+		const out = document.createElement('canvas');
+		out.width = box.width;
+		out.height = box.height;
+		out.getContext('2d')!.drawImage(canvas, box.x, box.y, box.width, box.height, 0, 0, box.width, box.height);
+		const blob = await canvasToBlob(out, 'image/png');
+		releaseCanvas(out);
+		return { png: await readBytes(blob), url: URL.createObjectURL(blob), aspect: box.width / box.height };
+	}
+
+	function choose(which: Source): void {
+		source = which;
+		for (const button of document.querySelectorAll<HTMLButtonElement>('[data-source]'))
+			button.setAttribute('aria-pressed', String(button.dataset.source === which));
+		for (const panel of document.querySelectorAll<HTMLElement>('[data-panel]'))
+			panel.hidden = panel.dataset.panel !== which;
+		showSignature();
+	}
+	for (const button of document.querySelectorAll<HTMLButtonElement>('[data-source]'))
+		button.addEventListener('click', () => choose(button.dataset.source as Source));
+
+	// Drawing: strokes are kept as points so a new ink colour can redraw them.
+	const padCanvas = $<HTMLCanvasElement>('pad');
+	const padCtx = padCanvas.getContext('2d')!;
+	let strokes: { x: number; y: number }[][] = [];
+
+	function drawStroke(points: { x: number; y: number }[]): void {
+		padCtx.strokeStyle = val('ink');
+		padCtx.lineWidth = 6;
+		padCtx.lineCap = 'round';
+		padCtx.lineJoin = 'round';
+		padCtx.beginPath();
+		padCtx.moveTo(points[0]!.x, points[0]!.y);
+		if (points.length === 1) padCtx.lineTo(points[0]!.x + 0.1, points[0]!.y);
+		// Smooth: curve through the midpoints between samples.
+		for (let i = 1; i < points.length - 1; i++) {
+			const mid = { x: (points[i]!.x + points[i + 1]!.x) / 2, y: (points[i]!.y + points[i + 1]!.y) / 2 };
+			padCtx.quadraticCurveTo(points[i]!.x, points[i]!.y, mid.x, mid.y);
+		}
+		if (points.length > 1) padCtx.lineTo(points.at(-1)!.x, points.at(-1)!.y);
+		padCtx.stroke();
+	}
+
+	function redrawPad(): void {
+		padCtx.clearRect(0, 0, padCanvas.width, padCanvas.height);
+		for (const stroke of strokes) drawStroke(stroke);
+		void savePad();
+	}
+
+	const savePad = debounce(async () => setSignature('draw', await exportSignature(padCanvas)), 120);
+
+	let stroke: { x: number; y: number }[] | undefined;
+	const padPoint = (event: PointerEvent) => {
+		const rect = padCanvas.getBoundingClientRect();
+		return {
+			x: ((event.clientX - rect.left) / rect.width) * padCanvas.width,
+			y: ((event.clientY - rect.top) / rect.height) * padCanvas.height,
+		};
+	};
+	padCanvas.addEventListener('pointerdown', (event) => {
+		if (event.button !== 0) return;
+		event.preventDefault();
+		padCanvas.setPointerCapture(event.pointerId);
+		stroke = [padPoint(event)];
+		strokes.push(stroke);
+		drawStroke(stroke);
+	});
+	padCanvas.addEventListener('pointermove', (event) => {
+		if (!stroke) return;
+		for (const e of event.getCoalescedEvents?.() ?? [event]) stroke.push(padPoint(e));
+		padCtx.clearRect(0, 0, padCanvas.width, padCanvas.height);
+		for (const s of strokes) drawStroke(s);
+	});
+	const endStroke = () => {
+		if (!stroke) return;
+		stroke = undefined;
+		void savePad();
+	};
+	padCanvas.addEventListener('pointerup', endStroke);
+	padCanvas.addEventListener('pointercancel', endStroke);
+	on('pad-clear', 'click', () => {
+		strokes = [];
+		redrawPad();
+	});
+
+	// Typing: draw the name in a handwriting-style font the device has.
+	const STYLES: Record<string, string> = {
+		script:
+			'"Segoe Script", "Brush Script MT", "Snell Roundhand", "Apple Chancery", "URW Chancery L", cursive',
+		serif: 'Georgia, "Times New Roman", Times, serif',
+		sans: 'Helvetica, Arial, sans-serif',
+	};
+	async function makeTyped(): Promise<void> {
+		const name = val('typed').trim();
+		if (!name) {
+			setSignature('type', null);
+			return;
+		}
+		const canvas = document.createElement('canvas');
+		const ctx = canvas.getContext('2d')!;
+		const style = val('typed-style');
+		const font = `${style === 'sans' ? '' : 'italic '}96px ${STYLES[style] ?? STYLES.script}`;
+		ctx.font = font;
+		canvas.width = Math.ceil(ctx.measureText(name).width + 80);
+		canvas.height = 180;
+		ctx.font = font;
+		ctx.fillStyle = val('ink');
+		ctx.textBaseline = 'middle';
+		ctx.fillText(name, 40, 90);
+		setSignature('type', await exportSignature(canvas));
+		releaseCanvas(canvas);
+	}
+	const typedSoon = debounce(() => void makeTyped(), 150);
+	on('typed', 'input', typedSoon);
+	on('typed-style', 'change', typedSoon);
+
+	// An image: a photo or scan, optionally with the paper made transparent.
+	let photo: ImageBitmap | undefined;
+	async function makeImage(): Promise<void> {
+		if (!photo) return;
+		const scale = Math.min(1, 1600 / Math.max(photo.width, photo.height));
+		const canvas = document.createElement('canvas');
+		canvas.width = Math.max(1, Math.round(photo.width * scale));
+		canvas.height = Math.max(1, Math.round(photo.height * scale));
+		const ctx = canvas.getContext('2d')!;
+		ctx.drawImage(photo, 0, 0, canvas.width, canvas.height);
+		if (checked('clear-bg')) {
+			const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+			clearBackground(data.data);
+			ctx.putImageData(data, 0, 0);
+		}
+		const sig = await exportSignature(canvas);
+		releaseCanvas(canvas);
+		if (!sig)
+			showError(
+				'That image looks blank once the background is removed. Try turning “Remove the paper background” off.',
+			);
+		setSignature('image', sig);
+	}
+	on('pick-image', 'click', () => $('image-input').click());
+	async function useImage(picked: File): Promise<void> {
+		choose('image');
+		try {
+			photo?.close();
+			photo = await createImageBitmap(picked);
+			clearError();
+			await makeImage();
+		} catch {
+			showError(`${picked.name}: this image can't be opened. Use a PNG, JPEG or WebP file.`);
+		}
+	}
+	on('image-input', 'change', () => {
+		const input = $<HTMLInputElement>('image-input');
+		const picked = input.files?.[0];
+		input.value = '';
+		if (picked) void useImage(picked);
+	});
+	on('clear-bg', 'change', () => void makeImage());
+
+	persist('pdf-fill-sign', ['ink', 'typed-style', 'clear-bg', 'flatten']);
+	choose('draw');
+	// A PDF opens the document; an image (say, a pasted photo of a signature) becomes the signature.
+	onFiles('drop', (files) => {
+		const isPdf = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+		const pdfs = files.filter(isPdf);
+		if (pdfs.length) void open(pdfs);
+		else if (files[0]?.type.startsWith('image/')) void useImage(files[0]);
+		else if (files.length) void open(files);
+	});
+</script>

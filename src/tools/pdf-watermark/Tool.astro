@@ -1,0 +1,281 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import { FONTS } from '~/lib/pdf-stamp';
+import { DEFAULTS } from './logic';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+
+	<div class="tool-row">
+		<Input
+			id="text"
+			label="Watermark text"
+			value={DEFAULTS.text}
+			list="text-presets"
+			class="flex-1 min-w-56"
+		/>
+		<datalist id="text-presets">
+			{['CONFIDENTIAL', 'DRAFT', 'COPY', 'SAMPLE', 'DO NOT COPY', 'APPROVED', 'PAID'].map((t) => (
+				<option value={t} />
+			))}
+		</datalist>
+		<Select
+			id="layout"
+			label="Layout"
+			value={DEFAULTS.layout}
+			class="w-44"
+			options={[
+				{ value: 'center', label: 'Once, in the middle' },
+				{ value: 'tile', label: 'Tiled across the page' },
+			]}
+		/>
+		<Select
+			id="angle"
+			label="Angle"
+			value={String(DEFAULTS.angle)}
+			class="w-36"
+			options={[
+				{ value: '45', label: 'Diagonal ↗' },
+				{ value: '-45', label: 'Diagonal ↘' },
+				{ value: '0', label: 'Horizontal' },
+				{ value: '90', label: 'Vertical' },
+			]}
+		/>
+	</div>
+
+	<div class="tool-row items-end">
+		<Select
+			id="font"
+			label="Font"
+			value={DEFAULTS.font}
+			class="w-40"
+			options={Object.entries(FONTS).map(([value, { label }]) => ({ value, label }))}
+		/>
+		<Input
+			id="size"
+			label="Size (pt, 0 = fit)"
+			type="number"
+			min="0"
+			max="500"
+			step="1"
+			value="0"
+			class="w-36"
+		/>
+		<div class="flex flex-col gap-1.5">
+			<label class="label" for="color">
+				Colour
+			</label>
+			<input
+				id="color"
+				type="color"
+				value={DEFAULTS.color}
+				class="h-9 w-14 cursor-pointer rounded-lg border border-line bg-surface p-1"
+			/>
+		</div>
+		<div class="flex w-48 flex-col gap-1.5">
+			<div class="flex items-center justify-between">
+				<label class="label" for="opacity">
+					Opacity
+				</label>
+				<output id="opacity-value" for="opacity" class="text-xs font-semibold tabular-nums">
+					30%
+				</output>
+			</div>
+			<input
+				id="opacity"
+				type="range"
+				min="5"
+				max="100"
+				step="5"
+				value={String(DEFAULTS.opacity * 100)}
+				class="h-9 w-full accent-(--accent)"
+			/>
+		</div>
+		<Input id="pages" label="Pages (empty = all)" placeholder="All pages" mono class="flex-1 min-w-40" />
+	</div>
+
+	<p id="summary" class="output" role="status">
+		Choose a PDF to watermark.
+	</p>
+	<Notice />
+
+	<section id="preview-section" class="card flex flex-col items-center gap-3 p-3" hidden>
+		<canvas id="preview" class="h-auto max-w-full bg-white shadow-sm ring-1 ring-line"></canvas>
+		<div class="flex items-center gap-2">
+			<Button id="prev" variant="ghost" size="sm" icon="chevron-left" aria-label="Previous page" />
+			<span id="preview-label" class="text-xs text-muted tabular-nums"></span>
+			<Button id="next" variant="ghost" size="sm" icon="chevron-right" aria-label="Next page" />
+		</div>
+	</section>
+
+	<div class="tool-row items-center">
+		<Button id="apply" variant="primary" icon="download" disabled>
+			Add watermark &amp; download
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+
+	<Notice
+		id="note"
+		variant="info"
+		text="The watermark is drawn on top of each page. It marks copies clearly, but like any watermark it can be removed with a PDF editor — it doesn't protect the file."
+	/>
+</div>
+
+<script>
+	import type { PDFDocument } from 'pdf-lib';
+	import {
+		$,
+		attempt,
+		clearError,
+		debounce,
+		download,
+		live,
+		on,
+		persist,
+		setVal,
+		showError,
+		val,
+	} from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { loadPdf, pages, pageSet } from '~/lib/pdf';
+	import { StampPreview } from '~/lib/stamp-preview';
+	import {
+		addWatermark,
+		checkOptions,
+		describeWatermark,
+		stampWatermark,
+		type WatermarkOptions,
+	} from './logic';
+
+	let file: { name: string; bytes: Uint8Array; doc: PDFDocument } | null = null;
+	let selected: number[] | undefined;
+	/** Which of the selected pages the preview shows. */
+	let shown = 0;
+	let busy = false;
+	const preview = new StampPreview($<HTMLCanvasElement>('preview'), 560);
+
+	const num = (id: string) => (val(id).trim() === '' ? NaN : Number(val(id)));
+
+	function options(): WatermarkOptions {
+		return {
+			text: val('text'),
+			font: val('font') as WatermarkOptions['font'],
+			size: num('size'),
+			color: val('color'),
+			opacity: num('opacity') / 100,
+			angle: num('angle'),
+			layout: val('layout') as WatermarkOptions['layout'],
+		};
+	}
+
+	function updateButton(): void {
+		$<HTMLButtonElement>('apply').disabled = busy || !selected?.length;
+	}
+
+	const showPreview = debounce(async () => {
+		const current = file;
+		const index = selected?.[shown];
+		if (!current || index === undefined) {
+			$('preview-section').hidden = true;
+			return;
+		}
+		$<HTMLButtonElement>('prev').disabled = shown === 0;
+		$<HTMLButtonElement>('next').disabled = shown >= selected!.length - 1;
+		setVal('preview-label', `Page ${index + 1} of ${current.doc.getPageCount()}`);
+		const opts = options();
+		try {
+			await preview.show(current.doc, index, (doc) => stampWatermark(doc, [0], opts));
+			if (file === current) $('preview-section').hidden = false;
+		} catch (err) {
+			if (file !== current) return;
+			showError((err as Error).message);
+			selected = undefined;
+			updateButton();
+		}
+	}, 150);
+
+	function refresh(): void {
+		if (!busy) setVal('status', '');
+		setVal('opacity-value', `${val('opacity')}%`);
+		if (!file) {
+			selected = undefined;
+		} else {
+			const count = file.doc.getPageCount();
+			selected = attempt(() => {
+				checkOptions(options());
+				return pageSet(val('pages'), count);
+			});
+			setVal('summary', selected ? describeWatermark(val('text'), selected, count) : '—');
+			shown = Math.min(shown, Math.max(0, (selected?.length ?? 1) - 1));
+			if (selected) void showPreview();
+		}
+		updateButton();
+	}
+
+	function step(by: number): void {
+		shown += by;
+		refresh();
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked) return;
+		setVal('status', 'Reading…');
+		try {
+			const bytes = await readBytes(picked);
+			const doc = await loadPdf(bytes);
+			preview.cancel();
+			file = { name: picked.name, bytes, doc };
+			shown = 0;
+			const info = $('file-info');
+			info.textContent = `${picked.name} · ${pages(doc.getPageCount())} · ${formatBytes(picked.size)}`;
+			info.hidden = false;
+			setVal('status', '');
+			refresh();
+			if (files.length > 1) showError('Watermarks are added to one PDF at a time — using the first file.');
+		} catch (err) {
+			setVal('status', '');
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	on('prev', 'click', () => step(-1));
+	on('next', 'click', () => step(1));
+
+	on('apply', 'click', async () => {
+		if (!file || !selected) return;
+		const { name, bytes } = file;
+		const list = selected;
+		const opts = options();
+		busy = true;
+		updateButton();
+		clearError();
+		setVal('status', 'Adding watermark…');
+		await nextFrame();
+		try {
+			const out = await addWatermark(bytes, list, opts);
+			const fileName = `${splitName(name)[0] || 'document'}-watermarked.pdf`;
+			download(fileName, toBlob(out, 'application/pdf'));
+			setVal('status', `Saved ${fileName} (${formatBytes(out.length)}).`);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			updateButton();
+		}
+	});
+
+	persist('pdf-watermark', ['text', 'layout', 'angle', 'font', 'size', 'color', 'opacity']);
+	live(['text', 'layout', 'angle', 'font', 'size', 'color', 'opacity', 'pages'], refresh);
+	onFiles('drop', (files) => void open(files));
+</script>
