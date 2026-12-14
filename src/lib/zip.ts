@@ -175,7 +175,8 @@ export async function createZipBlob(
 	const encoder = new TextEncoder();
 	const now = new Date();
 	const total = entries.reduce((sum, e) => sum + e.data.size, 0);
-	const parts: BlobPart[] = [];
+	// Not BlobPart: the MCP server type-checks this file without the DOM types.
+	const parts: (Uint8Array<ArrayBuffer> | Blob)[] = [];
 	const centrals: Uint8Array[] = [];
 	let offset = 0;
 	let read = 0;
