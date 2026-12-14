@@ -7,6 +7,7 @@ export default defineTool({
 	icon: 'scan-text',
 	category: 'pdf',
 	accepts: ['image/*', '.heic', '.heif', 'application/pdf', '.pdf'],
+	multiple: true,
 	keywords: [
 		'ocr',
 		'text recognition',
