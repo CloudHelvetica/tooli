@@ -1,0 +1,693 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+
+const slots = [
+	{ slot: 'a', title: 'Original', empty: 'The earlier version' },
+	{ slot: 'b', title: 'Changed', empty: 'The later version' },
+];
+const pressed =
+	'aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent aria-pressed:hover:bg-accent-soft';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" multiple label="Choose two PDFs" />
+
+	<div class="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+		{slots.map(({ slot, title, empty }, i) => (
+			<>
+				{i === 1 && (
+					<Button
+						id="swap"
+						variant="ghost"
+						size="sm"
+						icon="arrow-left-right"
+						class="justify-self-center"
+						title="Swap the two PDFs"
+						disabled
+					>
+						<span class="sm:sr-only">Swap</span>
+					</Button>
+				)}
+				<section class="card flex min-w-0 items-center gap-3 p-3" aria-labelledby={`slot-${slot}-title`}>
+					<span
+						class:list={[
+							'flex size-9 shrink-0 items-center justify-center rounded-lg text-sm font-bold',
+							slot === 'a' ? 'bg-danger-soft text-danger' : 'bg-success-soft text-success',
+						]}
+						aria-hidden="true"
+					>
+						{slot.toUpperCase()}
+					</span>
+					<div class="min-w-0 flex-1">
+						<h2 id={`slot-${slot}-title`} class="text-xs font-semibold text-muted">
+							{title}
+						</h2>
+						<p id={`slot-${slot}-name`} class="truncate text-sm font-medium">
+							{empty}
+						</p>
+					</div>
+					<input id={`slot-${slot}-input`} type="file" accept=".pdf,application/pdf" class="peer sr-only" />
+					<label
+						for={`slot-${slot}-input`}
+						class="btn btn-sm cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
+					>
+						<Icon name="file-up" class="size-3.5" />
+						<span id={`slot-${slot}-action`}>Choose</span>
+					</label>
+				</section>
+			</>
+		))}
+	</div>
+
+	<div class="tool-row items-end">
+		<Select
+			id="pairing"
+			label="Match pages"
+			value="content"
+			class="w-full sm:w-72"
+			options={[
+				{ value: 'content', label: 'By content (finds added pages)' },
+				{ value: 'number', label: 'By page number' },
+			]}
+		/>
+		<div class="flex flex-1 flex-wrap items-center justify-end gap-2">
+			<span id="status" class="text-sm text-muted" role="status"></span>
+			<Button id="cancel" variant="ghost" icon="x" hidden>
+				Stop
+			</Button>
+		</div>
+	</div>
+	<progress id="progress" class="h-1.5 w-full accent-(--accent)" max="1" value="0" hidden></progress>
+	<Notice />
+	<p id="summary" class="output" role="status">
+		Choose the original and the changed PDF to compare them.
+	</p>
+
+	<section id="results" class="flex flex-col gap-4 lg:flex-row lg:items-start" hidden>
+		<nav class="card flex flex-col p-1.5 lg:sticky lg:top-16 lg:w-64 lg:shrink-0" aria-label="Pages">
+			<ol
+				id="pair-list"
+				class="flex max-h-56 flex-col gap-0.5 overflow-y-auto lg:max-h-[calc(100vh-6rem)]"
+			></ol>
+		</nav>
+
+		<div id="detail" class="flex min-w-0 flex-1 flex-col gap-3">
+			<div class="card flex flex-wrap items-center gap-2 p-2">
+				<Button id="prev-change" variant="ghost" size="sm" icon="chevron-left" title="Previous difference">
+					<span class="max-sm:sr-only">Previous</span>
+				</Button>
+				<div class="min-w-0 flex-1 text-center">
+					<p id="pair-title" class="truncate text-sm font-semibold"></p>
+					<p id="pair-detail" class="truncate text-xs text-muted"></p>
+				</div>
+				<Button id="next-change" variant="ghost" size="sm" icon="chevron-right" title="Next difference">
+					<span class="max-sm:sr-only">Next</span>
+				</Button>
+			</div>
+
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<div class="flex gap-1" role="group" aria-label="How to show the pages">
+					<Button data-view="side" size="sm" icon="columns-2" aria-pressed="true" class={pressed}>
+						Side by side
+					</Button>
+					<Button data-view="overlay" size="sm" icon="layers" aria-pressed="false" class={pressed}>
+						Overlay
+					</Button>
+				</div>
+				<p id="legend" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted" hidden>
+					<span class="inline-flex items-center gap-1">
+						<span class="size-2.5 rounded-sm bg-[rgb(220,38,38)]"></span>Only in original
+					</span>
+					<span class="inline-flex items-center gap-1">
+						<span class="size-2.5 rounded-sm bg-[rgb(22,163,74)]"></span>Only in changed
+					</span>
+					<span class="inline-flex items-center gap-1">
+						<span class="size-2.5 rounded-sm bg-[rgb(217,119,6)]"></span>Changed
+					</span>
+				</p>
+			</div>
+
+			<div id="side-view" class="grid grid-cols-2 items-start gap-3">
+				<figure class="flex min-w-0 flex-col items-center gap-1.5">
+					<div class="relative max-w-full">
+						<canvas
+							id="canvas-a"
+							class="block h-auto max-w-full bg-white shadow-sm ring-1 ring-line"
+						></canvas>
+					</div>
+					<figcaption id="caption-a" class="text-xs text-muted"></figcaption>
+				</figure>
+				<figure class="flex min-w-0 flex-col items-center gap-1.5">
+					<div class="relative max-w-full">
+						<canvas
+							id="canvas-b"
+							class="block h-auto max-w-full bg-white shadow-sm ring-1 ring-line"
+						></canvas>
+					</div>
+					<figcaption id="caption-b" class="text-xs text-muted"></figcaption>
+				</figure>
+			</div>
+			<figure id="overlay-view" class="flex flex-col items-center gap-1.5" hidden>
+				<canvas id="canvas-overlay" class="block h-auto max-w-full shadow-sm ring-1 ring-line"></canvas>
+				<figcaption class="text-xs text-muted">
+					The changed page, faded, with the differences in colour
+				</figcaption>
+			</figure>
+
+			<section class="flex flex-col gap-1.5" aria-labelledby="text-heading">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<h2 id="text-heading" class="label">
+						Text
+					</h2>
+					<span id="text-summary" class="text-xs text-muted"></span>
+				</div>
+				<div id="text-view" class="output max-h-96 overflow-y-auto font-sans"></div>
+			</section>
+		</div>
+	</section>
+
+	<Notice
+		id="note"
+		variant="info"
+		text="Text is compared word by word; the pages are also drawn and compared pixel by pixel, so changes to pictures, colours and layout show up too. Scanned pages have no text, so only their pictures are compared."
+	/>
+</div>
+
+<template id="pair-template">
+	<li>
+		<button
+			type="button"
+			class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-surface-2 aria-[current=true]:bg-accent-soft aria-[current=true]:text-accent"
+		>
+			<span data-dot class="size-2 shrink-0 rounded-full bg-line"></span>
+			<span data-label class="min-w-0 flex-1 truncate font-medium"></span>
+			<span data-note class="shrink-0 text-xs text-muted tabular-nums"></span>
+		</button>
+	</li>
+</template>
+
+<script>
+	import { $, clearError, debounce, live, on, persist, setVal, showError, toast, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles, readBytes } from '~/lib/files';
+	import { pages } from '~/lib/pdf';
+	import {
+		closePdf,
+		openPdf,
+		pageSizes,
+		pageText,
+		releaseCanvas,
+		renderPage,
+		type PageSize,
+		type PDFDocumentProxy,
+	} from '~/lib/pdf-render';
+	import {
+		compareText,
+		describeComparison,
+		describeText,
+		isChanged,
+		overlay,
+		pageString,
+		pairLabel,
+		pairPages,
+		pixelDiff,
+		type Bitmap,
+		type DiffPart,
+		type PairResult,
+		type PixelDiff,
+	} from './logic';
+
+	interface Side {
+		name: string;
+		size: number;
+		doc: PDFDocumentProxy;
+		sizes: PageSize[];
+		/** Page text, once read. */
+		texts?: string[];
+	}
+
+	type Slot = 'a' | 'b';
+
+	/** Points to pixels for the background scan of every page pair. */
+	const SCAN_SCALE = 1;
+	const SCAN_MAX = 1400;
+
+	const sides: Record<Slot, Side | undefined> = { a: undefined, b: undefined };
+	let results: PairResult[] = [];
+	let current = -1;
+	let view: 'side' | 'overlay' = 'side';
+	let run: AbortController | undefined;
+	let scanning = false;
+	const scanCanvases = [document.createElement('canvas'), document.createElement('canvas')] as const;
+	const detailCanvases = [document.createElement('canvas'), document.createElement('canvas')] as const;
+
+	const mm = (pt: number) => Math.round((pt * 25.4) / 72);
+	const sizeText = (s: PageSize) => `${mm(s.width)} × ${mm(s.height)} mm`;
+	const sameSize = (p: PageSize, q: PageSize) =>
+		Math.abs(p.width - q.width) < 1 && Math.abs(p.height - q.height) < 1;
+
+	// ----- Files -----
+
+	function showSlot(slot: Slot): void {
+		const side = sides[slot];
+		setVal(
+			`slot-${slot}-name`,
+			side
+				? `${side.name} · ${pages(side.sizes.length)} · ${formatBytes(side.size)}`
+				: slot === 'a'
+					? 'The earlier version'
+					: 'The later version',
+		);
+		$(`slot-${slot}-name`).title = side?.name ?? '';
+		setVal(`slot-${slot}-action`, side ? 'Replace' : 'Choose');
+		$<HTMLButtonElement>('swap').disabled = !sides.a && !sides.b;
+	}
+
+	async function load(slot: Slot, file: File): Promise<void> {
+		const bytes = await readBytes(file);
+		let doc: PDFDocumentProxy;
+		try {
+			doc = await openPdf(bytes);
+		} catch (err) {
+			throw new Error(`${file.name}: ${(err as Error).message}`);
+		}
+		const previous = sides[slot];
+		sides[slot] = { name: file.name, size: file.size, doc, sizes: await pageSizes(doc) };
+		if (previous && previous !== sides.a && previous !== sides.b) void closePdf(previous.doc);
+		showSlot(slot);
+	}
+
+	async function choose(files: File[], slot?: Slot): Promise<void> {
+		const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+		if (!pdfs.length) {
+			showError('Choose PDF files.');
+			return;
+		}
+		clearError();
+		setVal('status', 'Reading…');
+		$('summary').setAttribute('aria-busy', 'true');
+		try {
+			if (slot) await load(slot, pdfs[0]!);
+			else if (pdfs.length >= 2) {
+				await load('a', pdfs[0]!);
+				await load('b', pdfs[1]!);
+				if (pdfs.length > 2) toast('Comparing the first two PDFs.');
+			} else if (!sides.a) await load('a', pdfs[0]!);
+			else {
+				if (sides.b) toast(`Replaced the changed PDF with ${pdfs[0]!.name}.`);
+				await load('b', pdfs[0]!);
+			}
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+			$('summary').setAttribute('aria-busy', String(scanning));
+			return;
+		}
+		setVal('status', '');
+		void compare();
+	}
+
+	// ----- Comparing -----
+
+	async function readTexts(side: Side, signal: AbortSignal, label: string): Promise<string[]> {
+		if (side.texts) return side.texts;
+		const texts: string[] = [];
+		for (let i = 0; i < side.sizes.length; i++) {
+			if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
+			if (i % 5 === 0) setVal('status', `Reading the ${label} text… page ${i + 1} of ${side.sizes.length}`);
+			texts.push(pageString((await pageText(side.doc, i)).items));
+		}
+		side.texts = texts;
+		return texts;
+	}
+
+	function setBusy(on: boolean): void {
+		scanning = on;
+		$('summary').setAttribute('aria-busy', String(on));
+		$('cancel').hidden = !on;
+		$('progress').hidden = !on;
+	}
+
+	async function compare(): Promise<void> {
+		run?.abort();
+		const { a, b } = sides;
+		results = [];
+		current = -1;
+		if (!a || !b) {
+			$('results').hidden = true;
+			$('summary').setAttribute('aria-busy', 'false');
+			setVal(
+				'summary',
+				a || b
+					? `Now choose the ${a ? 'changed' : 'original'} PDF.`
+					: 'Choose the original and the changed PDF to compare them.',
+			);
+			return;
+		}
+		const controller = new AbortController();
+		run = controller;
+		const { signal } = controller;
+		setBusy(true);
+		const progress = $<HTMLProgressElement>('progress');
+		progress.removeAttribute('value');
+		try {
+			const textA = await readTexts(a, signal, 'original');
+			const textB = await readTexts(b, signal, 'changed');
+			if (signal.aborted) return;
+			const pairs = pairPages(textA, textB, val('pairing') as 'content' | 'number');
+			results = pairs.map((pair) => {
+				const both = pair.a !== undefined && pair.b !== undefined;
+				return {
+					pair,
+					text: both ? compareText(textA[pair.a!]!, textB[pair.b!]!) : undefined,
+					sizeChanged: both ? !sameSize(a.sizes[pair.a!]!, b.sizes[pair.b!]!) : undefined,
+				};
+			});
+			buildList();
+			$('results').hidden = false;
+			select(Math.max(0, results.findIndex(isChanged)));
+			updateSummary(true);
+			await scanAll(signal);
+		} catch (err) {
+			if ((err as Error).name !== 'AbortError') showError((err as Error).message);
+		} finally {
+			if (run === controller) {
+				run = undefined;
+				setBusy(false);
+				setVal('status', '');
+				updateSummary(signal.aborted);
+				if (signal.aborted && results.length)
+					setVal('status', 'Stopped: pages not yet checked were compared by text only.');
+			}
+		}
+	}
+
+	/** Render a page at `scale` (points to pixels), as RGBA. */
+	async function bitmapOf(
+		side: Side,
+		index: number,
+		scale: number,
+		canvas: HTMLCanvasElement,
+	): Promise<Bitmap> {
+		const rendered = await renderPage(side.doc, index, { scale, canvas });
+		const ctx = rendered.canvas.getContext('2d', { willReadFrequently: true })!;
+		const image = ctx.getImageData(0, 0, rendered.canvas.width, rendered.canvas.height);
+		return { width: image.width, height: image.height, data: image.data };
+	}
+
+	/** Compare every pair's pictures, cheapest resolution that still shows small changes. */
+	async function scanAll(signal: AbortSignal): Promise<void> {
+		const { a, b } = sides;
+		if (!a || !b) return;
+		const progress = $<HTMLProgressElement>('progress');
+		const both = results.filter((r) => r.pair.a !== undefined && r.pair.b !== undefined);
+		progress.max = Math.max(1, both.length);
+		let done = 0;
+		for (const result of both) {
+			if (signal.aborted) return;
+			setVal('status', `Comparing pages… ${done + 1} of ${both.length}`);
+			const sizeA = a.sizes[result.pair.a!]!;
+			const sizeB = b.sizes[result.pair.b!]!;
+			const longest = Math.max(sizeA.width, sizeA.height, sizeB.width, sizeB.height);
+			const scale = Math.min(SCAN_SCALE, SCAN_MAX / longest);
+			const imgA = await bitmapOf(a, result.pair.a!, scale, scanCanvases[0]);
+			const imgB = await bitmapOf(b, result.pair.b!, scale, scanCanvases[1]);
+			if (signal.aborted) return;
+			result.visual = pixelDiff(imgA, imgB).ratio;
+			progress.value = ++done;
+			updateRow(results.indexOf(result));
+			updateSummary(true);
+			if (results.indexOf(result) === current) showDetail();
+		}
+		for (const canvas of scanCanvases) releaseCanvas(canvas);
+	}
+
+	// ----- Results -----
+
+	function updateSummary(pending: boolean): void {
+		setVal('summary', describeComparison(results, pending));
+		const changed = results.filter(isChanged).length;
+		$<HTMLButtonElement>('prev-change').disabled = !changed;
+		$<HTMLButtonElement>('next-change').disabled = !changed;
+	}
+
+	function rowNote(result: PairResult): { note: string; tone: string } {
+		const { pair } = result;
+		if (pair.a === undefined) return { note: 'Added', tone: 'bg-success' };
+		if (pair.b === undefined) return { note: 'Removed', tone: 'bg-danger' };
+		if (!isChanged(result)) return { note: result.visual === undefined ? '…' : 'Same', tone: 'bg-line' };
+		const textChanged = result.text && !result.text.identical;
+		const note = textChanged ? 'Text' : result.sizeChanged ? 'Size' : 'Looks';
+		return { note, tone: 'bg-amber-500' };
+	}
+
+	function buildList(): void {
+		const template = $<HTMLTemplateElement>('pair-template');
+		const items = results.map((_, i) => {
+			const li = (template.content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
+			li.querySelector('button')!.addEventListener('click', () => select(i));
+			return li;
+		});
+		$('pair-list').replaceChildren(...items);
+		results.forEach((_, i) => updateRow(i));
+	}
+
+	function updateRow(i: number): void {
+		const li = $('pair-list').children[i] as HTMLElement | undefined;
+		const result = results[i];
+		if (!li || !result) return;
+		const { note, tone } = rowNote(result);
+		li.querySelector('[data-label]')!.textContent = pairLabel(result.pair);
+		li.querySelector('[data-note]')!.textContent = note;
+		li.querySelector('[data-dot]')!.className = `size-2 shrink-0 rounded-full ${tone}`;
+		const button = li.querySelector('button')!;
+		button.setAttribute('aria-current', String(i === current));
+		button.title = `${pairLabel(result.pair)}: ${detailText(result)}`;
+	}
+
+	function detailText(result: PairResult): string {
+		const { pair } = result;
+		if (pair.a === undefined) return 'Only in the changed PDF';
+		if (pair.b === undefined) return 'Only in the original PDF';
+		const parts: string[] = [];
+		if (result.text) parts.push(describeText(result.text));
+		if (result.visual !== undefined)
+			parts.push(
+				result.visual
+					? `${(result.visual * 100).toFixed(result.visual < 0.001 ? 3 : 1)}% of the page looks different`
+					: 'Looks the same',
+			);
+		if (result.sizeChanged) parts.push('Page size changed');
+		return parts.join(' · ');
+	}
+
+	function select(i: number): void {
+		if (!results[i]) return;
+		const previous = current;
+		current = i;
+		updateRow(previous);
+		updateRow(i);
+		($('pair-list').children[i] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' });
+		void showDetail();
+	}
+
+	function step(direction: 1 | -1): void {
+		const n = results.length;
+		for (let k = 1; k <= n; k++) {
+			const i = (current + direction * k + n) % n;
+			if (isChanged(results[i]!)) {
+				select(i);
+				return;
+			}
+		}
+	}
+
+	// ----- The selected pair -----
+
+	let detailToken = 0;
+
+	function drawBoxes(canvas: HTMLCanvasElement, diff: PixelDiff, color: string): void {
+		const ctx = canvas.getContext('2d')!;
+		ctx.save();
+		ctx.strokeStyle = color;
+		ctx.lineWidth = Math.max(2, canvas.width / 400);
+		ctx.fillStyle = color.replace(')', ', 0.12)').replace('rgb', 'rgba');
+		const pad = ctx.lineWidth * 2;
+		for (const box of diff.boxes) {
+			ctx.fillRect(box.x - pad, box.y - pad, box.width + 2 * pad, box.height + 2 * pad);
+			ctx.strokeRect(box.x - pad, box.y - pad, box.width + 2 * pad, box.height + 2 * pad);
+		}
+		ctx.restore();
+	}
+
+	function copyInto(target: HTMLCanvasElement, source: HTMLCanvasElement): void {
+		target.width = source.width;
+		target.height = source.height;
+		target.getContext('2d')!.drawImage(source, 0, 0);
+	}
+
+	function blank(canvas: HTMLCanvasElement, size: PageSize, scale: number): void {
+		canvas.width = Math.max(1, Math.round(size.width * scale));
+		canvas.height = Math.max(1, Math.round(size.height * scale));
+		const ctx = canvas.getContext('2d')!;
+		ctx.fillStyle = '#ffffff';
+		ctx.fillRect(0, 0, canvas.width, canvas.height);
+	}
+
+	async function showDetail(): Promise<void> {
+		const result = results[current];
+		const { a, b } = sides;
+		if (!result || !a || !b) return;
+		const token = ++detailToken;
+		const { pair } = result;
+		setVal('pair-title', pairLabel(pair));
+		setVal('pair-detail', detailText(result));
+		const sizeA = pair.a !== undefined ? a.sizes[pair.a]! : undefined;
+		const sizeB = pair.b !== undefined ? b.sizes[pair.b]! : undefined;
+		setVal('caption-a', sizeA ? `Original, page ${pair.a! + 1} · ${sizeText(sizeA)}` : 'Not in the original');
+		setVal(
+			'caption-b',
+			sizeB ? `Changed, page ${pair.b! + 1} · ${sizeText(sizeB)}` : 'Not in the changed PDF',
+		);
+		showText(result);
+
+		// Draw both pages at one scale, so their sizes and positions compare.
+		const width = $('detail').getBoundingClientRect().width;
+		const room = view === 'side' ? (width - 12) / 2 : Math.min(width, 900);
+		const widest = Math.max(sizeA?.width ?? 0, sizeB?.width ?? 0);
+		const ratio = Math.min(window.devicePixelRatio || 1, 2);
+		const scale = Math.min(3, (room * ratio) / widest);
+		const [renderA, renderB] = detailCanvases;
+		try {
+			const imgA = sizeA ? await bitmapOf(a, pair.a!, scale, renderA) : undefined;
+			const imgB = sizeB ? await bitmapOf(b, pair.b!, scale, renderB) : undefined;
+			if (token !== detailToken) return;
+			const canvasA = $<HTMLCanvasElement>('canvas-a');
+			const canvasB = $<HTMLCanvasElement>('canvas-b');
+			if (sizeA) copyInto(canvasA, renderA);
+			else blank(canvasA, sizeB!, scale);
+			if (sizeB) copyInto(canvasB, renderB);
+			else blank(canvasB, sizeA!, scale);
+			for (const canvas of [canvasA, canvasB]) canvas.style.width = `${canvas.width / ratio}px`;
+			const white = (size: PageSize): Bitmap => ({
+				width: Math.round(size.width * scale),
+				height: Math.round(size.height * scale),
+				data: new Uint8ClampedArray(
+					Math.round(size.width * scale) * Math.round(size.height * scale) * 4,
+				).fill(255),
+			});
+			const bitmapA = imgA ?? white(sizeB!);
+			const bitmapB = imgB ?? white(sizeA!);
+			const diff = pixelDiff(bitmapA, bitmapB, undefined, Math.max(8, Math.round(6 * scale)));
+			if (imgA && imgB) {
+				drawBoxes(canvasA, diff, 'rgb(217, 119, 6)');
+				drawBoxes(canvasB, diff, 'rgb(217, 119, 6)');
+			}
+			const over = $<HTMLCanvasElement>('canvas-overlay');
+			over.width = diff.width;
+			over.height = diff.height;
+			over
+				.getContext('2d')!
+				.putImageData(new ImageData(overlay(bitmapA, bitmapB, diff), diff.width, diff.height), 0, 0);
+			over.style.width = `${diff.width / ratio}px`;
+		} catch (err) {
+			if (token === detailToken) showError((err as Error).message);
+		}
+	}
+
+	function el(tag: string, className: string, text: string): HTMLElement {
+		const node = document.createElement(tag);
+		node.className = className;
+		node.textContent = text;
+		return node;
+	}
+
+	function showText(result: PairResult): void {
+		const box = $('text-view');
+		const { pair } = result;
+		const texts = { a: sides.a?.texts, b: sides.b?.texts };
+		let parts: DiffPart[];
+		if (pair.a === undefined) parts = [{ type: 'add', value: texts.b?.[pair.b!] ?? '' }];
+		else if (pair.b === undefined) parts = [{ type: 'remove', value: texts.a?.[pair.a] ?? '' }];
+		else parts = result.text?.parts ?? [];
+		setVal(
+			'text-summary',
+			result.text ? describeText(result.text) : pair.a === undefined ? 'Added page' : 'Removed page',
+		);
+		const hasText = parts.some((p) => p.value.trim());
+		if (!hasText) {
+			box.replaceChildren(el('p', 'text-muted', 'No text on this page (it may be a scan or a picture).'));
+			return;
+		}
+		const block = document.createElement('div');
+		block.className = 'whitespace-pre-wrap';
+		for (const part of parts) {
+			if (part.type === 'same') block.append(part.value);
+			else if (part.type === 'add')
+				block.append(el('ins', 'rounded-sm bg-success-soft text-success no-underline', part.value));
+			else
+				block.append(
+					el('del', 'rounded-sm bg-danger-soft text-danger line-through decoration-danger/50', part.value),
+				);
+		}
+		box.replaceChildren(block);
+	}
+
+	function setView(next: 'side' | 'overlay'): void {
+		view = next;
+		for (const button of document.querySelectorAll<HTMLButtonElement>('[data-view]'))
+			button.setAttribute('aria-pressed', String(button.dataset.view === next));
+		$('side-view').hidden = next !== 'side';
+		$('overlay-view').hidden = next !== 'overlay';
+		$('legend').hidden = next !== 'overlay';
+		void showDetail();
+	}
+
+	// ----- Wiring -----
+
+	for (const slot of ['a', 'b'] as const) {
+		on(`slot-${slot}-input`, 'change', () => {
+			const input = $<HTMLInputElement>(`slot-${slot}-input`);
+			const files = [...(input.files ?? [])];
+			input.value = '';
+			if (files.length) void choose(files, slot);
+		});
+	}
+	on('swap', 'click', () => {
+		[sides.a, sides.b] = [sides.b, sides.a];
+		showSlot('a');
+		showSlot('b');
+		void compare();
+	});
+	on('cancel', 'click', () => run?.abort());
+	on('prev-change', 'click', () => step(-1));
+	on('next-change', 'click', () => step(1));
+	for (const button of document.querySelectorAll<HTMLButtonElement>('[data-view]'))
+		button.addEventListener('click', () => setView(button.dataset.view as 'side' | 'overlay'));
+	$('results').addEventListener('keydown', (event) => {
+		if ((event.target as HTMLElement).closest('input, select, textarea')) return;
+		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+			if (!(event.target as HTMLElement).closest('#pair-list')) return;
+			event.preventDefault();
+			select(Math.min(results.length - 1, Math.max(0, current + (event.key === 'ArrowDown' ? 1 : -1))));
+			($('pair-list').children[current]?.querySelector('button') as HTMLElement | undefined)?.focus();
+		}
+	});
+
+	persist('pdf-compare', ['pairing']);
+	live(['pairing'], () => {
+		if (sides.a && sides.b) void compare();
+	});
+	window.addEventListener(
+		'resize',
+		debounce(() => {
+			if (current >= 0) void showDetail();
+		}, 200),
+	);
+	// Global drops and the big button fill the empty slots, original first.
+	onFiles('drop', (files) => void choose(files));
+</script>
