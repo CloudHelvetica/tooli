@@ -1,0 +1,874 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+
+const choice =
+	'flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm font-semibold transition-colors hover:border-accent/50 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent';
+---
+
+<div class="tool-stack">
+	<fieldset class="flex flex-col gap-1.5">
+		<legend class="sr-only">What to do</legend>
+		<div class="grid grid-cols-2 gap-2 sm:w-96">
+			<label class={choice}>
+				<input type="radio" name="mode" value="encrypt" checked class="accent-(--accent)" />
+				<Icon name="lock" class="size-4" /> Encrypt
+			</label>
+			<label class={choice}>
+				<input type="radio" name="mode" value="decrypt" class="accent-(--accent)" />
+				<Icon name="lock-open" class="size-4" /> Decrypt
+			</label>
+		</div>
+	</fieldset>
+
+	<FileDrop
+		id="drop"
+		multiple
+		label="Choose files"
+		hint="or drop files of any type and size anywhere on this page"
+	/>
+	<Notice />
+
+	<section id="files" class="card flex flex-col gap-2 p-4" hidden aria-labelledby="files-title">
+		<header class="flex flex-wrap items-center justify-between gap-2">
+			<h2 id="files-title" class="text-sm font-semibold">
+				Files
+			</h2>
+			<div class="flex items-center gap-2">
+				<span id="summary" class="text-xs text-muted"></span>
+				<Button id="clear" variant="ghost" size="sm" icon="x">
+					Remove all
+				</Button>
+			</div>
+		</header>
+		<ul id="list" class="flex flex-col divide-y divide-line"></ul>
+	</section>
+
+	<section id="encrypt-options" class="card flex flex-col gap-4 p-4" aria-label="Encryption settings">
+		<fieldset class="flex flex-col gap-1.5">
+			<legend class="label mb-1.5">Encrypt with</legend>
+			<div class="grid gap-2 sm:grid-cols-2">
+				<label class={`${choice} flex-col items-start gap-0.5`}>
+					<span class="flex items-center gap-2">
+						<input type="radio" name="method-choice" value="passphrase" checked class="accent-(--accent)" />A
+						passphrase
+					</span>
+					<span class="text-xs font-normal text-muted">Anyone who knows it can decrypt.</span>
+				</label>
+				<label class={`${choice} flex-col items-start gap-0.5`}>
+					<span class="flex items-center gap-2">
+						<input type="radio" name="method-choice" value="keys" class="accent-(--accent)" />
+						Public keys
+					</span>
+					<span class="text-xs font-normal text-muted">Only the people holding the secret keys can.</span>
+				</label>
+			</div>
+			<input id="method" type="hidden" value="passphrase" />
+		</fieldset>
+
+		<div id="by-passphrase" class="flex flex-col gap-3">
+			<div class="grid gap-3 sm:grid-cols-2">
+				<div class="flex flex-col gap-1.5">
+					<label class="label" for="passphrase">
+						Passphrase
+					</label>
+					<input
+						id="passphrase"
+						type="password"
+						class="input mono"
+						autocomplete="new-password"
+						spellcheck="false"
+					/>
+				</div>
+				<div id="repeat-field" class="flex flex-col gap-1.5">
+					<label class="label" for="repeat">
+						Repeat passphrase
+					</label>
+					<input
+						id="repeat"
+						type="password"
+						class="input mono"
+						autocomplete="new-password"
+						spellcheck="false"
+					/>
+				</div>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				<Button id="show" size="sm" icon="eye" aria-pressed="false">
+					Show
+				</Button>
+				<Button id="generate" size="sm" icon="dices">
+					Generate a strong passphrase
+				</Button>
+				<Button id="copy-passphrase" size="sm" icon="copy" hidden>
+					Copy
+				</Button>
+			</div>
+			<p id="passphrase-hint" class="text-sm text-muted" aria-live="polite"></p>
+		</div>
+
+		<div id="by-keys" class="flex flex-col gap-3" hidden>
+			<TextArea
+				id="recipients"
+				label="Public keys to encrypt to"
+				placeholder="age1… (one per line)"
+				rows={3}
+				paste
+				clear
+			/>
+			<p id="recipients-hint" class="text-sm text-muted" aria-live="polite"></p>
+			<div class="flex flex-wrap items-center gap-2">
+				<Button id="new-key" size="sm" icon="key-round">
+					Create a key pair
+				</Button>
+			</div>
+			<div id="keypair" class="flex flex-col gap-3 rounded-lg border border-line bg-surface-2 p-3" hidden>
+				<div class="flex flex-col gap-1.5">
+					<div class="flex items-center justify-between gap-2">
+						<span class="label" id="kp-public-label">
+							Public key: share it with people who send you files
+						</span>
+						<Button id="copy-public" variant="ghost" size="sm" icon="copy">
+							Copy
+						</Button>
+					</div>
+					<code
+						id="kp-public"
+						class="mono break-all rounded-md bg-surface px-2 py-1.5"
+						aria-labelledby="kp-public-label"
+					></code>
+				</div>
+				<div class="flex flex-col gap-1.5">
+					<div class="flex items-center justify-between gap-2">
+						<span class="label" id="kp-secret-label">
+							Secret key: keep it private
+						</span>
+						<Button id="copy-secret" variant="ghost" size="sm" icon="copy">
+							Copy
+						</Button>
+					</div>
+					<code
+						id="kp-secret"
+						class="mono break-all rounded-md bg-surface px-2 py-1.5"
+						aria-labelledby="kp-secret-label"
+					></code>
+				</div>
+				<p class="flex items-start gap-2 text-sm text-danger">
+					<Icon name="circle-alert" class="mt-0.5 size-4 shrink-0" />
+					<span>
+						Save the secret key now: Tooli doesn’t keep a copy, and without it files encrypted to this public
+						key can’t be opened.
+					</span>
+				</p>
+				<div class="flex flex-wrap gap-2">
+					<Button id="save-key" size="sm" icon="download">
+						Download key file
+					</Button>
+					<Button id="use-key" size="sm" icon="plus">
+						Encrypt to this key
+					</Button>
+				</div>
+			</div>
+		</div>
+
+		<Toggle id="armor" label="Save as text (ASCII armour), to paste into an email or chat" />
+	</section>
+
+	<section id="decrypt-options" class="card flex flex-col gap-4 p-4" aria-label="Decryption settings" hidden>
+		<div class="flex flex-col gap-1.5">
+			<label class="label" for="unlock">
+				Passphrase
+			</label>
+			<div class="flex gap-2">
+				<input
+					id="unlock"
+					type="password"
+					class="input mono"
+					autocomplete="current-password"
+					spellcheck="false"
+				/>
+				<Button
+					id="show-unlock"
+					icon="eye"
+					class="btn-icon shrink-0"
+					aria-label="Show passphrase"
+					aria-pressed="false"
+				/>
+			</div>
+		</div>
+		<TextArea
+			id="identities"
+			label="Or secret keys"
+			placeholder="AGE-SECRET-KEY-1… (one per line)"
+			rows={3}
+			clear
+		>
+			<Button slot="actions" id="open-key" variant="ghost" size="sm" icon="file-key">
+				Open key file
+			</Button>
+		</TextArea>
+		<input
+			id="key-file"
+			type="file"
+			class="sr-only"
+			accept=".txt,.key,text/plain"
+			tabindex="-1"
+			aria-hidden="true"
+		/>
+		<p id="identities-hint" class="text-sm text-muted" aria-live="polite"></p>
+	</section>
+
+	<div class="tool-row items-center">
+		<button id="run" type="button" class="btn btn-primary" disabled>
+			<span data-run-icon="encrypt" class="contents">
+				<Icon name="lock" class="size-4" />
+			</span>
+			<span data-run-icon="decrypt" class="contents" hidden>
+				<Icon name="lock-open" class="size-4" />
+			</span>
+			<span id="run-label">Encrypt</span>
+		</button>
+		<Button id="cancel" variant="ghost" icon="x" hidden>
+			Cancel
+		</Button>
+		<Button id="download-all" icon="folder-archive" hidden>
+			Download all (.zip)
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+	<progress id="progress" class="h-1.5 w-full accent-(--accent)" max="1" value="0" hidden></progress>
+
+	<Notice
+		id="note"
+		variant="info"
+		text="Everything happens on this device, in the open age format that the age and rage command-line tools and other age apps also use. Nothing is uploaded, and passphrases and keys are never saved."
+	/>
+</div>
+
+<template id="row">
+	<li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+		<span
+			data-icon
+			class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted"
+		>
+			<span data-kind="plain" class="contents">
+				<Icon name="file" class="size-4" />
+			</span>
+			<span data-kind="age" class="contents" hidden>
+				<Icon name="file-lock" class="size-4 text-accent" />
+			</span>
+		</span>
+		<div class="min-w-0 flex-1">
+			<p data-name class="truncate text-sm font-medium"></p>
+			<p data-detail class="text-xs text-muted"></p>
+		</div>
+		<div class="ml-auto flex shrink-0 items-center gap-1">
+			<button type="button" class="btn btn-sm" data-download hidden>
+				<Icon name="download" class="size-3.5" /> Download
+			</button>
+			<button type="button" class="btn btn-ghost btn-sm px-1.5 hover:text-danger" data-remove>
+				<Icon name="trash-2" class="size-4" />
+			</button>
+		</div>
+		<p data-error class="flex w-full items-start gap-1.5 pl-11 text-xs text-danger" hidden>
+			<Icon name="circle-alert" class="mt-0.5 size-3.5 shrink-0" />
+			<span data-error-text></span>
+		</p>
+	</li>
+</template>
+
+<script>
+	import {
+		$,
+		checked,
+		clearError,
+		copyText,
+		download,
+		on,
+		persist,
+		setVal,
+		showError,
+		toast,
+		val,
+	} from '~/lib/dom';
+	import { formatBytes, uniqueNames } from '~/lib/file-utils';
+	import { onFiles } from '~/lib/files';
+	import { createZipBlob } from '~/lib/zip';
+	import {
+		AgeError,
+		decryptedName,
+		describeHeader,
+		detectFormat,
+		encryptedName,
+		explain,
+		generateKeyPair,
+		generatePassphrase,
+		headerInfo,
+		identityFile,
+		looksLikeKeyFile,
+		parseIdentities,
+		parseRecipients,
+		passphraseWarning,
+		type DecryptOptions,
+		type EncryptOptions,
+		type Format,
+		type HeaderInfo,
+		type KeyPair,
+	} from './logic';
+	import type { Job, Reply } from './worker';
+
+	type Mode = 'encrypt' | 'decrypt';
+	type State = 'ready' | 'queued' | 'working' | 'done' | 'error';
+
+	interface Item {
+		id: number;
+		file: File;
+		format: Format;
+		info?: HeaderInfo;
+		state: State;
+		done: number;
+		output?: { blob: Blob; name: string };
+		error?: string;
+		row: HTMLLIElement;
+	}
+
+	/** How much of a file to read to recognise it and its header. */
+	const HEAD = 256 * 1024;
+	/** Text files at most this big may be key files. */
+	const KEY_FILE_LIMIT = 64 * 1024;
+
+	let items: Item[] = [];
+	/** The items of the current run. */
+	let queue: Item[] = [];
+	let nextId = 1;
+	let running = false;
+	let cancelled = false;
+	let keyPair: KeyPair | null = null;
+	let worker: Worker | null = null;
+	let workerDone: ((reply: Reply) => void) | null = null;
+
+	const list = $('list');
+	const template = $<HTMLTemplateElement>('row');
+	const part = <T extends HTMLElement = HTMLElement>(row: HTMLElement, name: string) =>
+		row.querySelector<T>(`[data-${name}]`)!;
+	const mode = (): Mode =>
+		(document.querySelector<HTMLInputElement>('input[name=mode]:checked')?.value as Mode) ?? 'encrypt';
+	const method = () => val('method') as 'passphrase' | 'keys';
+
+	// ----- Worker -----
+
+	function getWorker(): Worker {
+		if (worker) return worker;
+		worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+		worker.onmessage = (event: MessageEvent<Reply>) => {
+			const reply = event.data;
+			if (reply.type === 'progress') {
+				const item = items.find((i) => i.state === 'working');
+				if (item) {
+					item.done = reply.done;
+					renderRow(item);
+					updateProgress();
+				}
+			} else {
+				workerDone?.(reply);
+			}
+		};
+		worker.onerror = () =>
+			workerDone?.({ type: 'error', message: 'Something went wrong while processing this file.' });
+		return worker;
+	}
+
+	function runJob(job: Job): Promise<Reply> {
+		return new Promise((resolve) => {
+			workerDone = (reply) => {
+				workerDone = null;
+				resolve(reply);
+			};
+			getWorker().postMessage(job);
+		});
+	}
+
+	// ----- Files -----
+
+	async function readFormat(file: File): Promise<{ format: Format; info?: HeaderInfo; head: Uint8Array }> {
+		const head = new Uint8Array(await file.slice(0, HEAD).arrayBuffer());
+		const format = detectFormat(head);
+		return { format, info: format === 'other' ? undefined : headerInfo(head), head };
+	}
+
+	async function add(files: File[]): Promise<void> {
+		if (running) return;
+		clearError();
+		const wasEmpty = items.length === 0;
+		const added: Item[] = [];
+		let keyFiles = 0;
+		for (const file of files) {
+			try {
+				const { format, info, head } = await readFormat(file);
+				if (mode() === 'decrypt' && format === 'other' && file.size <= KEY_FILE_LIMIT) {
+					const text = new TextDecoder().decode(head);
+					if (looksLikeKeyFile(text)) {
+						addIdentities(text);
+						keyFiles++;
+						continue;
+					}
+				}
+				added.push({ id: nextId++, file, format, info, state: 'ready', done: 0, row: newRow() });
+			} catch {
+				showError(`${file.name}: this file couldn’t be read.`);
+			}
+		}
+		if (keyFiles) toast(keyFiles === 1 ? 'Key file loaded' : `${keyFiles} key files loaded`);
+		if (!added.length) return;
+		items.push(...added);
+		// Encrypted files dropped on an empty list: they are surely meant to be decrypted.
+		if (wasEmpty && mode() === 'encrypt' && added.every((i) => i.format !== 'other')) {
+			setMode('decrypt');
+			toast('These files are encrypted: switched to Decrypt');
+		}
+		render();
+	}
+
+	function newRow(): HTMLLIElement {
+		const row = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+		list.append(row);
+		return row;
+	}
+
+	function removeItem(item: Item): void {
+		if (running) return;
+		items = items.filter((i) => i !== item);
+		item.row.remove();
+		render();
+		if (!items.length) $('drop-input').focus();
+	}
+
+	/** Settings changed: outputs no longer match them. */
+	function stale(): void {
+		if (running) return;
+		for (const item of items) {
+			if (item.state === 'done' || item.state === 'error') {
+				item.state = 'ready';
+				item.output = undefined;
+				item.error = undefined;
+				item.done = 0;
+			}
+		}
+		render();
+	}
+
+	// ----- Rendering -----
+
+	function rowDetail(item: Item): string {
+		const size = formatBytes(item.file.size);
+		const encrypt = mode() === 'encrypt';
+		switch (item.state) {
+			case 'queued':
+				return `${size} · Waiting…`;
+			case 'working': {
+				const share = item.file.size ? Math.min(1, item.done / item.file.size) : 1;
+				const verb = encrypt ? 'Encrypting' : 'Decrypting';
+				return `${size} · ${verb}… ${Math.round(share * 100)}%`;
+			}
+			case 'done':
+				return `${size} → ${item.output!.name} · ${formatBytes(item.output!.blob.size)}`;
+			default: {
+				if (encrypt) return item.format === 'other' ? size : `${size} · Already encrypted with age`;
+				if (item.format === 'other') return size;
+				const needs = item.info ? describeHeader(item.info) : '';
+				return needs ? `${size} · ${needs}` : size;
+			}
+		}
+	}
+
+	function rowError(item: Item): string | undefined {
+		if (item.error) return item.error;
+		if (mode() === 'decrypt' && item.format === 'other') return 'This isn’t an age-encrypted file.';
+		return undefined;
+	}
+
+	function renderRow(item: Item): void {
+		const { row } = item;
+		part(row, 'name').textContent = item.file.name;
+		part(row, 'detail').textContent = rowDetail(item);
+		const encrypted = item.format !== 'other';
+		row.querySelector('[data-kind=plain]')!.toggleAttribute('hidden', encrypted);
+		row.querySelector('[data-kind=age]')!.toggleAttribute('hidden', !encrypted);
+		const error = rowError(item);
+		part(row, 'error').hidden = !error;
+		part(row, 'error-text').textContent = error ?? '';
+		const downloadButton = part<HTMLButtonElement>(row, 'download');
+		downloadButton.hidden = item.state !== 'done';
+		downloadButton.setAttribute('aria-label', `Download ${item.output?.name ?? ''}`);
+		const removeButton = part<HTMLButtonElement>(row, 'remove');
+		removeButton.disabled = running;
+		removeButton.setAttribute('aria-label', `Remove ${item.file.name}`);
+		removeButton.title = 'Remove';
+	}
+
+	/** Items the run button would process. */
+	function pending(): Item[] {
+		return items.filter((i) => i.state !== 'done' && (mode() === 'encrypt' || i.format !== 'other'));
+	}
+
+	function render(): void {
+		for (const item of items) renderRow(item);
+		$('files').hidden = items.length === 0;
+		const total = items.reduce((sum, i) => sum + i.file.size, 0);
+		setVal(
+			'summary',
+			items.length ? `${items.length} ${items.length === 1 ? 'file' : 'files'} · ${formatBytes(total)}` : '',
+		);
+		const encrypt = mode() === 'encrypt';
+		const count = pending().length;
+		const run = $<HTMLButtonElement>('run');
+		run.disabled = running || count === 0;
+		const verb = encrypt ? 'Encrypt' : 'Decrypt';
+		setVal('run-label', count ? `${verb} ${count} ${count === 1 ? 'file' : 'files'}` : verb);
+		run.querySelector('[data-run-icon=encrypt]')!.toggleAttribute('hidden', !encrypt);
+		run.querySelector('[data-run-icon=decrypt]')!.toggleAttribute('hidden', encrypt);
+		$('cancel').hidden = !running;
+		$('clear').hidden = running;
+		const finished = items.filter((i) => i.state === 'done');
+		$('download-all').hidden = running || finished.length < 2;
+	}
+
+	function updateProgress(): void {
+		const total = queue.reduce((sum, i) => sum + i.file.size, 0);
+		const done = queue.reduce(
+			(sum, i) =>
+				sum + (i.state === 'done' || i.state === 'error' ? i.file.size : i.state === 'working' ? i.done : 0),
+			0,
+		);
+		$<HTMLProgressElement>('progress').value = total ? done / total : 1;
+	}
+
+	// ----- Settings -----
+
+	function setMode(next: Mode): void {
+		for (const radio of document.querySelectorAll<HTMLInputElement>('input[name=mode]'))
+			radio.checked = radio.value === next;
+		showMode();
+		stale();
+	}
+
+	function showMode(): void {
+		const encrypt = mode() === 'encrypt';
+		$('encrypt-options').hidden = !encrypt;
+		$('decrypt-options').hidden = encrypt;
+		$('by-passphrase').hidden = method() !== 'passphrase';
+		$('by-keys').hidden = method() !== 'keys';
+		for (const radio of document.querySelectorAll<HTMLInputElement>('input[name=method-choice]'))
+			radio.checked = radio.value === method();
+		render();
+	}
+
+	function showHints(): void {
+		const passphrase = val('passphrase');
+		const repeat = val('repeat');
+		const hint = $('passphrase-hint');
+		const mismatch = repeat && passphrase !== repeat && !$('repeat-field').hidden;
+		hint.textContent = mismatch ? 'The passphrases don’t match.' : (passphraseWarning(passphrase) ?? '');
+		hint.className = `text-sm ${mismatch ? 'text-danger' : 'text-muted'}`;
+		$('copy-passphrase').hidden = !passphrase;
+
+		const recipients = parseRecipients(val('recipients'));
+		setHint(
+			'recipients-hint',
+			recipients.problems[0] ??
+				(recipients.keys.length
+					? `${recipients.keys.length} public ${recipients.keys.length === 1 ? 'key' : 'keys'}: each one’s secret key can decrypt.`
+					: ''),
+			recipients.problems.length > 0,
+		);
+		const identities = parseIdentities(val('identities'));
+		setHint(
+			'identities-hint',
+			identities.problems[0] ??
+				(identities.keys.length
+					? `${identities.keys.length} secret ${identities.keys.length === 1 ? 'key' : 'keys'}`
+					: ''),
+			identities.problems.length > 0,
+		);
+	}
+
+	function setHint(id: string, text: string, problem: boolean): void {
+		const el = $(id);
+		el.textContent = text;
+		el.className = `text-sm ${problem ? 'text-danger' : 'text-muted'}`;
+	}
+
+	function addIdentities(text: string): void {
+		const lines = text.split(/\r?\n/).filter((line) => /^AGE-SECRET-KEY-/.test(line.trim()));
+		const current = val('identities').trim();
+		setVal('identities', [current, ...lines].filter(Boolean).join('\n'));
+		showHints();
+	}
+
+	/** The options for a run, or an error message. */
+	function options(): { encrypt: EncryptOptions; decrypt: DecryptOptions } | string {
+		if (mode() === 'encrypt') {
+			const armor = checked('armor');
+			if (method() === 'passphrase') {
+				const passphrase = val('passphrase');
+				if (!passphrase) return 'Enter a passphrase to encrypt with.';
+				if (!$('repeat-field').hidden && passphrase !== val('repeat'))
+					return 'The passphrases don’t match: type the same passphrase in both fields.';
+				return { encrypt: { passphrase, armor }, decrypt: {} };
+			}
+			const { keys, problems } = parseRecipients(val('recipients'));
+			if (problems.length) return problems[0]!;
+			if (!keys.length) return 'Add the public key (age1…) of everyone who should be able to decrypt.';
+			return { encrypt: { recipients: keys, armor }, decrypt: {} };
+		}
+		const passphrase = val('unlock');
+		const { keys, problems } = parseIdentities(val('identities'));
+		if (problems.length) return problems[0]!;
+		if (!passphrase && !keys.length)
+			return 'Enter the passphrase, or paste or open a secret key, to decrypt with.';
+		return { encrypt: {}, decrypt: { passphrases: passphrase ? [passphrase] : [], identities: keys } };
+	}
+
+	// ----- Running -----
+
+	async function run(): Promise<void> {
+		const settings = options();
+		if (typeof settings === 'string') {
+			showError(settings);
+			return;
+		}
+		clearError();
+		queue = pending();
+		if (!queue.length) return;
+		running = true;
+		cancelled = false;
+		for (const item of queue) {
+			item.state = 'queued';
+			item.error = undefined;
+			item.done = 0;
+		}
+		const progress = $<HTMLProgressElement>('progress');
+		progress.hidden = false;
+		render();
+		updateProgress();
+		const encrypt = mode() === 'encrypt';
+		let succeeded = 0;
+		for (const item of queue) {
+			if (cancelled) break;
+			item.state = 'working';
+			setVal('status', `${encrypt ? 'Encrypting' : 'Decrypting'} ${item.file.name}…`);
+			render();
+			const reply = await runJob(
+				encrypt
+					? { mode: 'encrypt', file: item.file, options: settings.encrypt }
+					: { mode: 'decrypt', file: item.file, options: settings.decrypt },
+			);
+			if (cancelled) break;
+			if (reply.type === 'done') {
+				item.state = 'done';
+				item.output = {
+					blob: reply.blob,
+					name: encrypt ? encryptedName(item.file.name) : decryptedName(item.file.name),
+				};
+				succeeded++;
+			} else if (reply.type === 'error') {
+				item.state = 'error';
+				item.error = describeError(reply, item, settings.decrypt);
+			}
+			updateProgress();
+			render();
+		}
+		for (const item of items) if (item.state === 'queued' || item.state === 'working') item.state = 'ready';
+		running = false;
+		progress.hidden = true;
+		const verb = encrypt ? 'Encrypted' : 'Decrypted';
+		setVal(
+			'status',
+			cancelled
+				? 'Cancelled.'
+				: succeeded
+					? `${verb} ${succeeded} ${succeeded === 1 ? 'file' : 'files'}.`
+					: '',
+		);
+		render();
+		if (!cancelled && succeeded === 1 && queue.length === 1)
+			items
+				.find((i) => i.state === 'done')
+				?.row.querySelector<HTMLButtonElement>('[data-download]')
+				?.focus();
+	}
+
+	function describeError(reply: Extract<Reply, { type: 'error' }>, item: Item, keys: DecryptOptions): string {
+		const passphrase = Boolean(keys.passphrases?.length);
+		const identities = keys.identities?.length ?? 0;
+		if (reply.kind === 'no-match' && item.info) {
+			// Say what's missing when the file needs a kind of key that wasn't given.
+			if (item.info.passphrase && !passphrase)
+				return 'This file is protected with a passphrase: enter it above.';
+			if (!item.info.passphrase && item.info.keys && !identities)
+				return 'This file was encrypted to a public key: paste or open the matching secret key.';
+		}
+		if (reply.kind) {
+			return explain(new AgeError(reply.kind, reply.message.replace(/^[a-z-]+: /, '')), {
+				passphrase,
+				identities,
+			});
+		}
+		if (/NotReadable|could not be read/i.test(reply.message))
+			return 'This file couldn’t be read. Was it moved or changed? Choose it again.';
+		return reply.message;
+	}
+
+	function cancel(): void {
+		if (!running) return;
+		cancelled = true;
+		worker?.terminate();
+		worker = null;
+		workerDone?.({ type: 'error', message: 'Cancelled' });
+	}
+
+	// ----- Wiring -----
+
+	for (const radio of document.querySelectorAll<HTMLInputElement>('input[name=mode]'))
+		radio.addEventListener('change', () => {
+			if (running) return;
+			clearError();
+			showMode();
+			stale();
+		});
+	for (const radio of document.querySelectorAll<HTMLInputElement>('input[name=method-choice]'))
+		radio.addEventListener('change', () => {
+			if (!radio.checked) return;
+			const input = $<HTMLInputElement>('method');
+			input.value = radio.value;
+			input.dispatchEvent(new Event('change'));
+			showMode();
+			stale();
+		});
+
+	for (const id of ['passphrase', 'repeat', 'recipients', 'unlock', 'identities']) {
+		on(id, 'input', () => {
+			showHints();
+			stale();
+		});
+	}
+	on('armor', 'change', stale);
+
+	on('show', 'click', () => {
+		const button = $('show');
+		const showing = button.getAttribute('aria-pressed') !== 'true';
+		button.setAttribute('aria-pressed', String(showing));
+		$<HTMLInputElement>('passphrase').type = showing ? 'text' : 'password';
+		// A visible passphrase can be checked by eye, so it needn't be typed twice.
+		$('repeat-field').hidden = showing;
+		button.lastChild!.textContent = showing ? ' Hide' : ' Show';
+		showHints();
+	});
+
+	on('show-unlock', 'click', () => {
+		const button = $('show-unlock');
+		const showing = button.getAttribute('aria-pressed') !== 'true';
+		button.setAttribute('aria-pressed', String(showing));
+		$<HTMLInputElement>('unlock').type = showing ? 'text' : 'password';
+	});
+
+	on('generate', 'click', () => {
+		const passphrase = generatePassphrase();
+		setVal('passphrase', passphrase);
+		setVal('repeat', passphrase);
+		if ($('show').getAttribute('aria-pressed') !== 'true') $('show').click();
+		showHints();
+		stale();
+		setVal(
+			'passphrase-hint',
+			'Copy this passphrase and keep it somewhere safe: it’s the only way to decrypt.',
+		);
+	});
+	on('copy-passphrase', 'click', () => void copyText(val('passphrase'), 'Passphrase copied'));
+
+	on('new-key', 'click', async () => {
+		keyPair = await generateKeyPair();
+		$('kp-public').textContent = keyPair.recipient;
+		$('kp-secret').textContent = keyPair.identity;
+		$('keypair').hidden = false;
+	});
+	on('copy-public', 'click', () => keyPair && void copyText(keyPair.recipient, 'Public key copied'));
+	on('copy-secret', 'click', () => keyPair && void copyText(keyPair.identity, 'Secret key copied'));
+	on('save-key', 'click', () => keyPair && download('age-key.txt', identityFile(keyPair)));
+	on('use-key', 'click', () => {
+		if (!keyPair) return;
+		const current = val('recipients').trim();
+		if (!parseRecipients(current).keys.includes(keyPair.recipient)) {
+			setVal('recipients', [current, keyPair.recipient].filter(Boolean).join('\n'));
+		}
+		showHints();
+		stale();
+		toast('Added to the public keys');
+	});
+
+	on('open-key', 'click', () => $('key-file').click());
+	on('key-file', 'change', async () => {
+		const input = $<HTMLInputElement>('key-file');
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		if (file.size > KEY_FILE_LIMIT) return showError(`${file.name} is too large to be a key file.`);
+		const text = await file.text();
+		if (!looksLikeKeyFile(text))
+			return showError(`${file.name} has no age secret key (AGE-SECRET-KEY-1…) in it.`);
+		clearError();
+		addIdentities(text);
+		stale();
+		toast('Key file loaded');
+	});
+
+	on('run', 'click', () => void run());
+	on('cancel', 'click', cancel);
+	on('clear', 'click', () => {
+		if (running) return;
+		items = [];
+		list.replaceChildren();
+		clearError();
+		setVal('status', '');
+		render();
+		$('drop-input').focus();
+	});
+
+	list.addEventListener('click', (event) => {
+		const button = (event.target as Element).closest<HTMLButtonElement>('button');
+		const row = button?.closest('li');
+		const item = items.find((i) => i.row === row);
+		if (!button || !item) return;
+		if (button.hasAttribute('data-remove')) removeItem(item);
+		else if (button.hasAttribute('data-download') && item.output)
+			download(item.output.name, item.output.blob);
+	});
+
+	on('download-all', 'click', async () => {
+		const done = items.filter((i) => i.state === 'done' && i.output);
+		if (done.length < 2) return;
+		const button = $<HTMLButtonElement>('download-all');
+		button.disabled = true;
+		setVal('status', 'Making the ZIP…');
+		try {
+			const names = uniqueNames(done.map((i) => i.output!.name));
+			const zip = await createZipBlob(done.map((item, n) => ({ name: names[n]!, data: item.output!.blob })));
+			download(mode() === 'encrypt' ? 'encrypted.zip' : 'decrypted.zip', zip);
+			setVal('status', '');
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			button.disabled = false;
+		}
+	});
+
+	persist('file-encrypt', ['method', 'armor']);
+	showMode();
+	showHints();
+	onFiles('drop', (files) => void add(files));
+</script>
