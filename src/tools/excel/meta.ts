@@ -16,6 +16,7 @@ export default defineTool({
 		'text/csv',
 		'application/json',
 	],
+	multiple: true,
 	keywords: [
 		'excel',
 		'xlsx',
