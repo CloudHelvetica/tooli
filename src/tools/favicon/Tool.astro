@@ -1,0 +1,680 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { FONTS, MAX_CHARACTERS, WEIGHTS } from './logic';
+
+const MODES = [
+	{
+		value: 'text',
+		label: 'Letters or emoji',
+		hint: `Up to ${MAX_CHARACTERS} characters on a coloured shape`,
+	},
+	{ value: 'picture', label: 'A picture or SVG', hint: 'A logo, photo or drawing, fitted to a square' },
+];
+const WEIGHT_NAMES: Record<number, string> = {
+	400: 'Regular',
+	500: 'Medium',
+	600: 'Semibold',
+	700: 'Bold',
+	800: 'Extra bold',
+	900: 'Black',
+};
+const colorClass = 'h-9 w-14 cursor-pointer rounded-lg border border-line bg-surface p-1';
+---
+
+<div class="tool-stack">
+	<section class="card flex flex-col gap-4 p-4" aria-labelledby="source-title">
+		<h2 id="source-title" class="text-sm font-semibold">
+			Make the icon from
+		</h2>
+		<div class="grid gap-2 sm:grid-cols-2">
+			{MODES.map((mode) => (
+				<label class="flex cursor-pointer flex-col gap-1 rounded-lg border border-line p-3 transition-colors hover:border-accent/50 has-checked:border-accent has-checked:bg-accent-soft">
+					<span class="flex items-center gap-2 text-sm font-semibold">
+						<input
+							type="radio"
+							name="mode-choice"
+							value={mode.value}
+							checked={mode.value === 'text'}
+							class="accent-(--accent)"
+						/>
+						{mode.label}
+					</span>
+					<span class="text-xs text-muted">{mode.hint}</span>
+				</label>
+			))}
+		</div>
+		<input id="mode" type="hidden" value="text" />
+
+		<div id="text-options" class="flex flex-wrap items-end gap-3">
+			<Input id="letters" label="Letters or emoji" value="T" class="w-36" />
+			<Select
+				id="font"
+				label="Font"
+				value="sans"
+				options={Object.entries(FONTS).map(([value, font]) => ({ value, label: font.label }))}
+			/>
+			<Select
+				id="weight"
+				label="Weight"
+				value="700"
+				options={WEIGHTS.map((weight) => ({ value: String(weight), label: WEIGHT_NAMES[weight]! }))}
+			/>
+			<div class="flex flex-col gap-1.5">
+				<label class="label" for="text-color">
+					Letter colour
+				</label>
+				<input id="text-color" type="color" value="#ffffff" class={colorClass} />
+			</div>
+		</div>
+
+		<div id="picture-options" class="flex flex-col gap-3" hidden>
+			<FileDrop
+				id="drop"
+				accept="image/*,.svg"
+				label="Choose a picture"
+				hint="or drop or paste one anywhere on this page"
+			/>
+			<p id="picture-info" class="text-sm text-muted" aria-live="polite">
+				No picture chosen yet.
+			</p>
+			<p id="picture-warning" class="flex items-start gap-2 text-sm text-muted" hidden>
+				<Icon name="triangle-alert" class="mt-0.5 size-4 shrink-0" />
+				<span id="picture-warning-text"></span>
+			</p>
+			<Select
+				id="fit"
+				label="Fit"
+				value="contain"
+				class="w-72 max-w-full"
+				options={[
+					{ value: 'contain', label: 'Show the whole picture' },
+					{ value: 'cover', label: 'Crop to fill the square' },
+				]}
+			/>
+		</div>
+	</section>
+
+	<section class="card flex flex-col gap-3 p-4" aria-labelledby="style-title">
+		<h2 id="style-title" class="text-sm font-semibold">
+			Shape and background
+		</h2>
+		<div class="flex flex-wrap items-end gap-x-5 gap-y-3">
+			<Select
+				id="shape"
+				label="Shape"
+				value="rounded"
+				options={[
+					{ value: 'square', label: 'Square' },
+					{ value: 'rounded', label: 'Rounded square' },
+					{ value: 'circle', label: 'Circle' },
+				]}
+			/>
+			<div class="flex w-40 flex-col gap-1.5">
+				<div class="flex items-center justify-between">
+					<label class="label" for="radius">
+						Corner radius
+					</label>
+					<output id="radius-value" for="radius" class="text-xs font-semibold tabular-nums">
+						20%
+					</output>
+				</div>
+				<input
+					id="radius"
+					type="range"
+					min="0"
+					max="50"
+					step="1"
+					value="20"
+					class="h-9 w-full accent-(--accent)"
+				/>
+			</div>
+			<div class="flex w-40 flex-col gap-1.5">
+				<div class="flex items-center justify-between">
+					<label class="label" for="padding">
+						Padding
+					</label>
+					<output id="padding-value" for="padding" class="text-xs font-semibold tabular-nums">
+						12%
+					</output>
+				</div>
+				<input
+					id="padding"
+					type="range"
+					min="0"
+					max="40"
+					step="1"
+					value="12"
+					class="h-9 w-full accent-(--accent)"
+				/>
+			</div>
+			<div class="flex flex-col gap-1.5">
+				<label class="label" for="background">
+					Background
+				</label>
+				<input id="background" type="color" value="#5b5bd6" class={colorClass} />
+			</div>
+			<Toggle id="transparent" label="Transparent background" />
+		</div>
+		<p id="transparent-note" class="text-xs text-muted" hidden>
+			The Apple and maskable icons can't be transparent, so they get a white background.
+		</p>
+	</section>
+
+	<Notice />
+
+	<section class="card flex flex-col gap-5 p-4" aria-labelledby="preview-title" data-result>
+		<h2 id="preview-title" class="text-sm font-semibold">
+			Preview
+		</h2>
+
+		<div class="grid gap-3 lg:grid-cols-2">
+			{[
+				{ theme: 'browser-light', label: 'Light browser tab' },
+				{ theme: 'browser-dark', label: 'Dark browser tab' },
+			].map(({ theme, label }) => (
+				<figure class="flex min-w-0 flex-col gap-1.5">
+					<figcaption class="text-xs font-medium text-muted">{label}</figcaption>
+					<div class:list={['browser overflow-hidden rounded-lg border border-line', theme]}>
+						<div class="flex items-end gap-1 px-2 pt-2">
+							<div class="tab-active flex min-w-0 flex-1 basis-0 items-center gap-2 rounded-t-lg px-3 py-2 text-[13px] sm:max-w-60">
+								<img data-tab-icon width="16" height="16" alt="" class="size-4 shrink-0" />
+								<span data-tab-title class="min-w-0 flex-1 truncate">
+									Your site
+								</span>
+								<span aria-hidden="true" class="opacity-60">
+									×
+								</span>
+							</div>
+							<div class="tab-inactive flex min-w-0 flex-1 basis-0 items-center gap-2 px-3 py-2 text-[13px] sm:max-w-60">
+								<span class="size-4 shrink-0 rounded-full border border-current opacity-40" />
+								<span class="min-w-0 flex-1 truncate">Another page</span>
+							</div>
+						</div>
+						<div class="tab-active flex items-center px-3 py-2">
+							<span class="address h-6 w-full rounded-full" />
+						</div>
+					</div>
+				</figure>
+			))}
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<p class="text-xs font-medium text-muted">At actual size</p>
+			<div class="checkerboard flex flex-wrap items-end gap-x-6 gap-y-4 rounded-lg border border-line p-4">
+				<figure class="flex flex-col items-center gap-1">
+					<img data-preview="favicon-16x16.png" width="16" height="16" alt="16 × 16 icon" />
+					<figcaption class="caption">16</figcaption>
+				</figure>
+				<figure class="flex flex-col items-center gap-1">
+					<img data-preview="favicon-32x32.png" width="32" height="32" alt="32 × 32 icon" />
+					<figcaption class="caption">32</figcaption>
+				</figure>
+				<figure class="flex flex-col items-center gap-1">
+					<img data-preview="favicon-48x48.png" width="48" height="48" alt="48 × 48 icon" />
+					<figcaption class="caption">48</figcaption>
+				</figure>
+				<figure class="flex flex-col items-center gap-1">
+					<img
+						data-preview="apple-touch-icon.png"
+						width="180"
+						height="180"
+						alt="Apple touch icon, with the corners iOS rounds"
+						class="apple-mask"
+					/>
+					<figcaption class="caption">iPhone, 180</figcaption>
+				</figure>
+				<figure class="flex flex-col items-center gap-1">
+					<img
+						data-preview="android-chrome-192x192.png"
+						width="192"
+						height="192"
+						alt="Android icon, 192 × 192"
+					/>
+					<figcaption class="caption">Android, 192</figcaption>
+				</figure>
+			</div>
+		</div>
+
+		<div class="flex flex-col gap-1.5">
+			<p class="text-xs font-medium text-muted">Maskable icon, as Android launchers may crop it</p>
+			<div class="flex flex-wrap items-end gap-x-6 gap-y-4 rounded-lg border border-line bg-surface-2 p-4">
+				<figure class="flex flex-col items-center gap-1">
+					<img
+						data-preview="maskable-icon-512x512.png"
+						width="96"
+						height="96"
+						alt="Maskable icon cropped to a circle"
+						class="rounded-full"
+					/>
+					<figcaption class="caption">Circle</figcaption>
+				</figure>
+				<figure class="flex flex-col items-center gap-1">
+					<img
+						data-preview="maskable-icon-512x512.png"
+						width="96"
+						height="96"
+						alt="Maskable icon cropped to a rounded square"
+						class="rounded-[30%]"
+					/>
+					<figcaption class="caption">Rounded square</figcaption>
+				</figure>
+				<figure class="flex flex-col items-center gap-1">
+					<div class="relative size-24">
+						<img
+							data-preview="maskable-icon-512x512.png"
+							width="96"
+							height="96"
+							alt="Whole maskable icon with its safe zone"
+						/>
+						<span class="safe-zone pointer-events-none absolute inset-[10%] rounded-full" />
+					</div>
+					<figcaption class="caption">Safe zone</figcaption>
+				</figure>
+			</div>
+		</div>
+	</section>
+
+	<section class="card flex flex-col gap-3 p-4" aria-labelledby="site-title">
+		<h2 id="site-title" class="text-sm font-semibold">
+			Site details
+		</h2>
+		<p class="text-xs text-muted">Used in site.webmanifest and the HTML tags. All are optional.</p>
+		<div class="flex flex-wrap items-end gap-3">
+			<Input id="site-name" label="Site name" placeholder="My website" class="min-w-48 flex-1" />
+			<Input
+				id="short-name"
+				label="Short name (under the app icon)"
+				placeholder="Website"
+				class="min-w-48 flex-1"
+			/>
+			<Input id="folder" label="Folder on your site" placeholder="/" mono class="w-44" />
+			<div class="flex flex-col gap-1.5">
+				<label class="label" for="theme-color">
+					Theme colour
+				</label>
+				<input id="theme-color" type="color" value="#ffffff" class={colorClass} />
+			</div>
+		</div>
+	</section>
+
+	<section class="card flex flex-col gap-4 p-4" aria-labelledby="files-title" data-result>
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<h2 id="files-title" class="text-sm font-semibold">
+				Files
+			</h2>
+			<Button id="download-all" variant="primary" icon="download">
+				Download all (.zip)
+			</Button>
+		</div>
+		<ul id="files" class="flex flex-col divide-y divide-line"></ul>
+		<p class="text-xs text-muted">
+			Put the files in the folder above (the root of your site if it's empty) and add these tags to the
+			&lt;head&gt; of every page.
+		</p>
+		<TextArea id="snippet" label="HTML tags" rows={7} readonly copy />
+		<TextArea id="manifest" label="site.webmanifest" rows={10} readonly copy />
+	</section>
+	<p id="status" class="sr-only" aria-live="polite"></p>
+</div>
+
+<template id="file-template">
+	<li class="flex items-center gap-3 py-2">
+		<div class="flex min-w-0 flex-1 flex-col gap-0.5">
+			<span data-name class="mono text-sm break-all"></span>
+			<span data-about class="text-xs text-muted"></span>
+		</div>
+		<button type="button" class="btn btn-sm" data-download>
+			<Icon name="download" class="size-3.5" /> Download
+		</button>
+	</li>
+</template>
+
+<script>
+	import { $, checked, clearError, download, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles, readBytes, toBlob } from '~/lib/files';
+	import { createZip } from '~/lib/zip';
+	import {
+		basePath,
+		buildIco,
+		fontStack,
+		htmlSnippet,
+		iconLayout,
+		iconText,
+		ICO_SIZES,
+		imageSvg,
+		normalizeColor,
+		placeText,
+		PNG_OUTPUTS,
+		sourceWarning,
+		textSvg,
+		webManifest,
+		type Fit,
+		type FontId,
+		type IconStyle,
+		type Layout,
+		type Output,
+		type Shape,
+	} from './logic';
+	import {
+		bitmapPainter,
+		drawIcon,
+		drawSvgIcon,
+		loadPicture,
+		measureText,
+		pngBlob,
+		textPainter,
+		type Picture,
+	} from './render';
+
+	interface GeneratedFile {
+		name: string;
+		blob: Blob;
+		about: string;
+	}
+
+	/** favicon.svg is drawn on a 100 × 100 grid. */
+	const SVG_SIZE = 100;
+	const ICO_ONLY: Output = { name: 'favicon-48x48.png', size: 48, role: 'favicon', label: '' };
+	const OPTION_IDS = [
+		'mode',
+		'font',
+		'weight',
+		'text-color',
+		'fit',
+		'shape',
+		'radius',
+		'padding',
+		'background',
+		'transparent',
+		'theme-color',
+		'folder',
+	];
+
+	let picture: Picture | null = null;
+	let files: GeneratedFile[] = [];
+	let urls = new Map<string, string>();
+	let generation = 0;
+	/** The preview and the files: hidden until there are icons, faded while they're out of date. */
+	const results = () => document.querySelectorAll<HTMLElement>('[data-result]');
+	const radios = () => [...document.querySelectorAll<HTMLInputElement>('input[name=mode-choice]')];
+
+	function readStyle(): IconStyle {
+		return {
+			shape: val('shape') as Shape,
+			radius: Number(val('radius')) / 100,
+			padding: Number(val('padding')) / 100,
+			background: checked('transparent') ? null : normalizeColor(val('background'), 'Background'),
+		};
+	}
+
+	function syncControls(): void {
+		const mode = val('mode') === 'picture' ? 'picture' : 'text';
+		for (const radio of radios()) radio.checked = radio.value === mode;
+		$('text-options').hidden = mode !== 'text';
+		$('picture-options').hidden = mode !== 'picture';
+		const radius = $<HTMLInputElement>('radius');
+		radius.disabled = val('shape') !== 'rounded';
+		radius.closest('div.flex-col')!.classList.toggle('opacity-50', radius.disabled);
+		setVal('radius-value', `${val('radius')}%`);
+		setVal('padding-value', `${val('padding')}%`);
+		$<HTMLInputElement>('background').disabled = checked('transparent');
+		$('transparent-note').hidden = !checked('transparent');
+	}
+
+	/** Show that the results no longer match the options, after an error. */
+	function setStale(stale: boolean): void {
+		for (const section of results()) {
+			section.hidden = !files.length;
+			section.classList.toggle('opacity-50', stale);
+			section.inert = stale;
+		}
+	}
+
+	/** Show the files, and the PNGs (with the 48 px one only favicon.ico holds) in the previews. */
+	function showFiles(next: GeneratedFile[], pngs: Map<string, Blob>): void {
+		const old = urls;
+		files = next;
+		urls = new Map([...pngs].map(([name, blob]) => [name, URL.createObjectURL(blob)]));
+		for (const img of document.querySelectorAll<HTMLImageElement>('img[data-preview]'))
+			img.src = urls.get(img.dataset.preview!) ?? '';
+		for (const img of document.querySelectorAll<HTMLImageElement>('img[data-tab-icon]')) {
+			img.src = urls.get('favicon-16x16.png') ?? '';
+			img.srcset = `${urls.get('favicon-16x16.png')} 1x, ${urls.get('favicon-32x32.png')} 2x`;
+		}
+		const list = $('files');
+		const template = $<HTMLTemplateElement>('file-template');
+		list.replaceChildren(
+			...next.map((file) => {
+				const row = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+				row.querySelector('[data-name]')!.textContent = file.name;
+				row.querySelector('[data-about]')!.textContent = `${file.about} · ${formatBytes(file.blob.size)}`;
+				const button = row.querySelector<HTMLButtonElement>('[data-download]')!;
+				button.setAttribute('aria-label', `Download ${file.name}`);
+				button.addEventListener('click', () => download(file.name, file.blob));
+				return row;
+			}),
+		);
+		// Let images that still show the old icons finish switching before freeing them.
+		setTimeout(() => old.forEach((url) => URL.revokeObjectURL(url)), 1000);
+	}
+
+	function showSite(name: string): void {
+		for (const title of document.querySelectorAll('[data-tab-title]'))
+			title.textContent = name || 'Your site';
+	}
+
+	async function generate(): Promise<void> {
+		const version = ++generation;
+		const stale = () => version !== generation;
+		syncControls();
+		showSite(val('site-name').trim());
+		try {
+			const style = readStyle();
+			const mode = val('mode');
+			let render: (layout: Layout) => Promise<HTMLCanvasElement>;
+			let svg: string | null = null;
+			const svgLayout = iconLayout(SVG_SIZE, 'favicon', style);
+			if (mode === 'picture') {
+				if (!picture) {
+					setStale(true);
+					clearError();
+					setVal('status', 'Choose a picture to make the icons from.');
+					return;
+				}
+				const fit = val('fit') as Fit;
+				const source = picture;
+				if (source.kind === 'svg') {
+					render = (layout) => drawSvgIcon(layout, source.svg, fit);
+					svg = imageSvg(svgLayout, source.svg, fit);
+				} else {
+					const paint = bitmapPainter(source.image, fit);
+					render = (layout) => drawIcon(layout, paint);
+				}
+			} else {
+				const text = iconText(val('letters'));
+				const font = {
+					stack: fontStack(val('font') as FontId),
+					weight: Number(val('weight')),
+					color: normalizeColor(val('text-color'), 'Letter colour'),
+				};
+				const metrics = measureText(text, font);
+				const paint = textPainter(text, font, metrics);
+				render = (layout) => drawIcon(layout, paint);
+				svg = textSvg(svgLayout, text, placeText(metrics, svgLayout.content), font);
+			}
+			const site = {
+				name: val('site-name').trim(),
+				shortName: val('short-name').trim(),
+				themeColor: normalizeColor(val('theme-color'), 'Theme colour'),
+				backgroundColor: style.background ?? '#ffffff',
+				path: basePath(val('folder')),
+			};
+
+			const pngs = new Map<string, Blob>();
+			for (const output of [...PNG_OUTPUTS, ICO_ONLY]) {
+				const canvas = await render(iconLayout(output.size, output.role, style));
+				pngs.set(output.name, await pngBlob(canvas));
+				if (stale()) return;
+			}
+			const icoImages = await Promise.all(
+				ICO_SIZES.map((size) => readBytes(pngs.get(`favicon-${size}x${size}.png`)!)),
+			);
+			if (stale()) return;
+			const manifest = webManifest(site);
+			const next: GeneratedFile[] = [
+				{
+					name: 'favicon.ico',
+					blob: toBlob(buildIco(icoImages), 'image/x-icon'),
+					about: `${ICO_SIZES.map((size) => `${size}`).join(', ')} px`,
+				},
+				...(svg
+					? [{ name: 'favicon.svg', blob: new Blob([svg], { type: 'image/svg+xml' }), about: 'Vector' }]
+					: []),
+				...PNG_OUTPUTS.map((output) => ({
+					name: output.name,
+					blob: pngs.get(output.name)!,
+					about: `${output.size} × ${output.size} px · ${output.label}`,
+				})),
+				{
+					name: 'site.webmanifest',
+					blob: new Blob([manifest], { type: 'application/manifest+json' }),
+					about: 'Web app manifest',
+				},
+			];
+			showFiles(next, pngs);
+			setVal('snippet', htmlSnippet(site, Boolean(svg)));
+			setVal('manifest', manifest);
+			clearError();
+			setStale(false);
+			setVal('status', `Made ${next.length} files.`);
+		} catch (error) {
+			if (stale()) return;
+			showError(error instanceof Error ? error.message : String(error));
+			setStale(true);
+		}
+	}
+
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	function scheduleGenerate(): void {
+		clearTimeout(timer);
+		timer = setTimeout(() => void generate(), 150);
+	}
+
+	function describePicture(p: Picture): string {
+		if (p.kind === 'bitmap') return `${p.name} · ${p.width} × ${p.height} px`;
+		const parts = [`${p.name} · SVG, ${+p.width.toFixed(2)} × ${+p.height.toFixed(2)}`];
+		if (p.removed)
+			parts.push(
+				`left out ${p.removed} script${p.removed === 1 ? '' : 's'} or embedded HTML part${p.removed === 1 ? '' : 's'}, which icons can't use`,
+			);
+		return parts.join(' · ');
+	}
+
+	async function choosePicture(file: File): Promise<void> {
+		setVal('mode', 'picture');
+		syncControls();
+		$('picture-info').textContent = `Opening ${file.name}…`;
+		try {
+			const next = await loadPicture(file);
+			if (picture?.kind === 'bitmap') picture.image.close();
+			picture = next;
+			$('picture-info').textContent = describePicture(next);
+			const warning = sourceWarning(next.width, next.height, next.kind === 'svg');
+			$('picture-warning-text').textContent = warning;
+			$('picture-warning').hidden = !warning;
+			await generate();
+		} catch (error) {
+			$('picture-info').textContent = picture ? `Still using ${picture.name}.` : 'No picture chosen yet.';
+			showError(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	// ----- Wiring -----
+
+	persist('favicon', OPTION_IDS);
+	for (const radio of radios())
+		radio.addEventListener('change', () => {
+			if (!radio.checked) return;
+			const mode = $<HTMLInputElement>('mode');
+			mode.value = radio.value;
+			mode.dispatchEvent(new Event('change'));
+			void generate();
+		});
+	for (const id of [...OPTION_IDS.filter((id) => id !== 'mode'), 'letters', 'site-name', 'short-name']) {
+		$(id).addEventListener('input', scheduleGenerate);
+		$(id).addEventListener('change', scheduleGenerate);
+	}
+	onFiles('drop', (chosen) => void choosePicture(chosen[0]!));
+
+	$('download-all').addEventListener('click', async () => {
+		const entries = await Promise.all(
+			files.map(async (file) => ({ name: file.name, data: await readBytes(file.blob) })),
+		);
+		download('favicons.zip', toBlob(createZip(entries), 'application/zip'));
+	});
+
+	void generate();
+</script>
+
+<style>
+	.caption {
+		font-size: 0.75rem;
+		color: var(--muted);
+	}
+	.checkerboard {
+		background-color: #fff;
+		background-image:
+			linear-gradient(45deg, #e8e8ee 25%, transparent 25%),
+			linear-gradient(-45deg, #e8e8ee 25%, transparent 25%),
+			linear-gradient(45deg, transparent 75%, #e8e8ee 75%),
+			linear-gradient(-45deg, transparent 75%, #e8e8ee 75%);
+		background-size: 16px 16px;
+		background-position:
+			0 0,
+			0 8px,
+			8px -8px,
+			-8px 0;
+	}
+	.checkerboard .caption {
+		color: #55556a;
+	}
+	.apple-mask {
+		border-radius: 22.37%;
+	}
+	.safe-zone {
+		outline: 2px dashed #e5484d;
+		outline-offset: -1px;
+	}
+	/* Browser chrome colours, fixed so both tabs show whatever the site's theme. */
+	.browser-light {
+		background: #dee1e6;
+		color: #1f1f1f;
+	}
+	.browser-light .tab-active {
+		background: #ffffff;
+	}
+	.browser-light .address {
+		background: #f1f3f4;
+	}
+	.browser-dark {
+		background: #1f2023;
+		color: #e3e3e3;
+	}
+	.browser-dark .tab-active {
+		background: #35363a;
+	}
+	.browser-dark .address {
+		background: #202124;
+	}
+	.tab-inactive {
+		opacity: 0.7;
+	}
+</style>
