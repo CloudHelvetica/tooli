@@ -22,6 +22,7 @@ describe('typeOf', () => {
 	it('guesses from the extension when the type is empty', () => {
 		expect(typeOf({ name: 'IMG_0001.HEIC', type: '' })).toBe('image/heic');
 		expect(typeOf({ name: 'mystery', type: '' })).toBe('');
+		expect(typeOf({ name: 'Holiday.MKV', type: '' })).toBe('video/x-matroska');
 	});
 });
 
@@ -79,5 +80,13 @@ describe('manifestAccept', () => {
 		expect(map['application/x-pem-file']).toEqual(['.pem']);
 		expect(map['application/octet-stream']).toBeUndefined();
 		expect(Object.values(map).flat()).not.toContain('.svg');
+	});
+
+	it('expands video and audio wildcards', () => {
+		const map = manifestAccept([['video/*', '.mkv'], ['audio/*']]);
+		expect(map['video/mp4']).toEqual(['.m4v', '.mp4']);
+		expect(map['video/x-matroska']).toEqual(['.mkv']);
+		expect(map['audio/ogg']).toEqual(['.oga', '.ogg', '.opus']);
+		expect(map['image/png']).toBeUndefined();
 	});
 });

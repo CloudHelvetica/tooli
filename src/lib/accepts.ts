@@ -28,10 +28,27 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 	crt: 'application/x-x509-ca-cert',
 	cer: 'application/x-x509-ca-cert',
 	der: 'application/x-x509-ca-cert',
+	mp4: 'video/mp4',
+	m4v: 'video/mp4',
+	mov: 'video/quicktime',
+	webm: 'video/webm',
+	mkv: 'video/x-matroska',
+	mp3: 'audio/mpeg',
+	m4a: 'audio/mp4',
+	aac: 'audio/aac',
+	wav: 'audio/wav',
+	ogg: 'audio/ogg',
+	oga: 'audio/ogg',
+	opus: 'audio/ogg',
+	flac: 'audio/flac',
 };
 
-/** The image types `image/*` stands for in the manifest, which needs concrete types and extensions. */
-const IMAGE_TYPES = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'heic', 'heif', 'bmp', 'tif', 'tiff'];
+/** The extensions `image/*`, `video/*` and `audio/*` stand for in the manifest, which needs concrete types. */
+const WILDCARD_EXTENSIONS: Record<string, string[]> = {
+	'image/*': ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'heic', 'heif', 'bmp', 'tif', 'tiff'],
+	'video/*': ['mp4', 'm4v', 'mov', 'webm', 'mkv'],
+	'audio/*': ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac'],
+};
 
 export interface FileLike {
 	name: string;
@@ -107,8 +124,8 @@ export function manifestAccept(lists: readonly (readonly string[])[]): Record<st
 
 	for (const pattern of lists.flat().map((p) => p.trim().toLowerCase())) {
 		if (pattern === '*/*' || pattern === '*') continue;
-		if (pattern === 'image/*') {
-			for (const extension of IMAGE_TYPES) add(MIME_BY_EXTENSION[extension]!, extension);
+		if (WILDCARD_EXTENSIONS[pattern]) {
+			for (const extension of WILDCARD_EXTENSIONS[pattern]) add(MIME_BY_EXTENSION[extension]!, extension);
 		} else if (pattern.startsWith('.')) {
 			// Only well-known types: "Open with Tooli" on every .docx or .env would be noise.
 			const extension = pattern.slice(1);
