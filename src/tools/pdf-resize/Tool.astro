@@ -1,0 +1,591 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { SHEETS, UNITS } from './logic';
+
+const sides = [
+	['top', 'Top'],
+	['bottom', 'Bottom'],
+	['left', 'Left'],
+	['right', 'Right'],
+] as const;
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+
+	<div class="flex flex-col gap-4 lg:flex-row lg:items-start">
+		<aside class="flex flex-col gap-4 lg:order-2 lg:w-80 lg:shrink-0">
+			<section class="card flex flex-col gap-1.5 p-4">
+				<div class="flex items-end gap-3">
+					<Input id="pages" label="Pages (empty = all)" placeholder="All pages" mono class="min-w-0 flex-1" />
+					<Select
+						id="unit"
+						label="Units"
+						value="mm"
+						class="w-28"
+						options={Object.entries(UNITS).map(([value, { label }]) => ({ value, label }))}
+					/>
+				</div>
+				<p class="text-xs text-muted">
+					e.g. <code class="mono">1-3, 5</code> · <code class="mono">odd</code> ·{' '}
+					<code class="mono">last</code>
+				</p>
+			</section>
+			<section class="card flex flex-col gap-3 p-4" aria-labelledby="crop-heading">
+				<h2 id="crop-heading" class="text-sm font-semibold">
+					Crop
+				</h2>
+				<Select
+					id="crop-mode"
+					label="Margins to cut"
+					value="none"
+					options={[
+						{ value: 'none', label: 'Don’t crop' },
+						{ value: 'margins', label: 'Cut these margins' },
+						{ value: 'auto', label: 'Trim white margins automatically' },
+					]}
+				/>
+				<div id="crop-margins" class="grid grid-cols-2 gap-3" hidden>
+					{sides.map(([side, label]) => (
+						<Input
+							id={`crop-${side}`}
+							label={label}
+							type="number"
+							min="0"
+							step="any"
+							value="10"
+							inputmode="decimal"
+						/>
+					))}
+				</div>
+				<div id="crop-auto" class="flex flex-col gap-2" hidden>
+					<Input
+						id="padding"
+						label="Space to leave around the content"
+						type="number"
+						min="0"
+						step="any"
+						value="3"
+					/>
+					<Toggle id="same-crop" label="Cut the same margins from every page" />
+					<p id="auto-status" class="text-xs text-muted" role="status"></p>
+				</div>
+			</section>
+
+			<section class="card flex flex-col gap-3 p-4" aria-labelledby="paper-heading">
+				<h2 id="paper-heading" class="text-sm font-semibold">
+					Paper size
+				</h2>
+				<Select
+					id="paper"
+					label="Put pages on"
+					value="keep"
+					options={[
+						{ value: 'keep', label: 'Keep each page’s size' },
+						...Object.entries(SHEETS).map(([value, { label }]) => ({ value, label })),
+						{ value: 'custom', label: 'Custom size' },
+					]}
+				/>
+				<div id="resize-options" class="flex flex-col gap-3" hidden>
+					<div id="custom-size" class="grid grid-cols-2 gap-3" hidden>
+						<Input id="custom-width" label="Width" type="number" min="1" step="any" value="210" />
+						<Input id="custom-height" label="Height" type="number" min="1" step="any" value="297" />
+					</div>
+					<Select
+						id="orientation"
+						label="Orientation"
+						value="auto"
+						options={[
+							{ value: 'auto', label: 'Same as each page' },
+							{ value: 'portrait', label: 'Portrait' },
+							{ value: 'landscape', label: 'Landscape' },
+						]}
+					/>
+					<Input id="margin" label="Margin around the page" type="number" min="0" step="any" value="0" />
+					<Toggle id="enlarge" label="Enlarge smaller pages to fit" checked />
+				</div>
+			</section>
+		</aside>
+
+		<div class="flex min-w-0 flex-1 flex-col gap-3 lg:order-1">
+			<p id="summary" class="output" role="status">
+				Choose a PDF to crop or resize.
+			</p>
+			<section id="preview-section" class="card flex flex-col gap-3 p-3" aria-label="Preview" hidden>
+				<div id="preview-room" class="grid grid-cols-2 items-end gap-3">
+					<figure class="flex min-w-0 flex-col items-center gap-1.5">
+						<canvas id="before" class="h-auto max-w-full shadow-sm ring-1 ring-line"></canvas>
+						<figcaption class="text-xs text-muted">Before</figcaption>
+					</figure>
+					<figure class="flex min-w-0 flex-col items-center gap-1.5">
+						<canvas id="after" class="h-auto max-w-full shadow-sm ring-1 ring-line"></canvas>
+						<figcaption class="text-xs text-muted">After</figcaption>
+					</figure>
+				</div>
+				<p id="preview-detail" class="text-center text-xs text-muted tabular-nums"></p>
+				<div class="flex items-center justify-center gap-2">
+					<Button id="prev" variant="ghost" size="sm" icon="chevron-left" aria-label="Previous page" />
+					<span id="preview-label" class="text-xs text-muted tabular-nums"></span>
+					<Button id="next" variant="ghost" size="sm" icon="chevron-right" aria-label="Next page" />
+				</div>
+			</section>
+			<div class="tool-row items-center">
+				<Button id="apply" variant="primary" icon="download" disabled>
+					Save PDF
+				</Button>
+				<Button id="cancel" variant="ghost" icon="x" hidden>
+					Cancel
+				</Button>
+				<span id="status" class="text-sm text-muted" role="status"></span>
+			</div>
+			<Notice
+				id="note"
+				variant="info"
+				text="Cropping hides the cut margins (the page's crop box is set), so a PDF editor can bring them back. Resizing scales each page's content onto the new paper; links, comments and form fields move with it."
+			/>
+		</div>
+	</div>
+</div>
+
+<script>
+	import {
+		$,
+		attempt,
+		checked,
+		clearError,
+		debounce,
+		download,
+		live,
+		on,
+		persist,
+		setVal,
+		showError,
+		val,
+	} from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { loadPdf, pages, pageSet } from '~/lib/pdf';
+	import {
+		closePdf,
+		openPdf,
+		pageSizes,
+		releaseCanvas,
+		renderPage,
+		type PageSize,
+		type PDFDocumentProxy,
+	} from '~/lib/pdf-render';
+	import {
+		commonMargins,
+		contentBounds,
+		describePlans,
+		formatSize,
+		fromPoints,
+		placement,
+		resizePdf,
+		resultView,
+		SHEETS,
+		toPoints,
+		trimMargins,
+		type Margins,
+		type PagePlan,
+		type PaperId,
+		type ResizeOptions,
+		type Unit,
+	} from './logic';
+	import { drawPreview } from './preview';
+
+	interface OpenFile {
+		name: string;
+		bytes: Uint8Array;
+		doc: PDFDocumentProxy;
+		sizes: PageSize[];
+		/** Content bounds found so far, as margins with no padding (undefined: blank page). */
+		trims: Map<number, Margins | undefined>;
+	}
+
+	const LENGTHS = [
+		'crop-top',
+		'crop-right',
+		'crop-bottom',
+		'crop-left',
+		'padding',
+		'margin',
+		'custom-width',
+		'custom-height',
+	];
+	/** Up to this many pages are measured for the preview of "same margins on every page". */
+	const SAME_CROP_PREVIEW = 60;
+	/** Decimals worth keeping when lengths are converted to another unit. */
+	const DECIMALS: Record<Unit, number> = { mm: 1, cm: 2, in: 3, pt: 1 };
+	/** Longest side of the render used to find white margins, in pixels. */
+	const TRIM_PIXELS = 1000;
+
+	let file: OpenFile | undefined;
+	let selected: number[] | undefined;
+	let shown = 0;
+	let busy = false;
+	let unit = val('unit') as Unit;
+	let abort: AbortController | undefined;
+	const renders = new Map<number, HTMLCanvasElement>();
+	const trimCanvas = document.createElement('canvas');
+
+	const num = (id: string) => (val(id).trim() === '' ? NaN : Number(val(id)));
+	const length = (id: string) => toPoints(num(id), unit);
+
+	function lengthOrThrow(id: string, what: string): number {
+		const value = length(id);
+		if (!Number.isFinite(value) || value < 0) throw new Error(`${what} must be a number, 0 or more.`);
+		return value;
+	}
+
+	function resizeOptions(): ResizeOptions | undefined {
+		const paper = val('paper');
+		if (paper === 'keep') return undefined;
+		let size;
+		if (paper === 'custom') {
+			const width = length('custom-width');
+			const height = length('custom-height');
+			if (!(width >= 72 / 4 && height >= 72 / 4) || width > 14400 || height > 14400)
+				throw new Error('The custom size must be between 0.25 and 200 inches (6 mm to 5 m) on each side.');
+			size = { width: Math.min(width, height), height: Math.max(width, height) };
+		} else {
+			const sheet = SHEETS[paper as PaperId];
+			size = { width: sheet.width, height: sheet.height };
+		}
+		return {
+			paper: size,
+			orientation: val('orientation') as ResizeOptions['orientation'],
+			margin: lengthOrThrow('margin', 'The margin'),
+			enlarge: checked('enlarge'),
+		};
+	}
+
+	function paperName(): string {
+		const paper = val('paper');
+		if (paper === 'custom')
+			return formatSize({ width: length('custom-width'), height: length('custom-height') }, unit);
+		return paper === 'keep' ? '' : SHEETS[paper as PaperId].label;
+	}
+
+	function fixedMargins(): Margins {
+		return {
+			top: lengthOrThrow('crop-top', 'Margins'),
+			right: lengthOrThrow('crop-right', 'Margins'),
+			bottom: lengthOrThrow('crop-bottom', 'Margins'),
+			left: lengthOrThrow('crop-left', 'Margins'),
+		};
+	}
+
+	/** Margins for an automatic trim of page `index`, once its content has been found. */
+	function autoMargins(index: number, list: number[]): Margins | undefined {
+		if (!file) return undefined;
+		const padding = lengthOrThrow('padding', 'The space around the content');
+		const pad = (m: Margins): Margins => ({
+			top: Math.max(0, m.top - padding),
+			right: Math.max(0, m.right - padding),
+			bottom: Math.max(0, m.bottom - padding),
+			left: Math.max(0, m.left - padding),
+		});
+		if (checked('same-crop')) {
+			const found = list.map((i) => file!.trims.get(i)).filter((m): m is Margins => m !== undefined);
+			return found.length ? pad(commonMargins(found)) : undefined;
+		}
+		const own = file.trims.get(index);
+		return own && pad(own);
+	}
+
+	/** The plan for each page; automatic crops use what has been measured so far. */
+	function plans(list: number[]): (PagePlan | undefined)[] {
+		if (!file) return [];
+		const mode = val('crop-mode');
+		const resize = resizeOptions();
+		const margins = mode === 'margins' ? fixedMargins() : undefined;
+		const chosen = new Set(list);
+		return file.sizes.map((_, i) => {
+			if (!chosen.has(i)) return undefined;
+			const crop = mode === 'auto' ? autoMargins(i, list) : margins;
+			if (!crop && !resize) return undefined;
+			return { crop, resize };
+		});
+	}
+
+	// ----- Finding white margins -----
+
+	async function measure(index: number): Promise<void> {
+		if (!file || file.trims.has(index)) return;
+		const current = file;
+		const size = current.sizes[index]!;
+		const scale = TRIM_PIXELS / Math.max(size.width, size.height);
+		const { canvas } = await renderPage(current.doc, index, { scale, canvas: trimCanvas });
+		const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+		const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+		const bounds = contentBounds(data, width, height);
+		current.trims.set(index, bounds && trimMargins(bounds, { width, height }, size, 0));
+	}
+
+	/** Measure every selected page (those not done yet), with progress and Cancel. */
+	async function measureAll(list: number[], signal: AbortSignal): Promise<void> {
+		const todo = list.filter((i) => !file!.trims.has(i));
+		for (let n = 0; n < todo.length; n++) {
+			if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+			setVal('status', `Finding white margins… page ${n + 1} of ${todo.length}`);
+			await measure(todo[n]!);
+		}
+	}
+
+	// ----- Preview -----
+
+	async function pageRender(index: number): Promise<HTMLCanvasElement> {
+		const cached = renders.get(index);
+		if (cached) return cached;
+		const size = file!.sizes[index]!;
+		const pixels = 720 * Math.min(window.devicePixelRatio || 1, 2);
+		const { canvas } = await renderPage(file!.doc, index, {
+			scale: pixels / Math.max(size.width, size.height),
+		});
+		// Keep a few renders for paging back and forth.
+		if (renders.size >= 6) {
+			const [oldest] = renders.keys();
+			releaseCanvas(renders.get(oldest!)!);
+			renders.delete(oldest!);
+		}
+		renders.set(index, canvas);
+		return canvas;
+	}
+
+	const showPreview = debounce(async () => {
+		const current = file;
+		const index = selected?.[shown];
+		if (!current || index === undefined) {
+			$('preview-section').hidden = true;
+			return;
+		}
+		$<HTMLButtonElement>('prev').disabled = shown === 0;
+		$<HTMLButtonElement>('next').disabled = shown >= selected!.length - 1;
+		setVal('preview-label', `Page ${index + 1} of ${current.sizes.length}`);
+		try {
+			if (val('crop-mode') === 'auto') {
+				await measure(index);
+				if (checked('same-crop') && selected!.length <= SAME_CROP_PREVIEW) {
+					const list = selected!;
+					for (let n = 0; n < list.length && file === current; n++) {
+						if (!current.trims.has(list[n]!))
+							setVal('auto-status', `Measuring page ${n + 1} of ${list.length}…`);
+						await measure(list[n]!);
+					}
+					setVal('auto-status', '');
+				} else if (checked('same-crop')) {
+					setVal(
+						'auto-status',
+						'The preview shows this page’s own margins; the same crop for every page is worked out when you save.',
+					);
+				} else {
+					setVal(
+						'auto-status',
+						current.trims.get(index) ? '' : `Page ${index + 1} is blank, so it isn’t cropped.`,
+					);
+				}
+				if (file !== current) return;
+			}
+			const canvas = await pageRender(index);
+			if (file !== current) return;
+			const plan = plans(selected!)[index] ?? {};
+			const view = current.sizes[index]!;
+			const result = resultView(view, plan);
+			const room = $('preview-room').getBoundingClientRect();
+			const width = Math.max(120, (room.width - 12) / 2);
+			drawPreview(
+				{ before: $<HTMLCanvasElement>('before'), after: $<HTMLCanvasElement>('after') },
+				canvas,
+				view,
+				result,
+				plan.resize?.margin ?? 0,
+				{ width, height: Math.min(440, width * 1.6) },
+			);
+			const parts = [`${formatSize(view, unit)} → ${formatSize(result.sheet, unit)}`];
+			if (plan.resize) parts.push(`content at ${Math.round(result.scale * 100)}%`);
+			setVal('preview-detail', parts.join(' · '));
+			$('preview-section').hidden = false;
+		} catch (err) {
+			if (file !== current) return;
+			showError((err as Error).message);
+		}
+	}, 120);
+
+	// ----- Options -----
+
+	function refresh(): void {
+		const mode = val('crop-mode');
+		$('crop-margins').hidden = mode !== 'margins';
+		$('crop-auto').hidden = mode !== 'auto';
+		const paper = val('paper');
+		$('resize-options').hidden = paper === 'keep';
+		$('custom-size').hidden = paper !== 'custom';
+		if (!busy) setVal('status', '');
+		if (!file) {
+			selected = undefined;
+		} else {
+			const count = file.sizes.length;
+			selected = attempt(() => {
+				const list = pageSet(val('pages'), count);
+				// Check what can be checked now, so problems show before saving.
+				plans(list).forEach((plan, i) => {
+					if (!plan) return;
+					const view = file!.sizes[i]!;
+					const result = resultView(view, plan);
+					if (result.source.width < 1 || result.source.height < 1)
+						throw new Error(`The margins are bigger than page ${i + 1} (${formatSize(view, unit)}).`);
+					if (plan.resize) placement(view, plan.resize);
+				});
+				return list;
+			});
+			if (selected) {
+				const planned = plans(selected);
+				const autoText =
+					mode === 'auto'
+						? 'Trims white margins from ' +
+							(selected.length === count ? `all ${pages(count)}` : pages(selected.length))
+						: '';
+				const text = autoText
+					? `${autoText}${val('paper') !== 'keep' ? ` and puts them on ${paperName()}` : ''}.`
+					: describePlans(planned, paperName());
+				setVal('summary', text);
+			} else setVal('summary', '—');
+			shown = Math.min(shown, Math.max(0, (selected?.length ?? 1) - 1));
+			if (selected) void showPreview();
+		}
+		updateButton();
+	}
+
+	function updateButton(): void {
+		const mode = val('crop-mode');
+		const nothing = mode === 'none' && val('paper') === 'keep';
+		$<HTMLButtonElement>('apply').disabled = busy || !selected?.length || nothing;
+		$('cancel').hidden = !busy;
+	}
+
+	/** Keep lengths the same size when the units change. */
+	function changeUnit(): void {
+		const next = val('unit') as Unit;
+		if (next === unit) return;
+		for (const id of LENGTHS) {
+			const value = num(id);
+			if (!Number.isFinite(value)) continue;
+			const converted = fromPoints(toPoints(value, unit), next);
+			setVal(id, String(Number(converted.toFixed(DECIMALS[next]))));
+		}
+		unit = next;
+		refresh();
+	}
+
+	// ----- Files -----
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked) return;
+		abort?.abort();
+		setVal('status', 'Reading…');
+		try {
+			const bytes = await readBytes(picked);
+			await loadPdf(bytes);
+			const doc = await openPdf(bytes);
+			const sizes = await pageSizes(doc);
+			const previous = file;
+			if (previous) void closePdf(previous.doc);
+			for (const canvas of renders.values()) releaseCanvas(canvas);
+			renders.clear();
+			file = { name: picked.name, bytes, doc, sizes, trims: new Map() };
+			shown = 0;
+			const info = $('file-info');
+			const first = sizes[0]!;
+			info.textContent = `${picked.name} · ${pages(sizes.length)} · ${formatSize(first, unit)}${sizes.some((s) => Math.abs(s.width - first.width) > 1 || Math.abs(s.height - first.height) > 1) ? ' (first page)' : ''} · ${formatBytes(picked.size)}`;
+			info.hidden = false;
+			setVal('status', '');
+			clearError();
+			refresh();
+			if (files.length > 1) showError('Crop & Resize works on one PDF at a time — using the first file.');
+		} catch (err) {
+			setVal('status', '');
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	on('prev', 'click', () => {
+		shown--;
+		refresh();
+	});
+	on('next', 'click', () => {
+		shown++;
+		refresh();
+	});
+	on('cancel', 'click', () => abort?.abort());
+
+	on('apply', 'click', async () => {
+		if (!file || !selected) return;
+		const current = file;
+		const list = selected;
+		busy = true;
+		abort = new AbortController();
+		updateButton();
+		clearError();
+		try {
+			if (val('crop-mode') === 'auto') await measureAll(list, abort.signal);
+			const planned = plans(list);
+			setVal('status', 'Saving…');
+			await nextFrame();
+			const out = await resizePdf(current.bytes, planned);
+			const suffix = val('paper') === 'keep' ? 'cropped' : 'resized';
+			const fileName = `${splitName(current.name)[0] || 'document'}-${suffix}.pdf`;
+			download(fileName, toBlob(out, 'application/pdf'));
+			const skipped = val('crop-mode') === 'auto' ? list.filter((i) => !current.trims.get(i)).length : 0;
+			setVal(
+				'status',
+				`Saved ${fileName} (${formatBytes(out.length)}).${skipped ? ` ${pages(skipped)} with nothing on ${skipped === 1 ? 'it was' : 'them were'} left uncropped.` : ''}`,
+			);
+		} catch (err) {
+			setVal('status', (err as Error).name === 'AbortError' ? 'Cancelled.' : '');
+			if ((err as Error).name !== 'AbortError') showError((err as Error).message);
+		} finally {
+			busy = false;
+			abort = undefined;
+			updateButton();
+			if (file === current) void showPreview();
+		}
+	});
+
+	persist('pdf-resize', ['unit', 'crop-mode', ...LENGTHS, 'same-crop', 'paper', 'orientation', 'enlarge']);
+	unit = val('unit') as Unit;
+	on('unit', 'change', changeUnit);
+	live(
+		[
+			'crop-mode',
+			'crop-top',
+			'crop-right',
+			'crop-bottom',
+			'crop-left',
+			'padding',
+			'same-crop',
+			'paper',
+			'custom-width',
+			'custom-height',
+			'orientation',
+			'margin',
+			'enlarge',
+			'pages',
+		],
+		refresh,
+	);
+	window.addEventListener(
+		'resize',
+		debounce(() => file && void showPreview(), 200),
+	);
+	onFiles('drop', (files) => void open(files));
+</script>
