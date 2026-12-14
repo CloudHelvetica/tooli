@@ -1,0 +1,92 @@
+---
+/**
+ * A trim timeline for audio and video: a track with start and end handles (drag them, or focus one
+ * and use the arrow keys), a playhead, optional thumbnails, and exact start and end time fields.
+ * Wire it up with `new Timeline(id, …)` from ~/lib/timeline. Starts hidden until `load()`.
+ */
+import Icon from '~/components/Icon.astro';
+import Input from '~/components/ui/Input.astro';
+
+interface Props {
+	id: string;
+	class?: string;
+}
+
+const { id, class: className = '' } = Astro.props;
+const handle =
+	'absolute inset-y-0 z-10 flex w-3.5 cursor-ew-resize items-center justify-center bg-accent text-accent-fg shadow-sm outline-offset-2 touch-none before:absolute before:-inset-x-2.5 before:inset-y-0';
+---
+
+<div id={id} class:list={['flex flex-col gap-3', className]} hidden>
+	<div class="px-3.5">
+		<div data-track class="relative h-16 cursor-pointer touch-none select-none rounded-md bg-surface-2">
+			<div data-thumbs class="absolute inset-0 flex overflow-hidden rounded-md" aria-hidden="true"></div>
+			<canvas data-wave class="absolute inset-0 h-full w-full" aria-hidden="true" hidden></canvas>
+			<div data-before class="pointer-events-none absolute inset-y-0 left-0 rounded-l-md bg-black/55"></div>
+			<div data-after class="pointer-events-none absolute inset-y-0 right-0 rounded-r-md bg-black/55"></div>
+			<div data-selection class="pointer-events-none absolute inset-y-0 border-y-[3px] border-accent"></div>
+			<div
+				data-marker
+				hidden
+				class="pointer-events-none absolute -bottom-2 z-10 -ml-1.5 size-0 border-x-[6px] border-b-[8px] border-x-transparent border-b-amber-500"
+			></div>
+			<div
+				data-playhead
+				class="pointer-events-none absolute -inset-y-1.5 z-20 -ml-px w-0.5 rounded bg-fg"
+			></div>
+			<div
+				data-handle="start"
+				role="slider"
+				tabindex="0"
+				aria-label="Start of the selection"
+				class:list={[handle, '-ml-3.5 rounded-l-md']}
+			>
+				<Icon name="grip-vertical" class="size-3.5" />
+			</div>
+			<div
+				data-handle="end"
+				role="slider"
+				tabindex="0"
+				aria-label="End of the selection"
+				class:list={[handle, 'rounded-r-md']}
+			>
+				<Icon name="grip-vertical" class="size-3.5" />
+			</div>
+		</div>
+	</div>
+	<div class="flex flex-wrap items-end gap-x-4 gap-y-3">
+		<div class="flex items-end gap-1">
+			<Input id={`${id}-start`} label="Start" mono inputmode="decimal" class="w-30" />
+			<button
+				type="button"
+				class="btn btn-ghost btn-icon"
+				data-set="start"
+				aria-label="Start at the playhead"
+				title="Start at the playhead"
+			>
+				<Icon name="crosshair" class="size-4" />
+			</button>
+		</div>
+		<div class="flex items-end gap-1">
+			<Input id={`${id}-end`} label="End" mono inputmode="decimal" class="w-30" />
+			<button
+				type="button"
+				class="btn btn-ghost btn-icon"
+				data-set="end"
+				aria-label="End at the playhead"
+				title="End at the playhead"
+			>
+				<Icon name="crosshair" class="size-4" />
+			</button>
+		</div>
+		<div class="flex flex-col gap-1.5">
+			<span class="label">Length</span>
+			<span data-length class="h-9 text-sm leading-9 font-semibold tabular-nums"></span>
+		</div>
+		<button type="button" class="btn" data-play>
+			<Icon name="play" class="size-4" />
+			<span data-play-label>Play selection</span>
+		</button>
+	</div>
+	<p data-error class="text-sm text-danger" role="alert" hidden></p>
+</div>

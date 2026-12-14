@@ -1,0 +1,540 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Timeline from '~/components/ui/Timeline.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { VIDEO_ACCEPTS } from '~/lib/media-info';
+import { COLOR_COUNTS, DITHERS, FRAME_RATES, LOOPS, PALETTES, SPEEDS } from './logic';
+
+const speedLabel = (s: number) => (s === 1 ? 'Normal (1×)' : `${s}×${s < 1 ? ' (slower)' : ' (faster)'}`);
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept={VIDEO_ACCEPTS.join(',')}
+		label="Choose a video"
+		hint="or drop MP4, MOV, WebM or MKV anywhere on this page"
+	>
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+	<p id="loading" class="text-sm text-muted" role="status" hidden>
+		Reading the video…
+	</p>
+
+	<div id="editor" class="tool-stack" hidden>
+		<section class="card flex flex-col gap-4 p-3 sm:p-4" aria-label="Preview and selection">
+			<div class="overflow-hidden rounded-lg bg-black">
+				<video
+					id="video"
+					controls
+					muted
+					playsinline
+					preload="metadata"
+					class="mx-auto block max-h-[50vh] w-full"
+				></video>
+			</div>
+			<p id="preview-note" class="text-sm text-muted" hidden></p>
+			<Timeline id="timeline" />
+		</section>
+
+		<section class="card flex flex-col gap-4 p-4" aria-labelledby="settings-title">
+			<h2 id="settings-title" class="text-sm font-semibold">
+				GIF settings
+			</h2>
+			<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+				<Select
+					id="fps"
+					label="Frame rate"
+					value="12"
+					options={FRAME_RATES.map((fps) => ({ value: String(fps), label: `${fps} frames a second` }))}
+				/>
+				<Select id="width" label="Size" options={[]} />
+				<Select
+					id="speed"
+					label="Speed"
+					value="1"
+					options={SPEEDS.map((s) => ({ value: String(s), label: speedLabel(s) }))}
+				/>
+				<Select
+					id="loop"
+					label="Plays"
+					value="forever"
+					options={Object.entries(LOOPS).map(([value, label]) => ({ value, label }))}
+				/>
+				<Select
+					id="colors"
+					label="Colours"
+					value="256"
+					options={COLOR_COUNTS.map((c) => ({
+						value: String(c),
+						label: c === 256 ? '256 (most)' : String(c),
+					}))}
+				/>
+				<Select
+					id="dither"
+					label="Dithering"
+					value="ordered"
+					options={Object.entries(DITHERS).map(([value, label]) => ({ value, label }))}
+				/>
+				<Select
+					id="palette"
+					label="Palette"
+					value="global"
+					options={Object.entries(PALETTES).map(([value, label]) => ({ value, label }))}
+				/>
+			</div>
+			<Toggle id="optimize" label="Only store what changes between frames (smaller file)" checked />
+			<p id="estimate" class="text-sm font-medium tabular-nums" aria-live="polite"></p>
+			<ul id="warnings" class="flex list-disc flex-col gap-1 pl-5 text-sm text-muted"></ul>
+			<Notice id="gif-error" />
+			<div class="tool-row items-center">
+				<Button id="make" variant="primary" icon="image-play">
+					Make GIF
+				</Button>
+				<Button id="cancel" icon="x" hidden>
+					Cancel
+				</Button>
+				<span id="status" class="text-sm text-muted tabular-nums" role="status"></span>
+			</div>
+			<progress id="progress" class="h-1.5 w-full accent-(--accent)" max="1" value="0" hidden></progress>
+		</section>
+
+		<section id="result" class="card flex flex-col gap-3 p-4" aria-live="polite" hidden>
+			<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+				<p id="result-size" class="text-2xl font-semibold tabular-nums"></p>
+				<p id="result-estimate" class="text-sm text-muted"></p>
+			</div>
+			<p id="result-detail" class="text-sm text-muted"></p>
+			<div class="flex justify-center overflow-hidden rounded-lg border border-line bg-surface-2">
+				<img id="result-image" alt="The GIF you made" class="block h-auto max-h-[60vh] max-w-full" />
+			</div>
+			<div class="tool-row">
+				<Button id="download" variant="primary" icon="download">
+					Download GIF
+				</Button>
+			</div>
+		</section>
+
+		<Notice
+			id="privacy-note"
+			variant="info"
+			text="The video is decoded and the GIF made in this browser: nothing is uploaded. Long, wide or fast GIFs take a while to make and get large quickly; a smaller size or frame rate helps most."
+		/>
+	</div>
+</div>
+
+<script>
+	import { $, checked, clearError, debounce, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { nextFrame, onFiles } from '~/lib/files';
+	import { codecLabel } from '~/lib/media-info';
+	import type { OpenedMedia } from '~/lib/media-input';
+	import { formatLength, initialRange, thumbnailTimes } from '~/lib/media-time';
+	import { Timeline } from '~/lib/timeline';
+	import type { Dither, PaletteMode } from './gif';
+	import {
+		checkOptions,
+		DEFAULT_LENGTH,
+		defaultWidth,
+		estimateGifBytes,
+		frameSchedule,
+		gifSettings,
+		gifSize,
+		LOOPS,
+		measuredEstimate,
+		measurePairs,
+		outputName,
+		sampleIndices,
+		widthChoices,
+		type GifOptions,
+		type LoopId,
+	} from './logic';
+
+	type MediaInput = typeof import('~/lib/media-input');
+	type Frames = typeof import('./frames');
+	type Encoder = typeof import('./encoder');
+
+	let library: Promise<[MediaInput, Frames, Encoder]> | undefined;
+	const load = () =>
+		(library ??= Promise.all([import('~/lib/media-input'), import('./frames'), import('./encoder')]));
+
+	/** The open video: decoded with WebCodecs when `media` is set, else by seeking a <video>. */
+	interface Source {
+		file: File;
+		width: number;
+		height: number;
+		duration: number;
+		frameRate: number | null;
+		media: OpenedMedia | null;
+	}
+
+	let source: Source | null = null;
+	let previewUrl = '';
+	let resultUrl = '';
+	let output: { blob: Blob; name: string } | null = null;
+	let job: { cancel(): void } | null = null;
+	let decorate: AbortController | null = null;
+
+	const timeline = new Timeline('timeline', { onChange: () => update() });
+
+	// ----- Opening -----
+
+	async function describe(file: File): Promise<Source> {
+		const [input, frames] = await load();
+		let opened: OpenedMedia | null = null;
+		let failure: Error | null = null;
+		try {
+			opened = await input.openMedia(file);
+		} catch (err) {
+			failure = err as Error;
+		}
+		const video = opened?.info.video;
+		if (opened && !video) {
+			opened.input.dispose();
+			throw new Error(
+				'This file has no video in it. Video to GIF needs a video; for sound, try Trim & Convert Audio/Video.',
+			);
+		}
+		if (opened && video?.decodable) {
+			return {
+				file,
+				width: video.width,
+				height: video.height,
+				duration: opened.info.duration,
+				frameRate: video.frameRate,
+				media: opened,
+			};
+		}
+		// WebCodecs can't decode it: the browser's player may still play it.
+		opened?.input.dispose();
+		if (!file.size) throw new Error('This file is empty.');
+		const probe = await frames.probeVideoElement(file);
+		if (probe) return { file, ...probe, frameRate: video?.frameRate ?? null, media: null };
+		if (video) {
+			throw new Error(
+				`This browser can't decode ${codecLabel(video.codec)} video. Convert it to MP4 (H.264) or WebM first, or try another browser.`,
+			);
+		}
+		if (failure && /is empty|no audio or video/.test(failure.message)) throw failure;
+		throw new Error("This file isn't a video this tool can read. It opens MP4, MOV, WebM and MKV videos.");
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const file = files[0];
+		if (!file || job) return;
+		clearError();
+		setVal('loading', 'Reading the video…');
+		$('loading').hidden = false;
+		try {
+			const next = await describe(file);
+			close();
+			source = next;
+			show(next);
+			if (files.length > 1) showError('This tool works on one video at a time — using the first one.');
+		} catch (err) {
+			showError(`${file.name}: ${(err as Error).message}`);
+		} finally {
+			$('loading').hidden = true;
+		}
+	}
+
+	function close(): void {
+		decorate?.abort();
+		measuring?.abort();
+		measured = null;
+		source?.media?.input.dispose();
+		source = null;
+		stale();
+		const video = $<HTMLVideoElement>('video');
+		video.removeAttribute('src');
+		video.load();
+		if (previewUrl) URL.revokeObjectURL(previewUrl);
+		previewUrl = '';
+	}
+
+	function show(current: Source): void {
+		const info = $('file-info');
+		info.textContent = `${current.file.name} · ${formatLength(current.duration)} · ${current.width} × ${current.height} · ${formatBytes(current.file.size)}`;
+		info.hidden = false;
+
+		previewUrl = URL.createObjectURL(current.file);
+		const video = $<HTMLVideoElement>('video');
+		$('preview-note').hidden = true;
+		video.onerror = () => {
+			const note = $('preview-note');
+			note.textContent =
+				"This browser can't play this video, so there's no preview — but you can still choose the part and make the GIF.";
+			note.hidden = false;
+		};
+		video.src = previewUrl;
+		video.playbackRate = Number(val('speed')) || 1;
+
+		const sizes = $<HTMLSelectElement>('width');
+		sizes.replaceChildren();
+		for (const choice of widthChoices(current)) sizes.append(new Option(choice.label, String(choice.value)));
+		sizes.value = String(defaultWidth(current));
+
+		$('editor').hidden = false;
+		timeline.load(current.duration, initialRange(current.duration, DEFAULT_LENGTH), video, current.frameRate);
+		decorate = new AbortController();
+		void drawThumbnails(current, decorate.signal);
+	}
+
+	async function drawThumbnails(current: Source, signal: AbortSignal): Promise<void> {
+		if (!current.media) return;
+		const [input] = await load();
+		try {
+			const canvases = timeline.thumbnailCanvases(timeline.thumbnailCount(current.width / current.height));
+			const times = thumbnailTimes(current.duration, canvases.length);
+			await input.drawFrames(
+				current.media,
+				times,
+				128,
+				(i, frame) => {
+					const canvas = canvases[i]!;
+					canvas.width = frame.width;
+					canvas.height = frame.height;
+					canvas.getContext('2d')?.drawImage(frame, 0, 0);
+				},
+				signal,
+			);
+		} catch {
+			// Thumbnails are a nicety; the GIF works without them.
+		}
+	}
+
+	// ----- Options -----
+
+	function readOptions(): GifOptions {
+		return {
+			range: timeline.range,
+			fps: Number(val('fps')),
+			width: Number(val('width')) || 0,
+			speed: Number(val('speed')),
+			loop: val('loop') as LoopId,
+			dither: val('dither') as Dither,
+			colors: Number(val('colors')),
+			palette: val('palette') as PaletteMode,
+			optimize: checked('optimize'),
+		};
+	}
+
+	/** Bytes per frame measured on this video, for the settings and frames in `key`. */
+	let measured: { key: string; value: { first: number; next: number } } | null = null;
+	let measuring: AbortController | null = null;
+
+	/** Work out the frames, the estimate and whether the options can work. */
+	function plan(current: Source) {
+		const options = readOptions();
+		const size = gifSize(current, options.width);
+		const schedule = frameSchedule(options.range, options.fps, options.speed);
+		const frames = schedule.times.length;
+		const { range, fps, speed, colors, dither, palette, optimize } = options;
+		const key = JSON.stringify([size, range, fps, speed, colors, dither, palette, optimize]);
+		const isMeasured = measured?.key === key;
+		const estimate = isMeasured
+			? measuredEstimate(measured!.value, frames)
+			: estimateGifBytes(size, frames, options);
+		const check = checkOptions(options, size, frames, estimate);
+		return { options, size, schedule, estimate, check, key, isMeasured };
+	}
+
+	function update(): void {
+		const current = source;
+		if (!current || job) return;
+		stale();
+		const { size, schedule, estimate, check, options, isMeasured } = plan(current);
+		$<HTMLInputElement>('optimize').disabled = options.palette === 'per-frame';
+		const loops = options.loop === 'forever' ? 'loops forever' : LOOPS[options.loop].toLowerCase();
+		setVal(
+			'estimate',
+			`About ${formatBytes(estimate)} · ${schedule.times.length} frames · ${size.width} × ${size.height} · ${formatLength(schedule.duration)}, ${loops}`,
+		);
+		const warnings = $('warnings');
+		warnings.replaceChildren();
+		for (const warning of check.warnings) {
+			const li = document.createElement('li');
+			li.textContent = warning;
+			warnings.append(li);
+		}
+		if (check.error) showError(check.error, 'gif-error');
+		else clearError('gif-error');
+		$<HTMLButtonElement>('make').disabled = !!check.error;
+		if (!isMeasured && !check.error) measureSoon();
+	}
+
+	/**
+	 * The first estimate is a rule of thumb; this encodes a few pairs of frames from the selection
+	 * to see what this video really costs, then updates it.
+	 */
+	async function measureNow(): Promise<void> {
+		const current = source;
+		if (!current?.media || job) return;
+		const { options, size, schedule, check, key, isMeasured } = plan(current);
+		if (isMeasured || check.error) return;
+		measuring?.abort();
+		const controller = new AbortController();
+		measuring = controller;
+		try {
+			const [, frames, encoders] = await load();
+			const times = measurePairs(schedule.times.length)
+				.flat()
+				.map((i) => schedule.times[i]!);
+			const pixels: Uint8ClampedArray[] = [];
+			for await (const rgba of frames.decodedFrames(current.media, size).frames(times, controller.signal)) {
+				pixels.push(rgba);
+			}
+			if (controller.signal.aborted || pixels.length !== times.length) return;
+			const value = await encoders.measure(gifSettings(options, size), pixels, controller.signal);
+			if (!value || controller.signal.aborted || source !== current) return;
+			measured = { key, value };
+			update();
+		} catch {
+			// Keep the rule-of-thumb estimate.
+		}
+	}
+	const measureSoon = debounce(() => void measureNow(), 400);
+
+	/** Settings or selection changed: the last GIF no longer matches them. */
+	function stale(): void {
+		output = null;
+		$('result').hidden = true;
+		$<HTMLImageElement>('result-image').removeAttribute('src');
+		if (resultUrl) URL.revokeObjectURL(resultUrl);
+		resultUrl = '';
+	}
+
+	for (const id of ['fps', 'width', 'speed', 'loop', 'colors', 'dither', 'palette', 'optimize'])
+		on(id, 'change', () => update());
+	on('speed', 'change', () => {
+		$<HTMLVideoElement>('video').playbackRate = Number(val('speed')) || 1;
+	});
+
+	// ----- Making the GIF -----
+
+	const CONTROLS = ['fps', 'width', 'speed', 'loop', 'colors', 'dither', 'palette', 'optimize', 'drop-input'];
+
+	function busy(on: boolean): void {
+		$('make').hidden = on;
+		$('cancel').hidden = !on;
+		$('progress').hidden = !on;
+		for (const id of CONTROLS) $<HTMLInputElement>(id).disabled = on;
+		if (!on) $<HTMLInputElement>('optimize').disabled = val('palette') === 'per-frame';
+		timeline.disabled = on;
+	}
+
+	class Cancelled extends Error {}
+
+	on('make', 'click', async () => {
+		const current = source;
+		if (!current || job) return;
+		const { options, size, schedule, estimate, check } = plan(current);
+		if (check.error) return;
+		measuring?.abort();
+		stale();
+		busy(true);
+		const progress = $<HTMLProgressElement>('progress');
+		progress.value = 0;
+		setVal('status', 'Starting…');
+		await nextFrame();
+		const controller = new AbortController();
+		let encoder: InstanceType<Encoder['GifWorker']> | null = null;
+		let reader: Awaited<ReturnType<Frames['seekedFrames']>> | null = null;
+		job = {
+			cancel() {
+				controller.abort();
+				encoder?.terminate();
+			},
+		};
+		const started = performance.now();
+		try {
+			const [, frames, encoders] = await load();
+			reader = current.media
+				? frames.decodedFrames(current.media, size)
+				: await frames.seekedFrames(current.file, size, controller.signal);
+			encoder = new encoders.GifWorker(gifSettings(options, size));
+			const total = schedule.times.length;
+			let encoded = 0;
+			encoder.onFrame = (bytes) => {
+				encoded++;
+				progress.value = encoded / total;
+				const elapsed = (performance.now() - started) / 1000;
+				const left = encoded > 2 ? (elapsed / encoded) * (total - encoded) : NaN;
+				setVal(
+					'status',
+					`Frame ${encoded} of ${total} · ${formatBytes(bytes)} so far${Number.isFinite(left) && left >= 1 ? ` · about ${formatLength(Math.round(left))} left` : ''}`,
+				);
+			};
+			if (options.palette === 'global') {
+				setVal('status', 'Choosing colours…');
+				const picks = sampleIndices(total, 8).map((i) => schedule.times[i]!);
+				for await (const rgba of reader.frames(picks, controller.signal)) encoder.sample(rgba);
+			}
+			let index = 0;
+			for await (const rgba of reader.frames(schedule.times, controller.signal)) {
+				await encoder.frame(rgba, schedule.delays[index++]!);
+			}
+			if (controller.signal.aborted) throw new Cancelled();
+			if (index < total) throw new Error(`Only ${index} of ${total} frames could be read from the video.`);
+			setVal('status', 'Finishing…');
+			const result = await encoder.finish();
+			if (source !== current) return;
+			showResult(current, result, schedule.times.length, schedule.duration, estimate, options, size);
+			setVal('status', '');
+		} catch (err) {
+			if (controller.signal.aborted || err instanceof Cancelled) setVal('status', 'Cancelled.');
+			else {
+				setVal('status', '');
+				showError((err as Error).message, 'gif-error');
+			}
+		} finally {
+			encoder?.terminate();
+			reader?.dispose();
+			job = null;
+			busy(false);
+		}
+	});
+
+	on('cancel', 'click', () => {
+		job?.cancel();
+		setVal('status', 'Cancelling…');
+	});
+
+	function showResult(
+		current: Source,
+		result: { bytes: Uint8Array; frames: number },
+		frames: number,
+		duration: number,
+		estimate: number,
+		options: GifOptions,
+		size: { width: number; height: number },
+	): void {
+		const blob = new Blob([result.bytes as Uint8Array<ArrayBuffer>], { type: 'image/gif' });
+		output = { blob, name: outputName(current.file.name) };
+		setVal('result-size', formatBytes(blob.size));
+		setVal('result-estimate', `estimated ${formatBytes(estimate)}`);
+		const merged = frames - result.frames;
+		const parts = [
+			output.name,
+			`${size.width} × ${size.height}`,
+			`${frames} frames${merged > 0 ? ` (${merged} unchanged, so merged)` : ''}`,
+			formatLength(duration),
+			options.loop === 'forever' ? 'loops forever' : LOOPS[options.loop].toLowerCase(),
+		];
+		setVal('result-detail', parts.join(' · '));
+		resultUrl = URL.createObjectURL(blob);
+		$<HTMLImageElement>('result-image').src = resultUrl;
+		$('result').hidden = false;
+	}
+
+	on('download', 'click', () => {
+		if (output) download(output.name, output.blob);
+	});
+
+	persist('video-to-gif', ['fps', 'speed', 'loop', 'colors', 'dither', 'palette', 'optimize']);
+	onFiles('drop', (files) => void open(files));
+</script>

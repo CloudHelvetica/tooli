@@ -20,6 +20,7 @@ export const CATEGORIES = {
 	time: { label: 'Date & Time', icon: 'clock' },
 	files: { label: 'Files & Images', icon: 'file-image' },
 	pdf: { label: 'PDF', icon: 'file-text' },
+	media: { label: 'Audio & Video', icon: 'clapperboard' },
 	labs: { label: 'Experimental', icon: 'flask-conical' },
 } as const;
 

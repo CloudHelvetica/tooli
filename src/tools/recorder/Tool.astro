@@ -1,0 +1,761 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { BUBBLE_SIZES, CORNERS, COUNTDOWNS, FORMATS, MODES, QUALITIES } from './logic';
+
+const DEFAULT_MODE = 'screen-camera';
+---
+
+<div class="tool-stack">
+	<Notice id="unsupported" />
+
+	<section class="card flex flex-col gap-4 p-4" aria-labelledby="setup-title">
+		<h2 id="setup-title" class="sr-only">
+			What to record
+		</h2>
+		<fieldset class="flex flex-col gap-2">
+			<legend class="label mb-1.5">Record</legend>
+			<div class="grid grid-cols-2 gap-2 lg:grid-cols-4">
+				{Object.entries(MODES).map(([value, mode]) => (
+					<label class="flex cursor-pointer flex-col gap-1 rounded-lg border border-line p-3 transition-colors hover:border-accent/50 has-checked:border-accent has-checked:bg-accent-soft has-disabled:cursor-not-allowed has-disabled:opacity-50">
+						<span class="flex items-center gap-2 text-sm font-semibold">
+							<input
+								type="radio"
+								name="mode-choice"
+								value={value}
+								checked={value === DEFAULT_MODE}
+								class="accent-(--accent)"
+							/>
+							<Icon name={mode.icon} class="size-4 shrink-0" />
+							{mode.label}
+						</span>
+						<span class="text-xs text-muted">{mode.hint}</span>
+					</label>
+				))}
+			</div>
+			<input id="mode" type="hidden" value={DEFAULT_MODE} />
+		</fieldset>
+
+		<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+			<div id="camera-field">
+				<Select id="camera" label="Camera" options={[{ value: '', label: 'Default camera' }]} />
+			</div>
+			<Select
+				id="microphone"
+				label="Microphone"
+				value=""
+				options={[
+					{ value: 'none', label: 'No microphone' },
+					{ value: '', label: 'Default microphone' },
+				]}
+			/>
+			<div id="bubble-fields" class="grid grid-cols-2 gap-3">
+				<Select
+					id="corner"
+					label="Webcam corner"
+					value="bottom-right"
+					options={Object.entries(CORNERS).map(([value, label]) => ({ value, label }))}
+				/>
+				<Select
+					id="bubble"
+					label="Webcam size"
+					value="medium"
+					options={Object.entries(BUBBLE_SIZES).map(([value, label]) => ({ value, label }))}
+				/>
+			</div>
+			<Select
+				id="countdown"
+				label="Countdown"
+				value="3"
+				options={COUNTDOWNS.map((s) => ({ value: String(s), label: s ? `${s} seconds` : 'None' }))}
+			/>
+			<Select
+				id="format"
+				label="File format"
+				value="auto"
+				options={Object.entries(FORMATS).map(([value, label]) => ({ value, label }))}
+			/>
+			<Select
+				id="quality"
+				label="Quality"
+				value="standard"
+				options={Object.entries(QUALITIES).map(([value, label]) => ({ value, label }))}
+			/>
+		</div>
+		<div id="system-audio-field">
+			<Toggle
+				id="system-audio"
+				label="Record the sound of the screen or tab, where the browser offers it"
+				checked
+			/>
+		</div>
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+			<Button id="check" size="sm" icon="video">
+				Check camera and microphone
+			</Button>
+			<p id="format-note" class="text-sm text-muted"></p>
+		</div>
+	</section>
+
+	<section class="card flex flex-col gap-3 p-3 sm:p-4" aria-label="Recording">
+		<div
+			id="stage"
+			class="relative flex h-36 max-h-[65vh] items-center justify-center overflow-hidden rounded-lg bg-black"
+		>
+			<video id="live" muted playsinline class="h-full w-full object-contain" hidden></video>
+			<div id="stage-idle" class="flex flex-col items-center gap-2 px-4 text-center text-sm text-white/75">
+				{Object.entries(MODES).map(([value, mode]) => (
+					<span data-stage-icon={value} hidden={value !== DEFAULT_MODE}>
+						<Icon name={mode.icon} class="size-8" />
+					</span>
+				))}
+				<p id="stage-text">Press “Start recording” and choose what to share.</p>
+			</div>
+			<p
+				id="countdown-overlay"
+				class="absolute inset-0 flex items-center justify-center bg-black/50 text-7xl font-bold text-white tabular-nums"
+				aria-live="assertive"
+				hidden
+			></p>
+			<p
+				id="rec-badge"
+				class="absolute top-2 left-2 flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-xs font-semibold text-white"
+				hidden
+			>
+				<span id="rec-dot" class="size-2 rounded-full bg-red-500"></span>
+				<span id="rec-label">Recording</span>
+			</p>
+		</div>
+		<div id="meter-field" class="flex items-center gap-2" hidden>
+			<Icon name="mic" class="size-4 shrink-0 text-muted" />
+			<div
+				id="meter"
+				class="h-2 flex-1 overflow-hidden rounded-full bg-surface-2"
+				role="meter"
+				aria-label="Microphone level"
+				aria-valuemin="-60"
+				aria-valuemax="0"
+				aria-valuenow="-60"
+			>
+				<div id="meter-bar" class="h-full w-0 rounded-full bg-success transition-[width] duration-75"></div>
+			</div>
+		</div>
+		<div class="flex flex-wrap items-center gap-2">
+			<Button id="record" variant="primary" icon="circle-dot">
+				Start recording
+			</Button>
+			<Button id="pause" icon="pause" hidden>
+				<span id="pause-label">Pause</span>
+			</Button>
+			<Button id="stop" icon="square" hidden>
+				Stop
+			</Button>
+			<span
+				id="clock"
+				class="ml-1 font-mono text-lg font-semibold tabular-nums"
+				aria-label="Recorded time"
+				hidden
+			>
+				0:00
+			</span>
+			<span id="status" class="text-sm text-muted" role="status"></span>
+		</div>
+		<Notice id="error" />
+	</section>
+
+	<section id="result" class="card flex flex-col gap-3 p-4" aria-labelledby="result-title" hidden>
+		<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+			<h2 id="result-title" class="text-sm font-semibold">
+				Your recording
+			</h2>
+			<p id="result-size" class="text-sm font-medium tabular-nums"></p>
+		</div>
+		<p id="result-detail" class="text-sm text-muted"></p>
+		<video
+			id="result-video"
+			controls
+			playsinline
+			class="max-h-[60vh] w-full rounded-lg bg-black"
+			hidden
+		></video>
+		<audio id="result-audio" controls class="w-full" hidden></audio>
+		<p id="result-note" class="text-sm text-muted" hidden></p>
+		<div class="tool-row">
+			<Button id="download" variant="primary" icon="download">
+				Download
+			</Button>
+			<Button id="discard" icon="trash-2">
+				Delete and record again
+			</Button>
+		</div>
+	</section>
+
+	<Notice
+		id="privacy-note"
+		variant="info"
+		text="The recording is made and kept in this browser until you download it: nothing is uploaded. Leaving or reloading the page loses it, so the page asks first while you're recording or haven't downloaded it yet."
+	/>
+</div>
+
+<script>
+	import { $, checked, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { formatLength } from '~/lib/media-time';
+	import type { AudioMixer, Compositor } from './capture';
+	import {
+		AUDIO_BITRATE,
+		audioPlan,
+		bytesPerMinute,
+		chooseFormat,
+		describeError,
+		deviceChoices,
+		fileName,
+		formatClock,
+		level,
+		meterFraction,
+		MODES,
+		modeUnavailable,
+		smoothLevel,
+		Stopwatch,
+		videoBitrate,
+		type BubbleSize,
+		type Corner,
+		type FormatId,
+		type ModeId,
+		type QualityId,
+		type RecordingFormat,
+	} from './logic';
+
+	type Capture = typeof import('./capture');
+	type Finaliser = typeof import('./finalise');
+	let capture: Promise<Capture> | undefined;
+	const loadCapture = () => (capture ??= import('./capture'));
+
+	const support = {
+		display: typeof navigator.mediaDevices?.getDisplayMedia === 'function',
+		userMedia: typeof navigator.mediaDevices?.getUserMedia === 'function',
+		recorder: typeof MediaRecorder !== 'undefined',
+	};
+
+	type State = 'idle' | 'preparing' | 'countdown' | 'recording' | 'paused' | 'finishing' | 'done';
+	let state: State = 'idle';
+	const ACTIVE: State[] = ['preparing', 'countdown', 'recording', 'paused', 'finishing'];
+
+	/** Everything a recording holds on to, so it can all be released. */
+	interface Session {
+		streams: MediaStream[];
+		mixer: AudioMixer;
+		compositor: Compositor | null;
+		recorder: MediaRecorder | null;
+		chunks: Blob[];
+		format: RecordingFormat;
+		mode: ModeId;
+		watch: Stopwatch;
+		cancelCountdown: (() => void) | null;
+		stopped: Promise<void> | null;
+		reason: string;
+	}
+	let session: Session | null = null;
+	/** Camera and microphone opened by "Check camera and microphone", before recording. */
+	let preview: { streams: MediaStream[]; mixer: AudioMixer } | null = null;
+	let result: { blob: Blob; name: string; url: string; saved: boolean } | null = null;
+
+	const radios = () => [...document.querySelectorAll<HTMLInputElement>('input[name=mode-choice]')];
+	const mode = () => val('mode') as ModeId;
+
+	// ----- Setup -----
+
+	function chosenFormat(): RecordingFormat | null {
+		if (!support.recorder) return null;
+		return chooseFormat(val('format') as FormatId, MODES[mode()].video, (t) =>
+			MediaRecorder.isTypeSupported(t),
+		);
+	}
+
+	function showSetup(): void {
+		const m = MODES[mode()];
+		for (const radio of radios()) {
+			radio.checked = radio.value === mode();
+			radio.disabled = !!modeUnavailable(radio.value as ModeId, support) || ACTIVE.includes(state);
+		}
+		$('camera-field').hidden = !m.camera;
+		$('bubble-fields').hidden = !(m.camera && m.display);
+		$('system-audio-field').hidden = !m.display;
+		const none = $<HTMLSelectElement>('microphone').querySelector<HTMLOptionElement>('option[value=none]')!;
+		none.disabled = mode() === 'microphone';
+		if (none.disabled && val('microphone') === 'none') $<HTMLSelectElement>('microphone').value = '';
+		for (const icon of document.querySelectorAll<HTMLElement>('[data-stage-icon]')) {
+			icon.hidden = icon.dataset.stageIcon !== mode();
+		}
+		setVal(
+			'stage-text',
+			ACTIVE.includes(state)
+				? 'Recording sound only.'
+				: m.display
+					? 'Press “Start recording” and choose what to share.'
+					: m.video
+						? 'Press “Start recording” to record your camera.'
+						: 'Press “Start recording” to record your microphone.',
+		);
+		const format = chosenFormat();
+		const unavailable = modeUnavailable(mode(), support);
+		if (unavailable) showError(unavailable, 'unsupported');
+		else if (!format) showError("This browser can't record in any format this page knows.", 'unsupported');
+		else clearError('unsupported');
+		if (format) {
+			const quality = val('quality') as QualityId;
+			const [w, h] = m.display ? [1920, 1080] : [1280, 720];
+			const bits = (m.video ? videoBitrate(quality, w, h, 30) : 0) + AUDIO_BITRATE;
+			const perMinute = formatBytes(bytesPerMinute(bits));
+			setVal(
+				'format-note',
+				`Saves as ${format.label}, up to about ${perMinute} a minute.${format.note ? ` ${format.note}` : ''}`,
+			);
+		} else setVal('format-note', '');
+		$<HTMLButtonElement>('record').disabled = !!unavailable || !format;
+		$<HTMLButtonElement>('check').hidden = !support.userMedia || (!m.camera && val('microphone') === 'none');
+	}
+
+	for (const radio of radios()) {
+		radio.addEventListener('change', () => {
+			if (!radio.checked) return;
+			const input = $<HTMLInputElement>('mode');
+			input.value = radio.value;
+			input.dispatchEvent(new Event('change'));
+			stopPreview();
+			showSetup();
+		});
+	}
+	for (const id of ['format', 'quality', 'microphone']) on(id, 'change', () => showSetup());
+	for (const id of ['camera', 'microphone']) {
+		on(id, 'change', () => {
+			if (preview) void startPreview();
+		});
+	}
+	for (const id of ['corner', 'bubble']) {
+		on(id, 'change', () => {
+			if (session?.compositor) session.compositor.layout = layout();
+		});
+	}
+
+	const layout = () => ({ corner: val('corner') as Corner, size: val('bubble') as BubbleSize });
+
+	async function refreshDevices(): Promise<void> {
+		if (!navigator.mediaDevices?.enumerateDevices) return;
+		const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+		const fill = (
+			id: string,
+			kind: 'videoinput' | 'audioinput',
+			fixed: { value: string; label: string }[],
+		) => {
+			const select = $<HTMLSelectElement>(id);
+			const previous = select.value;
+			const choices = deviceChoices(devices, kind).filter((c) => c.value);
+			select.replaceChildren();
+			for (const choice of [...fixed, ...choices]) select.append(new Option(choice.label, choice.value));
+			select.value = [...select.options].some((o) => o.value === previous)
+				? previous
+				: (fixed.at(-1)?.value ?? '');
+		};
+		fill('camera', 'videoinput', [{ value: '', label: 'Default camera' }]);
+		fill('microphone', 'audioinput', [
+			{ value: 'none', label: 'No microphone' },
+			{ value: '', label: 'Default microphone' },
+		]);
+		showSetup();
+	}
+	navigator.mediaDevices?.addEventListener?.('devicechange', () => void refreshDevices());
+
+	// ----- Level meter -----
+
+	let meterLevel = -100;
+	let meterTime = 0;
+	function drawMeter(now: number): void {
+		const mixer = session?.mixer ?? preview?.mixer;
+		const samples = mixer?.samples();
+		$('meter-field').hidden = !samples;
+		if (samples) {
+			meterLevel = smoothLevel(meterLevel, level(samples).peak, now - meterTime);
+			const fraction = meterFraction(meterLevel);
+			const bar = $('meter-bar');
+			bar.style.width = `${Math.round(fraction * 100)}%`;
+			bar.classList.toggle('bg-danger', meterLevel > -1);
+			bar.classList.toggle('bg-success', meterLevel <= -1);
+			$('meter').setAttribute('aria-valuenow', String(Math.round(Math.max(-60, meterLevel))));
+		}
+		meterTime = now;
+		requestAnimationFrame(drawMeter);
+	}
+	requestAnimationFrame(drawMeter);
+
+	// ----- Preview before recording -----
+
+	function stopPreview(): void {
+		if (!preview) return;
+		for (const stream of preview.streams) for (const track of stream.getTracks()) track.stop();
+		preview.mixer.close();
+		preview = null;
+		if (state === 'idle' || state === 'done') showLive(null);
+	}
+
+	async function startPreview(): Promise<void> {
+		stopPreview();
+		clearError();
+		const lib = await loadCapture();
+		const mixer = new lib.AudioMixer();
+		const streams: MediaStream[] = [];
+		preview = { streams, mixer };
+		try {
+			if (MODES[mode()].camera) {
+				const camera = await lib.captureCamera(val('camera')).catch((err: Error) => {
+					throw new Error(describeError(err.name, 'camera'));
+				});
+				streams.push(camera);
+				showLive(camera);
+			}
+			if (val('microphone') !== 'none') {
+				const mic = await lib.captureMicrophone(val('microphone')).catch((err: Error) => {
+					throw new Error(describeError(err.name, 'microphone'));
+				});
+				streams.push(mic);
+				mixer.add(mic, true);
+			}
+			await refreshDevices();
+		} catch (err) {
+			stopPreview();
+			showError((err as Error).message);
+		}
+	}
+
+	on('check', 'click', () => void startPreview());
+
+	function showLive(stream: MediaStream | null): void {
+		const live = $<HTMLVideoElement>('live');
+		const video = stream?.getVideoTracks()[0];
+		live.srcObject = video ? new MediaStream([video]) : null;
+		live.hidden = !video;
+		$('stage-idle').hidden = !!video;
+		// A 16:9 frame for video; a short panel otherwise.
+		$('stage').classList.toggle('aspect-video', !!video);
+		$('stage').classList.toggle('h-36', !video);
+		if (video) void live.play().catch(() => {});
+	}
+
+	// ----- Recording -----
+
+	function setState(next: State): void {
+		state = next;
+		const active = ACTIVE.includes(next);
+		$('record').hidden = active;
+		$('pause').hidden = next !== 'recording' && next !== 'paused';
+		$('stop').hidden = !['countdown', 'recording', 'paused'].includes(next);
+		$('clock').hidden = !['recording', 'paused', 'finishing'].includes(next);
+		$('rec-badge').hidden = next !== 'recording' && next !== 'paused';
+		setVal('rec-label', next === 'paused' ? 'Paused' : 'Recording');
+		$('rec-dot').classList.toggle('animate-pulse', next === 'recording');
+		setVal('pause-label', next === 'paused' ? 'Resume' : 'Pause');
+		for (const id of ['camera', 'microphone', 'system-audio', 'countdown', 'format', 'quality', 'check']) {
+			$<HTMLInputElement>(id).disabled = active;
+		}
+		showSetup();
+	}
+
+	function release(current: Session): void {
+		current.cancelCountdown?.();
+		current.compositor?.stop();
+		for (const stream of current.streams) for (const track of stream.getTracks()) track.stop();
+		current.mixer.close();
+	}
+
+	function fail(message: string): void {
+		if (session) release(session);
+		session = null;
+		showLive(null);
+		setVal('status', '');
+		showError(message);
+		setState('idle');
+	}
+
+	let ticker: ReturnType<typeof setInterval> | undefined;
+	function tick(): void {
+		if (session) setVal('clock', formatClock(session.watch.elapsed(performance.now())));
+	}
+
+	function countdown(current: Session, seconds: number): Promise<boolean> {
+		return new Promise((resolve) => {
+			const overlay = $('countdown-overlay');
+			let left = seconds;
+			const show = () => {
+				overlay.textContent = String(left);
+				overlay.hidden = false;
+			};
+			const finish = (go: boolean) => {
+				clearInterval(timer);
+				overlay.hidden = true;
+				current.cancelCountdown = null;
+				resolve(go);
+			};
+			current.cancelCountdown = () => finish(false);
+			show();
+			const timer = setInterval(() => {
+				left--;
+				if (left <= 0) finish(true);
+				else show();
+			}, 1000);
+		});
+	}
+
+	on('record', 'click', async () => {
+		if (state !== 'idle' && state !== 'done') return;
+		if (
+			result &&
+			!result.saved &&
+			!confirm('Delete the recording you haven’t downloaded, and record a new one?')
+		)
+			return;
+		const recordingMode = mode();
+		const format = chosenFormat();
+		if (!format) return;
+		clearError();
+		discardResult();
+		stopPreview();
+		const lib = await loadCapture();
+		// Made during the click, so the browser lets it run.
+		const mixer = new lib.AudioMixer();
+		const current: Session = {
+			streams: [],
+			mixer,
+			compositor: null,
+			recorder: null,
+			chunks: [],
+			format,
+			mode: recordingMode,
+			watch: new Stopwatch(),
+			cancelCountdown: null,
+			stopped: null,
+			reason: '',
+		};
+		session = current;
+		setState('preparing');
+		const m = MODES[recordingMode];
+		let display: MediaStream | null = null;
+		let camera: MediaStream | null = null;
+		let mic: MediaStream | null = null;
+		try {
+			if (m.display) {
+				setVal('status', 'Choose what to share…');
+				display = await lib.captureDisplay(checked('system-audio')).catch((err: Error) => {
+					throw new Error(describeError(err.name, 'screen'));
+				});
+				current.streams.push(display);
+			}
+			if (m.camera) {
+				setVal('status', 'Waiting for the camera…');
+				camera = await lib.captureCamera(val('camera')).catch((err: Error) => {
+					throw new Error(describeError(err.name, 'camera'));
+				});
+				current.streams.push(camera);
+			}
+			const sound = audioPlan(
+				recordingMode,
+				{ microphone: val('microphone') !== 'none', systemAudio: checked('system-audio') },
+				!!display?.getAudioTracks().length,
+			);
+			if (sound.microphone) {
+				setVal('status', 'Waiting for the microphone…');
+				mic = await lib
+					.captureMicrophone(val('microphone') === 'none' ? '' : val('microphone'))
+					.catch((err: Error) => {
+						throw new Error(describeError(err.name, 'microphone'));
+					});
+				current.streams.push(mic);
+			}
+			if (session !== current) return;
+			if (sound.system && display) mixer.add(display);
+			if (mic) mixer.add(mic, true);
+
+			let video: MediaStreamTrack | null = null;
+			if (display && camera) {
+				current.compositor = await lib.Compositor.create(display, camera, layout());
+				video = current.compositor.stream.getVideoTracks()[0] ?? null;
+			} else {
+				video = (display ?? camera)?.getVideoTracks()[0] ?? null;
+			}
+			const tracks = [video, mixer.track].filter((t): t is MediaStreamTrack => !!t);
+			if (!tracks.length) throw new Error('There is nothing to record.');
+			const stream = new MediaStream(tracks);
+			showLive(video ? stream : null);
+			void refreshDevices();
+
+			// Stop when the person ends sharing from the browser's own bar.
+			display?.getVideoTracks()[0]?.addEventListener('ended', () => {
+				if (session === current) void stop('Screen sharing ended, so the recording stopped.');
+			});
+
+			const seconds = Number(val('countdown')) || 0;
+			if (seconds > 0) {
+				setState('countdown');
+				setVal('status', 'Get ready…');
+				if (!(await countdown(current, seconds))) return;
+			}
+			if (session !== current) return;
+
+			const settings = video?.getSettings();
+			const recorder = new MediaRecorder(stream, {
+				mimeType: format.mimeType,
+				videoBitsPerSecond: video
+					? videoBitrate(
+							val('quality') as QualityId,
+							settings?.width || 1280,
+							settings?.height || 720,
+							settings?.frameRate || 30,
+						)
+					: undefined,
+				audioBitsPerSecond: AUDIO_BITRATE,
+			});
+			current.recorder = recorder;
+			current.stopped = new Promise((resolve) => recorder.addEventListener('stop', () => resolve()));
+			recorder.addEventListener('dataavailable', (event) => {
+				if (event.data.size) current.chunks.push(event.data);
+			});
+			recorder.addEventListener('error', () => {
+				if (session === current)
+					void stop('The browser stopped recording because of an error. What was recorded so far is kept.');
+			});
+			recorder.start(1000);
+			current.watch.start(performance.now());
+			setVal('clock', '0:00');
+			clearInterval(ticker);
+			ticker = setInterval(tick, 250);
+			setVal('status', '');
+			setState('recording');
+		} catch (err) {
+			if (session === current) fail((err as Error).message);
+		}
+	});
+
+	on('pause', 'click', () => {
+		const current = session;
+		if (!current?.recorder) return;
+		if (state === 'recording') {
+			current.recorder.pause();
+			current.watch.pause(performance.now());
+			setState('paused');
+		} else if (state === 'paused') {
+			current.recorder.resume();
+			current.watch.resume(performance.now());
+			setState('recording');
+		}
+		tick();
+	});
+
+	on('stop', 'click', () => void stop(''));
+
+	async function stop(reason: string): Promise<void> {
+		const current = session;
+		if (!current) return;
+		if (!current.recorder) {
+			// Still counting down or asking for permission: cancel.
+			release(current);
+			session = null;
+			showLive(null);
+			setVal('status', reason || 'Cancelled.');
+			setState('idle');
+			return;
+		}
+		if (state === 'finishing') return;
+		current.watch.pause(performance.now());
+		tick();
+		setState('finishing');
+		setVal('status', 'Finishing the file…');
+		if (current.recorder.state !== 'inactive') current.recorder.stop();
+		await current.stopped;
+		clearInterval(ticker);
+		release(current);
+		showLive(null);
+		const recorded = new Blob(current.chunks, { type: current.recorder.mimeType || current.format.mimeType });
+		session = null;
+		if (!recorded.size) {
+			fail('Nothing was recorded. Try again, and allow the browser to share or use the devices.');
+			return;
+		}
+		let finished: Awaited<ReturnType<Finaliser['finalise']>>;
+		try {
+			const { finalise } = await import('./finalise');
+			finished = await finalise(recorded, current.format.mimeType || recorded.type);
+		} catch {
+			finished = { blob: recorded, duration: null, tidied: false };
+		}
+		showResult(current, finished, reason);
+		setVal('status', '');
+		setState('done');
+	}
+
+	function showResult(
+		current: Session,
+		finished: { blob: Blob; duration: number | null; tidied: boolean },
+		reason: string,
+	): void {
+		const name = fileName(new Date(), current.format.extension);
+		const url = URL.createObjectURL(finished.blob);
+		result = { blob: finished.blob, name, url, saved: false };
+		setVal('result-size', formatBytes(finished.blob.size));
+		const length = finished.duration ?? current.watch.elapsed(performance.now()) / 1000;
+		setVal('result-detail', `${name} · ${formatLength(length)} · ${current.format.label}`);
+		const isVideo = MODES[current.mode].video;
+		const player = $<HTMLMediaElement>(isVideo ? 'result-video' : 'result-audio');
+		$('result-video').hidden = !isVideo;
+		$('result-audio').hidden = isVideo;
+		player.src = url;
+		const notes = [
+			reason,
+			finished.tidied ? '' : 'Some players may not show this recording’s length.',
+		].filter(Boolean);
+		setVal('result-note', notes.join(' '));
+		$('result-note').hidden = !notes.length;
+		$('result').hidden = false;
+	}
+
+	function discardResult(): void {
+		if (!result) return;
+		URL.revokeObjectURL(result.url);
+		result = null;
+		for (const id of ['result-video', 'result-audio']) {
+			const el = $<HTMLMediaElement>(id);
+			el.removeAttribute('src');
+			el.load();
+		}
+		$('result').hidden = true;
+	}
+
+	on('download', 'click', () => {
+		if (!result) return;
+		download(result.name, result.blob);
+		result.saved = true;
+	});
+
+	on('discard', 'click', () => {
+		if (result && !result.saved && !confirm('Delete this recording without downloading it?')) return;
+		discardResult();
+		setState('idle');
+	});
+
+	// Leaving the page would lose the recording: ask first.
+	window.addEventListener('beforeunload', (event) => {
+		if (ACTIVE.includes(state) || (result && !result.saved)) {
+			event.preventDefault();
+			// Older browsers only ask when returnValue is set.
+			(event as { returnValue: unknown }).returnValue = '';
+		}
+	});
+
+	persist('recorder', ['mode', 'system-audio', 'corner', 'bubble', 'countdown', 'format', 'quality']);
+	if (modeUnavailable(mode(), support) && !modeUnavailable('camera', support))
+		$<HTMLInputElement>('mode').value = 'camera';
+	if (!(val('mode') in MODES)) $<HTMLInputElement>('mode').value = 'screen-camera';
+	showSetup();
+	void refreshDevices();
+</script>
