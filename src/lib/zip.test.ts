@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { concatBytes, crc32, createZip } from './zip';
+import { concatBytes, crc32, crc32Blob, createZip, createZipBlob } from './zip';
 
 const text = (s: string) => new TextEncoder().encode(s);
 
@@ -62,6 +62,30 @@ describe('createZip', () => {
 
 	it('makes a valid empty archive', () => {
 		expect(createZip([])).toHaveLength(22);
+	});
+});
+
+describe('createZipBlob', () => {
+	const date = new Date(2024, 4, 17, 13, 45, 30);
+	const big = new Uint8Array(300_000).map((_, i) => (i * 7) & 0xff);
+
+	it('writes the same archive as createZip, from Blobs', async () => {
+		const entries = [
+			{ name: 'a.txt', data: text('hello'), date },
+			{ name: 'big.bin', data: big, date },
+		];
+		const fractions: number[] = [];
+		const blob = await createZipBlob(
+			entries.map((e) => ({ ...e, data: new Blob([e.data]) })),
+			(f) => fractions.push(f),
+		);
+		expect(blob.type).toBe('application/zip');
+		expect(new Uint8Array(await blob.arrayBuffer())).toEqual(createZip(entries));
+		expect(fractions.at(-1)).toBe(1);
+	});
+
+	it('computes a Blob’s CRC in chunks', async () => {
+		expect(await crc32Blob(new Blob([big]))).toBe(crc32(big));
 	});
 });
 

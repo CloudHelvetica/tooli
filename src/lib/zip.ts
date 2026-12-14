@@ -39,6 +39,65 @@ function dosDateTime(date: Date): { time: number; day: number } {
 	};
 }
 
+interface Header {
+	name: Uint8Array;
+	crc: number;
+	size: number;
+	date: Date;
+}
+
+/** The local header and central directory record of a stored (uncompressed) entry. */
+function headers(
+	{ name, crc, size, date }: Header,
+	offset: number,
+): { local: Uint8Array; central: Uint8Array } {
+	if (size > MAX_32 || offset > MAX_32) throw new Error('The ZIP would be larger than 4 GB.');
+	const { time, day } = dosDateTime(date);
+
+	const local = new Uint8Array(30 + name.length);
+	const lv = new DataView(local.buffer);
+	lv.setUint32(0, 0x04034b50, true);
+	lv.setUint16(4, 20, true); // version needed
+	lv.setUint16(6, 0x0800, true); // UTF-8 names
+	lv.setUint16(8, 0, true); // stored
+	lv.setUint16(10, time, true);
+	lv.setUint16(12, day, true);
+	lv.setUint32(14, crc, true);
+	lv.setUint32(18, size, true);
+	lv.setUint32(22, size, true);
+	lv.setUint16(26, name.length, true);
+	local.set(name, 30);
+
+	const central = new Uint8Array(46 + name.length);
+	const cv = new DataView(central.buffer);
+	cv.setUint32(0, 0x02014b50, true);
+	cv.setUint16(4, 20, true); // version made by
+	cv.setUint16(6, 20, true); // version needed
+	cv.setUint16(8, 0x0800, true);
+	cv.setUint16(10, 0, true);
+	cv.setUint16(12, time, true);
+	cv.setUint16(14, day, true);
+	cv.setUint32(16, crc, true);
+	cv.setUint32(20, size, true);
+	cv.setUint32(24, size, true);
+	cv.setUint16(28, name.length, true);
+	cv.setUint32(42, offset, true);
+	central.set(name, 46);
+	return { local, central };
+}
+
+function endRecord(count: number, centralSize: number, offset: number): Uint8Array {
+	if (offset + centralSize > MAX_32) throw new Error('The ZIP would be larger than 4 GB.');
+	const end = new Uint8Array(22);
+	const ev = new DataView(end.buffer);
+	ev.setUint32(0, 0x06054b50, true);
+	ev.setUint16(8, count, true);
+	ev.setUint16(10, count, true);
+	ev.setUint32(12, centralSize, true);
+	ev.setUint32(16, offset, true);
+	return end;
+}
+
 /** Build a ZIP archive (store method, UTF-8 names, no ZIP64). */
 export function createZip(entries: ZipEntry[]): Uint8Array {
 	if (entries.length > 0xffff) throw new Error('Too many files for one ZIP (limit: 65,535).');
@@ -49,58 +108,79 @@ export function createZip(entries: ZipEntry[]): Uint8Array {
 	let offset = 0;
 
 	for (const entry of entries) {
-		const name = encoder.encode(entry.name);
-		const { time, day } = dosDateTime(entry.date ?? now);
-		const crc = crc32(entry.data);
-		const size = entry.data.length;
-		if (size > MAX_32 || offset > MAX_32) throw new Error('The ZIP would be larger than 4 GB.');
-
-		const local = new Uint8Array(30 + name.length);
-		const lv = new DataView(local.buffer);
-		lv.setUint32(0, 0x04034b50, true);
-		lv.setUint16(4, 20, true); // version needed
-		lv.setUint16(6, 0x0800, true); // UTF-8 names
-		lv.setUint16(8, 0, true); // stored
-		lv.setUint16(10, time, true);
-		lv.setUint16(12, day, true);
-		lv.setUint32(14, crc, true);
-		lv.setUint32(18, size, true);
-		lv.setUint32(22, size, true);
-		lv.setUint16(26, name.length, true);
-		local.set(name, 30);
-
-		const central = new Uint8Array(46 + name.length);
-		const cv = new DataView(central.buffer);
-		cv.setUint32(0, 0x02014b50, true);
-		cv.setUint16(4, 20, true); // version made by
-		cv.setUint16(6, 20, true); // version needed
-		cv.setUint16(8, 0x0800, true);
-		cv.setUint16(10, 0, true);
-		cv.setUint16(12, time, true);
-		cv.setUint16(14, day, true);
-		cv.setUint32(16, crc, true);
-		cv.setUint32(20, size, true);
-		cv.setUint32(24, size, true);
-		cv.setUint16(28, name.length, true);
-		cv.setUint32(42, offset, true);
-		central.set(name, 46);
-
+		const { local, central } = headers(
+			{
+				name: encoder.encode(entry.name),
+				crc: crc32(entry.data),
+				size: entry.data.length,
+				date: entry.date ?? now,
+			},
+			offset,
+		);
 		locals.push(local, entry.data);
 		centrals.push(central);
-		offset += local.length + size;
+		offset += local.length + entry.data.length;
 	}
 
 	const centralSize = centrals.reduce((sum, c) => sum + c.length, 0);
-	if (offset + centralSize > MAX_32) throw new Error('The ZIP would be larger than 4 GB.');
-	const end = new Uint8Array(22);
-	const ev = new DataView(end.buffer);
-	ev.setUint32(0, 0x06054b50, true);
-	ev.setUint16(8, entries.length, true);
-	ev.setUint16(10, entries.length, true);
-	ev.setUint32(12, centralSize, true);
-	ev.setUint32(16, offset, true);
+	return concatBytes([...locals, ...centrals, endRecord(entries.length, centralSize, offset)]);
+}
 
-	return concatBytes([...locals, ...centrals, end]);
+export interface ZipBlobEntry {
+	name: string;
+	data: Blob;
+	date?: Date;
+}
+
+/** CRC-32 of a Blob, read in chunks. */
+export async function crc32Blob(blob: Blob, onChunk?: (bytes: number) => void): Promise<number> {
+	let crc = 0;
+	const reader = blob.stream().getReader();
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) return crc;
+		crc = crc32(value, crc);
+		onChunk?.(value.length);
+	}
+}
+
+/**
+ * Like `createZip`, for files too large to hold in memory: each Blob is read once in chunks for its
+ * CRC, and the archive is assembled as a Blob that refers to the files rather than copying them.
+ * `onProgress` receives the share of bytes read so far (0–1).
+ */
+export async function createZipBlob(
+	entries: ZipBlobEntry[],
+	onProgress?: (fraction: number) => void,
+): Promise<Blob> {
+	if (entries.length > 0xffff) throw new Error('Too many files for one ZIP (limit: 65,535).');
+	const encoder = new TextEncoder();
+	const now = new Date();
+	const total = entries.reduce((sum, e) => sum + e.data.size, 0);
+	const parts: BlobPart[] = [];
+	const centrals: Uint8Array[] = [];
+	let offset = 0;
+	let read = 0;
+
+	for (const entry of entries) {
+		const crc = await crc32Blob(entry.data, (bytes) => {
+			read += bytes;
+			onProgress?.(total ? read / total : 1);
+		});
+		const { local, central } = headers(
+			{ name: encoder.encode(entry.name), crc, size: entry.data.size, date: entry.date ?? now },
+			offset,
+		);
+		parts.push(local as Uint8Array<ArrayBuffer>, entry.data);
+		centrals.push(central);
+		offset += local.length + entry.data.size;
+	}
+
+	const centralSize = centrals.reduce((sum, c) => sum + c.length, 0);
+	const end = endRecord(entries.length, centralSize, offset);
+	return new Blob([...parts, ...(centrals as Uint8Array<ArrayBuffer>[]), end as Uint8Array<ArrayBuffer>], {
+		type: 'application/zip',
+	});
 }
 
 /** Join byte arrays into one. */

@@ -173,6 +173,10 @@ describe('readZip and extract', () => {
 		expect(zip.items[0]!.modified).toEqual(new Date(2025, 0, 2, 3, 4, 6));
 		expect(zip.warnings).toEqual([]);
 		expect(await extract(source, zip.items[1]!)).toEqual(new Uint8Array([0, 1, 2, 255]));
+		// Each item carries its flags and raw central directory record, for rewriting.
+		const centralStart = new DataView(bytes.buffer).getUint32(bytes.length - 22 + 16, true);
+		expect(zip.items[0]!.flags).toBe(0x0800);
+		expect(zip.items[0]!.record).toEqual(bytes.subarray(centralStart, centralStart + 46 + 5));
 	});
 
 	it('reads ZIP64 archives, a comment and data prepended to the archive', async () => {
