@@ -1,0 +1,813 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+
+const modes = [
+	{ mode: 'crop', icon: 'crop', label: 'Crop' },
+	{ mode: 'box', icon: 'square', label: 'Box' },
+	{ mode: 'pixelate', icon: 'grid-3x3', label: 'Pixelate' },
+	{ mode: 'blur', icon: 'droplet', label: 'Blur' },
+];
+const pressed =
+	'aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent aria-pressed:hover:bg-accent-soft';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept="image/*,.heic,.heif"
+		label="Choose an image"
+		hint="or drop it, or paste a screenshot, anywhere on this page"
+	/>
+	<Notice />
+	<p id="loading" class="text-sm text-muted" hidden></p>
+
+	<section id="editor" class="flex flex-col gap-3" hidden>
+		<div class="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Editing tools">
+			<div class="flex flex-wrap gap-1.5" role="group" aria-label="What dragging does">
+				{modes.map(({ mode, icon, label }) => (
+					<Button data-mode={mode} icon={icon} aria-pressed="false" class={pressed}>
+						{label}
+					</Button>
+				))}
+			</div>
+			<label class="flex items-center gap-2 text-sm">
+				<span class="text-muted">Colour</span>
+				<select id="color" class="input h-9 w-28 py-1">
+					<option value="#000000">Black</option>
+					<option value="#ffffff">White</option>
+					<option value="#808080">Grey</option>
+				</select>
+			</label>
+			<span class="flex-1"></span>
+			<Button id="add" variant="ghost" icon="plus" title="Add an area in the middle (keyboard: Enter)">
+				Add area
+			</Button>
+			<Button
+				id="undo"
+				variant="ghost"
+				icon="undo-2"
+				class="btn-icon"
+				title="Undo (Ctrl+Z)"
+				aria-label="Undo"
+			/>
+			<Button
+				id="redo"
+				variant="ghost"
+				icon="redo-2"
+				class="btn-icon"
+				title="Redo (Ctrl+Shift+Z)"
+				aria-label="Redo"
+			/>
+			<Button id="reset" variant="ghost" icon="rotate-ccw">
+				Reset
+			</Button>
+		</div>
+		<div class="flex flex-col gap-0.5 text-xs text-muted">
+			<p id="help"></p>
+			<p id="keyboard-help">
+				Keyboard: Enter adds an area; arrows move it (Shift: 10 px), Alt + arrows resize it, Delete removes
+				it.
+			</p>
+		</div>
+
+		<div id="stage" class="card flex justify-center overflow-hidden bg-surface-2 p-2">
+			<canvas
+				id="canvas"
+				tabindex="0"
+				class="block touch-none select-none rounded-sm outline-offset-4"
+				role="application"
+				aria-roledescription="image editor"
+				aria-label="Image editor. Drag to draw an area. With an area selected: arrow keys move it, Alt and arrow keys resize it, Delete removes it. Enter adds an area."
+				aria-describedby="help keyboard-help"
+			></canvas>
+		</div>
+
+		<div class="tool-row" id="selection">
+			<Select id="area" label="Selected area" options={[{ value: '', label: 'None' }]} class="w-44" />
+			<Input id="sel-x" label="X" type="number" min="0" inputmode="numeric" class="w-24" />
+			<Input id="sel-y" label="Y" type="number" min="0" inputmode="numeric" class="w-24" />
+			<Input id="sel-w" label="Width" type="number" min="1" inputmode="numeric" class="w-24" />
+			<Input id="sel-h" label="Height" type="number" min="1" inputmode="numeric" class="w-24" />
+			<Select
+				id="sel-effect"
+				label="Effect"
+				options={[
+					{ value: 'box', label: 'Solid box' },
+					{ value: 'pixelate', label: 'Pixelate' },
+					{ value: 'blur', label: 'Blur' },
+				]}
+				class="w-32"
+			/>
+			<Button id="sel-delete" icon="trash-2">
+				Remove
+			</Button>
+		</div>
+
+		<p class="flex items-start gap-2 text-xs text-muted">
+			<Icon name="info" class="size-3.5 mt-0.5 shrink-0" />
+			<span>
+				Blur and pixelation can sometimes be reversed for text, so use solid boxes for passwords, names and
+				numbers. The saved image holds only pixels: no EXIF, location or other metadata.
+			</span>
+		</p>
+
+		<div class="tool-row border-t border-line pt-4">
+			<Select
+				id="format"
+				label="Save as"
+				value="png"
+				options={[
+					{ value: 'png', label: 'PNG (sharp text)' },
+					{ value: 'jpeg', label: 'JPEG (photos)' },
+					{ value: 'webp', label: 'WebP' },
+				]}
+				class="w-44"
+			/>
+			<div class="flex w-48 flex-col gap-1.5">
+				<div class="flex items-center justify-between">
+					<label class="label" for="quality">
+						Quality
+					</label>
+					<output id="quality-value" for="quality" class="text-xs font-semibold tabular-nums">
+						90%
+					</output>
+				</div>
+				<input
+					id="quality"
+					type="range"
+					min="1"
+					max="100"
+					step="1"
+					value="90"
+					class="h-9 w-full accent-(--accent)"
+				/>
+			</div>
+			<Button id="save" variant="primary" icon="download">
+				Download
+			</Button>
+			<Button id="copy" icon="copy" hidden>
+				Copy image
+			</Button>
+			<p id="output-size" class="h-9 content-center text-sm text-muted"></p>
+		</div>
+	</section>
+</div>
+
+<script>
+	import { $, clearError, download, on, persist, setVal, showError, toast, val } from '~/lib/dom';
+	import { onFiles, readBytes } from '~/lib/files';
+	import { decodeHeic } from '~/lib/heic';
+	import { isHeic } from '~/lib/heif';
+	import { encodeCanvas, type OutputFormat } from '~/lib/image-encode';
+	import {
+		blurFactor,
+		centredRect,
+		clampRect,
+		contains,
+		CURSORS,
+		History,
+		hitHandle,
+		moveRect,
+		nudge,
+		outputArea,
+		outputName,
+		pixelBlock,
+		rectFromPoints,
+		resizeRect,
+		type EditState,
+		type Effect,
+		type Handle,
+		type Point,
+		type Rect,
+		type Region,
+		type Size,
+	} from './logic';
+
+	type Mode = 'crop' | Effect;
+	type Target = { kind: 'crop' } | { kind: 'region'; id: number };
+	type Drag =
+		| { type: 'draw'; start: Point; rect: Rect }
+		| { type: 'move'; start: Point; origin: Rect; target: Target; moved: boolean }
+		| { type: 'resize'; handle: Handle; origin: Rect; target: Target };
+
+	const HELP: Record<Mode, string> = {
+		crop: 'Drag to choose the part to keep. Drag inside it to move it, or its edges to resize it.',
+		box: 'Drag over anything you want to hide: it is covered with a solid box.',
+		pixelate: 'Drag over an area to pixelate it.',
+		blur: 'Drag over an area to blur it.',
+	};
+	const EFFECT_NAMES: Record<Effect, string> = { box: 'Box', pixelate: 'Pixelate', blur: 'Blur' };
+	const EMPTY: EditState = { crop: null, regions: [] };
+
+	const canvas = $<HTMLCanvasElement>('canvas');
+	const ctx = canvas.getContext('2d')!;
+	const working = document.createElement('canvas');
+	const workingCtx = working.getContext('2d')!;
+
+	let image: { bitmap: ImageBitmap; name: string; size: Size } | null = null;
+	let history = new History<EditState>(EMPTY);
+	/** An edit in progress (dragging, typing), shown but not yet in the history. */
+	let live: EditState | null = null;
+	let selection: Target | null = null;
+	let mode: Mode = 'box';
+	let drag: Drag | null = null;
+	let nextId = 1;
+	let scale = 1;
+	let workingKey = '';
+	let frame = 0;
+
+	const state = () => live ?? history.current;
+
+	// ---- Rendering --------------------------------------------------------
+
+	/** Shrink `rect` of `source` to `width` × `height` in halving steps, which averages like a box filter. */
+	function shrink(source: CanvasImageSource, rect: Rect, width: number, height: number): HTMLCanvasElement {
+		let from: CanvasImageSource = source;
+		let { x, y, w, h } = rect;
+		let out: HTMLCanvasElement;
+		do {
+			const nw = Math.max(width, Math.ceil(w / 2));
+			const nh = Math.max(height, Math.ceil(h / 2));
+			out = document.createElement('canvas');
+			out.width = nw;
+			out.height = nh;
+			const c = out.getContext('2d')!;
+			c.imageSmoothingQuality = 'high';
+			c.drawImage(from, x, y, w, h, 0, 0, nw, nh);
+			from = out;
+			x = y = 0;
+			w = nw;
+			h = nh;
+		} while (w > width || h > height);
+		return out;
+	}
+
+	function applyEffect(region: Region, size: Size): void {
+		const { x, y, w, h } = region.rect;
+		if (w < 1 || h < 1) return;
+		const c = workingCtx;
+		if (region.effect === 'box') {
+			c.fillStyle = region.color;
+			c.fillRect(x, y, w, h);
+			return;
+		}
+		const factor = region.effect === 'pixelate' ? pixelBlock(size) : blurFactor(size);
+		const sw = Math.max(1, Math.round(w / factor));
+		const sh = Math.max(1, Math.round(h / factor));
+		let small = shrink(working, region.rect, sw, sh);
+		let cw = sw;
+		let ch = sh;
+		if (region.effect === 'blur') {
+			// Grow back in doubling steps: each bilinear step smooths the blocks away.
+			while (cw * 2 < w || ch * 2 < h) {
+				const nw = Math.min(w, cw * 2);
+				const nh = Math.min(h, ch * 2);
+				const next = document.createElement('canvas');
+				next.width = nw;
+				next.height = nh;
+				const nc = next.getContext('2d')!;
+				nc.imageSmoothingQuality = 'high';
+				nc.drawImage(small, 0, 0, cw, ch, 0, 0, nw, nh);
+				small = next;
+				cw = nw;
+				ch = nh;
+			}
+		}
+		// Clear first: semi-transparent result pixels must not let the original show through.
+		c.clearRect(x, y, w, h);
+		c.imageSmoothingEnabled = region.effect === 'blur';
+		c.imageSmoothingQuality = 'high';
+		c.drawImage(small, 0, 0, cw, ch, x, y, w, h);
+		c.imageSmoothingEnabled = true;
+	}
+
+	/** Redraw the full-size image with the redactions, if they changed. */
+	function renderWorking(regions: Region[]): void {
+		if (!image) return;
+		const key = JSON.stringify(regions);
+		if (key === workingKey) return;
+		workingKey = key;
+		workingCtx.clearRect(0, 0, working.width, working.height);
+		workingCtx.drawImage(image.bitmap, 0, 0);
+		for (const region of regions) applyEffect(region, image.size);
+	}
+
+	const accent = () =>
+		getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#5b5bd6';
+
+	function rectOf(s: EditState, target: Target | null): Rect | null {
+		if (!target) return null;
+		if (target.kind === 'crop') return s.crop;
+		return s.regions.find((r) => r.id === target.id)?.rect ?? null;
+	}
+
+	function handlePoints(r: Rect): [Handle, Point][] {
+		const cx = r.x + r.w / 2;
+		const cy = r.y + r.h / 2;
+		return [
+			['nw', { x: r.x, y: r.y }],
+			['n', { x: cx, y: r.y }],
+			['ne', { x: r.x + r.w, y: r.y }],
+			['e', { x: r.x + r.w, y: cy }],
+			['se', { x: r.x + r.w, y: r.y + r.h }],
+			['s', { x: cx, y: r.y + r.h }],
+			['sw', { x: r.x, y: r.y + r.h }],
+			['w', { x: r.x, y: cy }],
+		];
+	}
+
+	function draw(): void {
+		frame = 0;
+		if (!image) return;
+		const s = state();
+		renderWorking(s.regions);
+		const { width, height } = image.size;
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.clearRect(0, 0, canvas.width, canvas.height);
+		ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+		ctx.imageSmoothingQuality = 'high';
+		ctx.drawImage(working, 0, 0);
+		const px = 1 / scale; // one screen pixel, in image pixels
+		const color = accent();
+
+		if (s.crop) {
+			const { x, y, w, h } = s.crop;
+			ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+			ctx.beginPath();
+			ctx.rect(0, 0, width, height);
+			ctx.rect(x, y, w, h);
+			ctx.fill('evenodd');
+			ctx.setLineDash([6 * px, 4 * px]);
+			ctx.lineWidth = 1.5 * px;
+			ctx.strokeStyle = '#fff';
+			ctx.strokeRect(x, y, w, h);
+			ctx.setLineDash([]);
+		}
+		for (const region of s.regions) {
+			const selected = selection?.kind === 'region' && selection.id === region.id;
+			ctx.lineWidth = (selected ? 2 : 1) * px;
+			ctx.strokeStyle = selected ? color : 'rgba(127, 127, 127, 0.8)';
+			const { x, y, w, h } = region.rect;
+			ctx.strokeRect(x, y, w, h);
+		}
+		const selected = rectOf(s, selection);
+		if (selected && !drag) {
+			const size = 8 * px;
+			ctx.fillStyle = '#fff';
+			ctx.strokeStyle = color;
+			ctx.lineWidth = 1.5 * px;
+			for (const [, p] of handlePoints(selected)) {
+				ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
+				ctx.strokeRect(p.x - size / 2, p.y - size / 2, size, size);
+			}
+		}
+	}
+
+	function schedule(): void {
+		frame ||= requestAnimationFrame(draw);
+	}
+
+	function layout(): void {
+		if (!image) return;
+		const stage = $('stage');
+		const styles = getComputedStyle(stage);
+		const maxWidth = stage.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight);
+		const maxHeight = Math.max(240, window.innerHeight * 0.7);
+		const { width, height } = image.size;
+		scale = Math.min(1, maxWidth / width, maxHeight / height);
+		const cssWidth = Math.max(1, Math.round(width * scale));
+		const cssHeight = Math.max(1, Math.round(height * scale));
+		canvas.style.width = `${cssWidth}px`;
+		canvas.style.height = `${cssHeight}px`;
+		const dpr = window.devicePixelRatio || 1;
+		canvas.width = Math.max(1, Math.round(cssWidth * dpr));
+		canvas.height = Math.max(1, Math.round(cssHeight * dpr));
+		draw();
+	}
+
+	// ---- State changes ----------------------------------------------------
+
+	function commit(next: EditState): void {
+		live = null;
+		if (JSON.stringify(next) !== JSON.stringify(history.current)) history.push(next);
+		sync();
+	}
+
+	function withRect(s: EditState, target: Target, rect: Rect): EditState {
+		if (target.kind === 'crop') return { ...s, crop: rect };
+		return { ...s, regions: s.regions.map((r) => (r.id === target.id ? { ...r, rect } : r)) };
+	}
+
+	function addArea(rect: Rect): void {
+		const s = history.current;
+		if (mode === 'crop') {
+			selection = { kind: 'crop' };
+			commit({ ...s, crop: rect });
+		} else {
+			const region: Region = { id: nextId++, effect: mode, rect, color: val('color') };
+			selection = { kind: 'region', id: region.id };
+			commit({ ...s, regions: [...s.regions, region] });
+		}
+	}
+
+	function removeSelected(): void {
+		if (!selection) return;
+		const s = history.current;
+		const target = selection;
+		selection = null;
+		if (target.kind === 'crop') commit({ ...s, crop: null });
+		else commit({ ...s, regions: s.regions.filter((r) => r.id !== target.id) });
+	}
+
+	function setMode(next: Mode): void {
+		mode = next;
+		// Keep the selection only if it belongs to this mode.
+		if (selection && (selection.kind === 'crop') !== (mode === 'crop')) selection = null;
+		sync();
+	}
+
+	/** Bring the controls in line with the state. */
+	function sync(): void {
+		for (const button of document.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
+			button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+		}
+		setVal('help', HELP[mode]);
+		$<HTMLButtonElement>('undo').disabled = !history.canUndo;
+		$<HTMLButtonElement>('redo').disabled = !history.canRedo;
+		const s = history.current;
+		$<HTMLButtonElement>('reset').disabled = !s.crop && !s.regions.length;
+
+		// The area picker lists every area, so keyboard users can reach each one.
+		const area = $<HTMLSelectElement>('area');
+		const options: [string, string][] = [['', 'None']];
+		if (s.crop) options.push(['crop', 'Crop']);
+		s.regions.forEach((r, n) => options.push([`r${r.id}`, `Area ${n + 1} · ${EFFECT_NAMES[r.effect]}`]));
+		area.replaceChildren(
+			...options.map(([value, label]) => {
+				const option = document.createElement('option');
+				option.value = value;
+				option.textContent = label;
+				return option;
+			}),
+		);
+		area.value = !selection ? '' : selection.kind === 'crop' ? 'crop' : `r${selection.id}`;
+		const rect = rectOf(s, selection);
+		const sel = selection;
+		const region = sel?.kind === 'region' ? s.regions.find((r) => r.id === sel.id) : undefined;
+		for (const [id, value] of [
+			['sel-x', rect?.x],
+			['sel-y', rect?.y],
+			['sel-w', rect?.w],
+			['sel-h', rect?.h],
+		] as const) {
+			const input = $<HTMLInputElement>(id);
+			input.disabled = !rect;
+			if (document.activeElement !== input) input.value = value === undefined ? '' : String(value);
+		}
+		// The effect only applies to areas, not to the crop.
+		$('sel-effect').parentElement!.hidden = !region;
+		if (region) setVal('sel-effect', region.effect);
+		$<HTMLButtonElement>('sel-delete').disabled = !rect;
+
+		if (image) {
+			const out = outputArea(s, image.size);
+			setVal('output-size', `${out.w} × ${out.h} px`);
+		}
+		const lossless = val('format') === 'png';
+		$<HTMLInputElement>('quality').disabled = lossless;
+		setVal('quality-value', `${val('quality')}%`);
+		schedule();
+	}
+
+	// ---- Pointer and keyboard ---------------------------------------------
+
+	function toImage(event: PointerEvent): Point {
+		const box = canvas.getBoundingClientRect();
+		const { width, height } = image!.size;
+		return {
+			x: ((event.clientX - box.left) / box.width) * width,
+			y: ((event.clientY - box.top) / box.height) * height,
+		};
+	}
+
+	/** What is under the pointer for the current mode: a handle of the selection, or an area. */
+	function hitTest(p: Point): { handle?: Handle; target: Target; rect: Rect } | null {
+		const s = history.current;
+		const tolerance = 10 / scale;
+		const selected = rectOf(s, selection);
+		if (selected && selection) {
+			const handle = hitHandle(selected, p, tolerance);
+			if (handle) return { handle, target: selection, rect: selected };
+		}
+		if (mode === 'crop') {
+			return s.crop && contains(s.crop, p) ? { target: { kind: 'crop' }, rect: s.crop } : null;
+		}
+		for (const region of [...s.regions].reverse()) {
+			if (contains(region.rect, p)) return { target: { kind: 'region', id: region.id }, rect: region.rect };
+		}
+		return null;
+	}
+
+	canvas.addEventListener('pointerdown', (event) => {
+		if (!image || event.button !== 0) return;
+		event.preventDefault();
+		canvas.focus();
+		canvas.setPointerCapture(event.pointerId);
+		const p = toImage(event);
+		const hit = hitTest(p);
+		if (hit?.handle) {
+			drag = { type: 'resize', handle: hit.handle, origin: hit.rect, target: hit.target };
+		} else if (hit) {
+			selection = hit.target;
+			drag = { type: 'move', start: p, origin: hit.rect, target: hit.target, moved: false };
+		} else {
+			selection = null;
+			drag = { type: 'draw', start: p, rect: { x: p.x, y: p.y, w: 0, h: 0 } };
+		}
+		sync();
+	});
+
+	canvas.addEventListener('pointermove', (event) => {
+		if (!image) return;
+		const p = toImage(event);
+		if (!drag) {
+			const hit = hitTest(p);
+			canvas.style.cursor = hit?.handle ? CURSORS[hit.handle] : hit ? 'move' : 'crosshair';
+			return;
+		}
+		const s = history.current;
+		const size = image.size;
+		if (drag.type === 'draw') {
+			drag.rect = rectFromPoints(drag.start, p, size);
+			const draft: Region = {
+				id: 0,
+				effect: mode === 'crop' ? 'box' : mode,
+				rect: drag.rect,
+				color: val('color'),
+			};
+			live = mode === 'crop' ? { ...s, crop: drag.rect } : { ...s, regions: [...s.regions, draft] };
+		} else if (drag.type === 'move') {
+			drag.moved ||= Math.hypot(p.x - drag.start.x, p.y - drag.start.y) * scale > 2;
+			if (!drag.moved) return;
+			live = withRect(s, drag.target, moveRect(drag.origin, p.x - drag.start.x, p.y - drag.start.y, size));
+		} else {
+			live = withRect(s, drag.target, resizeRect(drag.origin, drag.handle, p, size));
+		}
+		schedule();
+	});
+
+	function endDrag(cancelled: boolean): void {
+		if (!drag) return;
+		const current = drag;
+		drag = null;
+		if (cancelled) {
+			live = null;
+			return sync();
+		}
+		if (current.type === 'draw') {
+			live = null;
+			const { w, h } = current.rect;
+			// A click (or a tiny drag) only clears the selection.
+			if (w * scale >= 4 && h * scale >= 4) addArea(current.rect);
+			else sync();
+		} else if (live) {
+			commit(live);
+		} else {
+			sync();
+		}
+	}
+
+	canvas.addEventListener('pointerup', () => endDrag(false));
+	canvas.addEventListener('pointercancel', () => endDrag(true));
+	canvas.addEventListener('lostpointercapture', () => endDrag(false));
+
+	canvas.addEventListener('keydown', (event) => {
+		if (!image) return;
+		const s = history.current;
+		if (event.key === 'Escape') {
+			if (drag) endDrag(true);
+			selection = null;
+			return sync();
+		}
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			return addArea(centredRect(outputArea(s, image.size)));
+		}
+		if ((event.key === 'Delete' || event.key === 'Backspace') && selection) {
+			event.preventDefault();
+			return removeSelected();
+		}
+		const rect = rectOf(s, selection);
+		if (!rect || !selection) return;
+		const next = nudge(rect, event.key, { shift: event.shiftKey, alt: event.altKey }, image.size);
+		if (!next) return;
+		event.preventDefault();
+		commit(withRect(s, selection, next));
+	});
+
+	document.addEventListener('keydown', (event) => {
+		if (!image || !(event.ctrlKey || event.metaKey)) return;
+		const target = event.target as HTMLElement;
+		if (target.closest('input, textarea, select, [contenteditable]')) return;
+		const key = event.key.toLowerCase();
+		if (key === 'z' || key === 'y') {
+			event.preventDefault();
+			if (key === 'y' || event.shiftKey) history.redo();
+			else history.undo();
+			live = null;
+			selection = null;
+			sync();
+		}
+	});
+
+	// ---- Controls ---------------------------------------------------------
+
+	for (const button of document.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
+		button.addEventListener('click', () => setMode(button.dataset.mode as Mode));
+	}
+	on('add', 'click', () => {
+		if (!image) return;
+		addArea(centredRect(outputArea(history.current, image.size)));
+		canvas.focus();
+	});
+	on('undo', 'click', () => {
+		history.undo();
+		selection = null;
+		sync();
+	});
+	on('redo', 'click', () => {
+		history.redo();
+		selection = null;
+		sync();
+	});
+	on('reset', 'click', () => {
+		selection = null;
+		commit(EMPTY);
+	});
+	on('area', 'change', () => {
+		const value = val('area');
+		selection = !value
+			? null
+			: value === 'crop'
+				? { kind: 'crop' }
+				: { kind: 'region', id: Number(value.slice(1)) };
+		if (selection) mode = selection.kind === 'crop' ? 'crop' : mode === 'crop' ? 'box' : mode;
+		sync();
+	});
+
+	/** The rectangle typed into X / Y / Width / Height, or null while it is incomplete. */
+	function typedRect(): Rect | null {
+		const values = ['sel-x', 'sel-y', 'sel-w', 'sel-h'].map((id) => Number(val(id)));
+		if (values.some((n) => !Number.isFinite(n)) || ['sel-w', 'sel-h'].some((id) => val(id).trim() === '')) {
+			return null;
+		}
+		const [x, y, w, h] = values as [number, number, number, number];
+		return clampRect({ x, y, w, h }, image!.size);
+	}
+	for (const id of ['sel-x', 'sel-y', 'sel-w', 'sel-h']) {
+		on(id, 'input', () => {
+			const rect = typedRect();
+			if (!rect || !selection) return;
+			live = withRect(history.current, selection, rect);
+			schedule();
+		});
+		on(id, 'change', () => {
+			const rect = typedRect();
+			if (rect && selection) commit(withRect(history.current, selection, rect));
+			else sync();
+		});
+	}
+	on('sel-effect', 'change', () => {
+		if (selection?.kind !== 'region') return;
+		const id = selection.id;
+		const s = history.current;
+		commit({
+			...s,
+			regions: s.regions.map((r) => (r.id === id ? { ...r, effect: val('sel-effect') as Effect } : r)),
+		});
+	});
+	on('sel-delete', 'click', removeSelected);
+	on('color', 'change', () => {
+		if (selection?.kind !== 'region') return;
+		const id = selection.id;
+		const s = history.current;
+		commit({ ...s, regions: s.regions.map((r) => (r.id === id ? { ...r, color: val('color') } : r)) });
+	});
+	on('format', 'input', sync);
+	on('quality', 'input', sync);
+
+	// ---- Export -------------------------------------------------------------
+
+	async function exportBlob(format: OutputFormat): Promise<Blob> {
+		if (!image) throw new Error('Choose an image first.');
+		const s = history.current;
+		renderWorking(s.regions);
+		const area = outputArea(s, image.size);
+		const out = document.createElement('canvas');
+		out.width = area.w;
+		out.height = area.h;
+		const c = out.getContext('2d');
+		if (!c) throw new Error('Canvas is not available in this browser.');
+		if (format === 'jpeg') {
+			c.fillStyle = '#fff';
+			c.fillRect(0, 0, area.w, area.h);
+		}
+		c.drawImage(working, area.x, area.y, area.w, area.h, 0, 0, area.w, area.h);
+		try {
+			return await encodeCanvas(out, format, Number(val('quality')));
+		} finally {
+			out.width = out.height = 0;
+		}
+	}
+
+	on('save', 'click', async () => {
+		if (!image) return;
+		const format = val('format') as OutputFormat;
+		try {
+			download(outputName(image.name, format), await exportBlob(format));
+			clearError();
+		} catch (err) {
+			showError(err instanceof Error ? err.message : String(err));
+		}
+	});
+
+	const canCopy = typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write;
+	$('copy').hidden = !canCopy;
+	on('copy', 'click', async () => {
+		try {
+			// Safari needs the ClipboardItem created during the click, with a promise for the data.
+			await navigator.clipboard.write([new ClipboardItem({ 'image/png': exportBlob('png') })]);
+			toast('Copied as PNG');
+		} catch {
+			toast('Copy failed — use Download instead');
+		}
+	});
+
+	// ---- Loading ------------------------------------------------------------
+
+	async function decode(file: File): Promise<ImageBitmap> {
+		try {
+			return await createImageBitmap(file);
+		} catch {
+			// fall through
+		}
+		if (isHeic(await readBytes(file.slice(0, 256)))) {
+			setVal('loading', 'Loading the HEIC decoder…');
+			$('loading').hidden = false;
+			try {
+				return await decodeHeic(await readBytes(file));
+			} finally {
+				$('loading').hidden = true;
+			}
+		}
+		// SVG and a few other formats only decode through <img>.
+		const url = URL.createObjectURL(file);
+		try {
+			const img = new Image();
+			img.src = url;
+			await img.decode();
+			if (!img.naturalWidth || !img.naturalHeight) throw new Error('no size');
+			return await createImageBitmap(img);
+		} catch {
+			throw new Error(`"${file.name}" isn't an image this browser can open.`);
+		} finally {
+			URL.revokeObjectURL(url);
+		}
+	}
+
+	async function load(files: File[]): Promise<void> {
+		const file = files[0];
+		if (!file) return;
+		let bitmap: ImageBitmap;
+		try {
+			bitmap = await decode(file);
+		} catch (err) {
+			return showError(err instanceof Error ? err.message : String(err));
+		}
+		if (files.length > 1) showError('One image at a time: editing the first one.');
+		else clearError();
+		image?.bitmap.close();
+		image = { bitmap, name: file.name, size: { width: bitmap.width, height: bitmap.height } };
+		working.width = bitmap.width;
+		working.height = bitmap.height;
+		workingKey = '';
+		history = new History<EditState>(EMPTY);
+		live = null;
+		selection = null;
+		drag = null;
+		$('editor').hidden = false;
+		layout();
+		sync();
+		canvas.focus({ preventScroll: true });
+	}
+
+	persist('image-redact', ['format', 'quality', 'color']);
+	onFiles('drop', (files) => void load(files));
+	new ResizeObserver(() => layout()).observe($('stage'));
+	sync();
+</script>

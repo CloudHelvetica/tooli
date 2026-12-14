@@ -1,0 +1,247 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import { RESOLUTIONS } from './logic';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+
+	<div class="tool-row">
+		<Select
+			id="format"
+			label="Image type"
+			value="png"
+			class="w-40"
+			options={[
+				{ value: 'png', label: 'PNG (sharp)' },
+				{ value: 'jpeg', label: 'JPEG (smaller)' },
+			]}
+		/>
+		<div id="quality-field" class="flex w-48 flex-col gap-1.5" hidden>
+			<div class="flex items-center justify-between">
+				<label class="label" for="quality">
+					JPEG quality
+				</label>
+				<output id="quality-value" for="quality" class="text-xs font-semibold tabular-nums">
+					90%
+				</output>
+			</div>
+			<input
+				id="quality"
+				type="range"
+				min="1"
+				max="100"
+				step="1"
+				value="90"
+				class="h-9 w-full accent-(--accent)"
+			/>
+		</div>
+		<Select
+			id="dpi"
+			label="Resolution"
+			value="150"
+			class="w-48"
+			options={RESOLUTIONS.map((dpi) => ({
+				value: String(dpi),
+				label: `${dpi} DPI${dpi === 72 ? ' (screen)' : dpi === 150 ? ' (default)' : dpi === 300 ? ' (print)' : ''}`,
+			}))}
+		/>
+		<Input id="pages" label="Pages (empty = all)" placeholder="All pages" mono class="flex-1 min-w-48" />
+	</div>
+	<p class="-mt-2 text-xs text-muted">
+		e.g. <code class="mono">1-3, 5</code> · <code class="mono">8-</code> to the end ·
+		<code class="mono">odd</code> · <code class="mono">even</code> · <code class="mono">last</code>
+	</p>
+
+	<p id="preview" class="output" role="status">
+		Choose a PDF to turn its pages into images.
+	</p>
+	<Notice />
+
+	<section id="pages-section" class="flex flex-col gap-2" hidden>
+		<p class="text-xs text-muted">
+			Click pages to pick which ones to save; Shift-click to pick a run of pages.
+		</p>
+		<div id="grid" class="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1.5" hidden></div>
+	</section>
+
+	<div class="tool-row items-center">
+		<Button id="convert" variant="primary" icon="download" disabled>
+			<span id="convert-label">Download images</span>
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+</div>
+
+<template id="page-template">
+	<button
+		type="button"
+		class="group relative flex flex-col items-center gap-1 rounded-lg border border-transparent p-1.5 text-xs transition hover:bg-surface-2 data-[state=dimmed]:opacity-40 data-[state=selected]:border-accent data-[state=selected]:bg-accent-soft"
+	>
+		<span class="relative m-1 aspect-square w-[calc(100%-0.5rem)]">
+			<img data-img alt="" class="absolute inset-0 m-auto bg-white shadow-sm ring-1 ring-line" />
+		</span>
+		<span data-label class="text-muted tabular-nums"></span>
+		<span data-badge hidden></span>
+	</button>
+</template>
+
+<script>
+	import { $, attempt, clearError, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { onFiles, readBytes, toBlob } from '~/lib/files';
+	import { PageGrid } from '~/lib/page-grid';
+	import { formatPageList, pages, parsePageRanges, togglePage } from '~/lib/pdf-pages';
+	import {
+		canvasToBlob,
+		closePdf,
+		openPdf,
+		pageSizes,
+		releaseCanvas,
+		renderPage,
+		type PageSize,
+		type PDFDocumentProxy,
+	} from '~/lib/pdf-render';
+	import { createZip } from '~/lib/zip';
+	import { describeExport, exportList, FORMATS, imageName, setImageDpi, type ImageFormat } from './logic';
+
+	let file: { name: string; doc: PDFDocumentProxy; sizes: PageSize[] } | null = null;
+	let list: number[] | undefined;
+	let busy = false;
+	let grid: PageGrid | undefined;
+	let anchor: number | undefined;
+	/** Bumped whenever a new file is opened, so an older render stops. */
+	let generation = 0;
+
+	const format = () => val('format') as ImageFormat;
+
+	function updateButton(): void {
+		$<HTMLButtonElement>('convert').disabled = busy || !list?.length;
+		const label =
+			list && list.length > 1
+				? `Download ZIP (${list.length} images)`
+				: `Download ${FORMATS[format()].label}`;
+		setVal('convert-label', label);
+	}
+
+	function refresh(): void {
+		$('quality-field').hidden = format() !== 'jpeg';
+		setVal('quality-value', `${val('quality')}%`);
+		if (!file) {
+			list = undefined;
+		} else {
+			const { sizes } = file;
+			list = attempt(() => exportList(parsePageRanges(val('pages'), sizes.length).pages, sizes.length));
+			setVal('preview', list ? describeExport(sizes, list, Number(val('dpi')), format()) : '—');
+		}
+		if (grid) {
+			const chosen = new Set(val('pages').trim() ? list : []);
+			for (const cell of grid.cells) {
+				cell.el.dataset.state = !chosen.size ? '' : chosen.has(cell.index) ? 'selected' : 'dimmed';
+				cell.el.setAttribute('aria-pressed', String(chosen.has(cell.index)));
+			}
+		}
+		updateButton();
+	}
+
+	function clickPage(index: number, event: MouseEvent): void {
+		if (!file || busy) return;
+		let current: number[] = [];
+		try {
+			current = parsePageRanges(val('pages'), file.sizes.length).pages;
+		} catch {
+			/* an unreadable list is replaced by the clicked pages */
+		}
+		const from = event.shiftKey && anchor !== undefined ? anchor : undefined;
+		anchor = index;
+		setVal('pages', formatPageList(togglePage(current, index, from)));
+		refresh();
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked) return;
+		const mine = ++generation;
+		clearError();
+		setVal('status', 'Reading…');
+		try {
+			const doc = await openPdf(await readBytes(picked));
+			const sizes = await pageSizes(doc);
+			if (mine !== generation) {
+				void closePdf(doc);
+				return;
+			}
+			grid?.destroy();
+			if (file) void closePdf(file.doc);
+			file = { name: picked.name, doc, sizes };
+			anchor = undefined;
+			const info = $('file-info');
+			info.textContent = `${picked.name} · ${pages(sizes.length)} · ${formatBytes(picked.size)}`;
+			info.hidden = false;
+			setVal('status', '');
+			const template = $<HTMLTemplateElement>('page-template');
+			grid = new PageGrid($('grid'), template, doc, sizes, { onClick: clickPage });
+			$('pages-section').hidden = false;
+			refresh();
+			if (files.length > 1) showError('This tool works on one PDF at a time — using the first file.');
+		} catch (err) {
+			if (mine !== generation) return;
+			setVal('status', '');
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	on('convert', 'click', async () => {
+		if (!file || !list?.length) return;
+		const { name, doc } = file;
+		const chosen = list;
+		const kind = format();
+		const { mime } = FORMATS[kind];
+		const quality = Number(val('quality')) / 100;
+		const scale = Number(val('dpi')) / 72;
+		const base = splitName(name)[0] || 'document';
+		const mine = generation;
+		busy = true;
+		updateButton();
+		clearError();
+		const canvas = document.createElement('canvas');
+		try {
+			const images: { name: string; data: Uint8Array }[] = [];
+			for (const [n, index] of chosen.entries()) {
+				setVal('status', `Rendering page ${index + 1} (${n + 1} of ${chosen.length})…`);
+				const rendered = await renderPage(doc, index, { scale, canvas });
+				const blob = await canvasToBlob(canvas, mime, quality);
+				if (mine !== generation) return;
+				const data = setImageDpi(await readBytes(blob), kind, rendered.scale * 72);
+				images.push({ name: imageName(base, index, file.sizes.length, kind), data });
+			}
+			if (images.length === 1) {
+				const [image] = images;
+				download(image!.name, toBlob(image!.data, mime));
+				setVal('status', `Saved ${image!.name} (${formatBytes(image!.data.length)}).`);
+			} else {
+				const zip = createZip(images);
+				const zipName = `${base}-images.zip`;
+				download(zipName, toBlob(zip, 'application/zip'));
+				setVal('status', `Saved ${images.length} images in ${zipName} (${formatBytes(zip.length)}).`);
+			}
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			releaseCanvas(canvas);
+			busy = false;
+			updateButton();
+		}
+	});
+
+	persist('pdf-to-images', ['format', 'quality', 'dpi']);
+	live(['format', 'quality', 'dpi', 'pages'], refresh);
+	onFiles('drop', (files) => void open(files));
+</script>

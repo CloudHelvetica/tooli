@@ -18,6 +18,9 @@ export const CATEGORIES = {
 	generators: { label: 'Generators', icon: 'sparkles' },
 	web: { label: 'Web & Network', icon: 'globe' },
 	time: { label: 'Date & Time', icon: 'clock' },
+	files: { label: 'Files & Images', icon: 'file-image' },
+	pdf: { label: 'PDF', icon: 'file-text' },
+	labs: { label: 'Experimental', icon: 'flask-conical' },
 } as const;
 
 export type CategoryId = keyof typeof CATEGORIES;
@@ -37,6 +40,12 @@ export interface ToolMeta {
 	 * user instead of the default "runs locally" badge. Describe who receives what.
 	 */
 	network?: string;
+	/**
+	 * File types the tool opens, as in an `<input accept>`: MIME types, `image/*` wildcards or
+	 * `.ext`. Lists the tool in "Open with Tooli" and the share sheet for those files; the tool
+	 * must read files through `onFiles()` from `~/lib/files`, which receives them.
+	 */
+	accepts?: string[];
 	/** Third-party libraries to credit on the tool page. */
 	credits?: { name: string; url: string }[];
 }

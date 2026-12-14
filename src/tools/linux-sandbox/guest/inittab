@@ -1,0 +1,5 @@
+# Tooli Linux sandbox: busybox init's table (replaces Alpine's OpenRC setup).
+::sysinit:/usr/lib/tooli/boot
+::respawn:/usr/lib/tooli/agent
+ttyS0::respawn:/usr/lib/tooli/shell
+::ctrlaltdel:/sbin/reboot

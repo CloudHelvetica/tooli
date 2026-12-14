@@ -1,0 +1,40 @@
+#!/bin/sh
+# download FILE...: sends files to the browser, which saves them. Folders are sent as .tar.
+if [ $# -eq 0 ]; then
+	echo "Usage: download FILE..." >&2
+	echo "Saves files from the sandbox to your computer. Folders are sent as .tar files." >&2
+	exit 2
+fi
+
+send() { # send FILE NAME
+	# -L: the size of what a symlink points to. head -c: exactly that many bytes, even if the
+	# file grows meanwhile (the page reads the size from the header).
+	size=$(stat -L -c %s "$1") || return 1
+	{
+		flock 9
+		printf 'SEND %s - %s\n' "$size" "$2" > /dev/hvc1
+		head -c "$size" "$1" > /dev/hvc1
+	} 9>/run/tooli/channel.lock
+	echo "Sent $2 ($size bytes) to your browser."
+}
+
+status=0
+for item in "$@"; do
+	name=$(basename "$item" | tr -d '\n\r')
+	if [ -d "$item" ]; then
+		[ "$name" = / ] && name=root
+		archive=$(mktemp)
+		if tar -c -C "$(dirname "$item")" "$(basename "$item")" > "$archive"; then
+			send "$archive" "$name.tar" || status=1
+		else
+			status=1
+		fi
+		rm -f "$archive"
+	elif [ -f "$item" ]; then
+		send "$item" "$name" || status=1
+	else
+		echo "download: $item: no such file" >&2
+		status=1
+	fi
+done
+exit $status

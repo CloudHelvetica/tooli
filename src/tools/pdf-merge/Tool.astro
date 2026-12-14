@@ -1,0 +1,122 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import FileList from '~/components/ui/FileList.astro';
+import Notice from '~/components/ui/Notice.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" multiple label="Choose PDFs" />
+	<Notice />
+
+	<section id="files" class="card p-4 flex flex-col gap-3" hidden>
+		<header class="flex flex-wrap items-center justify-between gap-2">
+			<h2 class="text-sm font-semibold">Merge order</h2>
+			<span id="summary" class="text-xs text-muted"></span>
+		</header>
+		<FileList id="list">
+			<Icon name="file-text" class="size-5 shrink-0 text-accent" />
+		</FileList>
+	</section>
+
+	<div class="tool-row items-center">
+		<Button id="merge" variant="primary" icon="combine" disabled>
+			Merge PDFs
+		</Button>
+		<Button id="clear" variant="ghost" icon="x" hidden>
+			Remove all
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+
+	<Notice
+		id="note"
+		variant="info"
+		text="Pages are copied exactly as they look, web links and comments included. Bookmarks aren't carried over, and form fields keep their look but can't be filled in any more."
+	/>
+</div>
+
+<script>
+	import { $, clearError, download, on, setVal, showError } from '~/lib/dom';
+	import { fileList } from '~/lib/file-list';
+	import { formatBytes } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { pages } from '~/lib/pdf';
+	import { countPages, mergePdfs } from './logic';
+
+	interface Item {
+		id: number;
+		name: string;
+		size: number;
+		bytes: Uint8Array;
+		pages: number;
+	}
+
+	let nextId = 1;
+	let busy = false;
+
+	const totalPages = () => list.items.reduce((sum, item) => sum + item.pages, 0);
+
+	function updateControls(): void {
+		$<HTMLButtonElement>('merge').disabled = busy || list.items.length < 2;
+		$('clear').hidden = list.items.length === 0;
+	}
+
+	const list = fileList<Item>('list', {
+		detail: (item) => `${pages(item.pages)} · ${formatBytes(item.size)}`,
+		locked: () => busy,
+		emptyFocus: 'drop-input',
+		onChange(items) {
+			$('files').hidden = items.length === 0;
+			setVal('summary', items.length ? `${items.length} files · ${pages(totalPages())} in total` : '');
+			setVal('status', items.length === 1 ? 'Add at least one more PDF to merge.' : '');
+			updateControls();
+		},
+	});
+
+	async function add(files: File[]): Promise<void> {
+		clearError();
+		const problems: string[] = [];
+		const added: Item[] = [];
+		setVal('status', 'Reading…');
+		for (const file of files) {
+			try {
+				const bytes = await readBytes(file);
+				added.push({ id: nextId++, name: file.name, size: file.size, bytes, pages: await countPages(bytes) });
+			} catch (err) {
+				problems.push(`${file.name}: ${(err as Error).message}`);
+			}
+		}
+		list.add(added);
+		if (problems.length) showError(problems.join(' '));
+	}
+
+	on('clear', 'click', () => {
+		list.clear();
+		clearError();
+		$('drop-input').focus();
+	});
+
+	on('merge', 'click', async () => {
+		if (list.items.length < 2) return;
+		busy = true;
+		updateControls();
+		clearError();
+		setVal('status', 'Merging…');
+		await nextFrame();
+		try {
+			const merged = await mergePdfs(list.items.map((item) => item.bytes));
+			download('merged.pdf', toBlob(merged, 'application/pdf'));
+			setVal('status', `Merged ${pages(totalPages())} into merged.pdf (${formatBytes(merged.length)}).`);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			updateControls();
+		}
+	});
+
+	onFiles('drop', (files) => void add(files));
+</script>

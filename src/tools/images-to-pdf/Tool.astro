@@ -1,0 +1,243 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import FileList from '~/components/ui/FileList.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept="image/*,.heic,.heif"
+		multiple
+		label="Choose images"
+		hint="or drop or paste them anywhere on this page"
+	/>
+	<Notice />
+
+	<div class="tool-row">
+		<Select
+			id="size"
+			label="Page size"
+			value="a4"
+			options={[
+				{ value: 'a4', label: 'A4' },
+				{ value: 'letter', label: 'US Letter' },
+				{ value: 'image', label: 'Same as image' },
+			]}
+		/>
+		<Select
+			id="orientation"
+			label="Orientation"
+			value="auto"
+			options={[
+				{ value: 'auto', label: 'Automatic' },
+				{ value: 'portrait', label: 'Portrait' },
+				{ value: 'landscape', label: 'Landscape' },
+			]}
+		/>
+		<Select
+			id="margin"
+			label="Margin"
+			value="none"
+			options={[
+				{ value: 'none', label: 'None' },
+				{ value: 'small', label: 'Small' },
+				{ value: 'large', label: 'Large' },
+			]}
+		/>
+	</div>
+
+	<section id="files" class="card p-4 flex flex-col gap-3" hidden>
+		<header class="flex flex-wrap items-center justify-between gap-2">
+			<h2 class="text-sm font-semibold">Page order</h2>
+			<span id="summary" class="text-xs text-muted"></span>
+		</header>
+		<FileList id="list">
+			<img
+				data-thumb
+				alt=""
+				class="size-12 shrink-0 rounded-md border border-line bg-surface object-contain"
+			/>
+		</FileList>
+	</section>
+
+	<div class="tool-row items-center">
+		<Button id="create" variant="primary" icon="file-down" disabled>
+			Create PDF
+		</Button>
+		<Button id="clear" variant="ghost" icon="x" hidden>
+			Remove all
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+
+	<Notice
+		id="note"
+		variant="info"
+		text="JPEG and PNG images go in at full quality; other formats are converted to high-quality JPEG first. Photos are turned the right way up, and their camera data and location are left out."
+	/>
+</div>
+
+<script>
+	import { $, clearError, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { fileList } from '~/lib/file-list';
+	import { formatBytes } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { decodeHeic } from '~/lib/heic';
+	import { isHeic } from '~/lib/heif';
+	import { pages } from '~/lib/pdf';
+	import { imageKind, imagesToPdf, type ImageKind, type Layout } from './logic';
+
+	interface Item {
+		id: number;
+		name: string;
+		size: number;
+		bytes: Uint8Array;
+		kind: ImageKind;
+		converted: boolean;
+		url: string;
+		dims?: string;
+	}
+
+	let nextId = 1;
+	let busy = false;
+
+	/** Decode the image and re-encode it as JPEG on white. */
+	async function toJpeg(url: string, bytes: Uint8Array): Promise<Uint8Array> {
+		let img: HTMLImageElement | ImageBitmap = new Image();
+		try {
+			img.src = url;
+			await img.decode();
+		} catch (err) {
+			// Only Safari opens HEIC photos natively; elsewhere the bundled decoder does.
+			if (!isHeic(bytes)) throw err;
+			setVal('status', 'Decoding HEIC…');
+			img = await decodeHeic(bytes);
+		}
+		const width = ('naturalWidth' in img ? img.naturalWidth : img.width) || 1024;
+		const height = ('naturalHeight' in img ? img.naturalHeight : img.height) || 1024;
+		const canvas = document.createElement('canvas');
+		canvas.width = width;
+		canvas.height = height;
+		const ctx = canvas.getContext('2d');
+		if (!ctx) throw new Error('Canvas is not available in this browser.');
+		ctx.fillStyle = '#fff';
+		ctx.fillRect(0, 0, width, height);
+		ctx.drawImage(img, 0, 0, width, height);
+		const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+		if ('close' in img) img.close();
+		if (!blob) throw new Error('Could not convert the image.');
+		return readBytes(blob);
+	}
+
+	function detail(item: Item): string {
+		return [item.dims, formatBytes(item.size), item.converted ? 'converted to JPEG' : '']
+			.filter(Boolean)
+			.join(' · ');
+	}
+
+	function updateControls(): void {
+		$<HTMLButtonElement>('create').disabled = busy || list.items.length === 0;
+		$('clear').hidden = list.items.length === 0;
+		$<HTMLSelectElement>('orientation').disabled = val('size') === 'image';
+	}
+
+	const list = fileList<Item>('list', {
+		detail,
+		locked: () => busy,
+		emptyFocus: 'drop-input',
+		decorate(row, item, refresh) {
+			const thumb = row.querySelector<HTMLImageElement>('[data-thumb]')!;
+			if (!item.dims) {
+				thumb.addEventListener('load', () => {
+					item.dims = `${thumb.naturalWidth} × ${thumb.naturalHeight}`;
+					refresh();
+				});
+			}
+			thumb.src = item.url;
+		},
+		onRemove: (item) => URL.revokeObjectURL(item.url),
+		onChange(items) {
+			$('files').hidden = items.length === 0;
+			setVal(
+				'summary',
+				items.length ? `${items.length} image${items.length === 1 ? '' : 's'} → ${pages(items.length)}` : '',
+			);
+			updateControls();
+		},
+	});
+
+	async function add(files: File[]): Promise<void> {
+		clearError();
+		const problems: string[] = [];
+		const added: Item[] = [];
+		setVal('status', 'Reading…');
+		for (const file of files) {
+			let url = URL.createObjectURL(file);
+			try {
+				let bytes = await readBytes(file);
+				let kind = imageKind(bytes);
+				const converted = kind === null;
+				if (!kind) {
+					try {
+						bytes = await toJpeg(url, bytes);
+					} catch {
+						throw new Error("this browser can't open this kind of file as an image.");
+					}
+					kind = 'jpeg';
+					// Show the converted image: the browser may not be able to show the original (HEIC).
+					URL.revokeObjectURL(url);
+					url = URL.createObjectURL(toBlob(bytes, 'image/jpeg'));
+				}
+				added.push({ id: nextId++, name: file.name, size: file.size, bytes, kind, converted, url });
+			} catch (err) {
+				URL.revokeObjectURL(url);
+				problems.push(`${file.name}: ${(err as Error).message}`);
+			}
+		}
+		setVal('status', '');
+		list.add(added);
+		if (problems.length) showError(problems.join(' '));
+	}
+
+	on('clear', 'click', () => {
+		list.clear();
+		clearError();
+		setVal('status', '');
+		$('drop-input').focus();
+	});
+
+	on('create', 'click', async () => {
+		if (!list.items.length) return;
+		busy = true;
+		updateControls();
+		clearError();
+		setVal('status', 'Creating PDF…');
+		await nextFrame();
+		try {
+			const layout: Layout = {
+				size: val('size') as Layout['size'],
+				orientation: val('orientation') as Layout['orientation'],
+				margin: val('margin') as Layout['margin'],
+			};
+			const pdf = await imagesToPdf(
+				list.items.map(({ bytes, kind, name }) => ({ bytes, kind, name })),
+				layout,
+			);
+			download('images.pdf', toBlob(pdf, 'application/pdf'));
+			setVal('status', `Saved images.pdf — ${pages(list.items.length)}, ${formatBytes(pdf.length)}.`);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			updateControls();
+		}
+	});
+
+	persist('images-to-pdf', ['size', 'orientation', 'margin']);
+	live(['size', 'orientation', 'margin'], updateControls);
+	onFiles('drop', (files) => void add(files));
+</script>

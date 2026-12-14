@@ -1,0 +1,235 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept="image/jpeg,image/png,image/webp"
+		multiple
+		label="Choose images"
+		hint="or drop JPEG, PNG or WebP files anywhere on this page"
+	/>
+	<div class="tool-row items-center gap-x-6">
+		<Toggle id="keep-orientation" label="Keep orientation (so photos aren't shown sideways)" checked />
+		<Toggle id="keep-profile" label="Keep colour profile" checked />
+	</div>
+	<Notice />
+
+	<div id="summary" class="flex flex-wrap items-center justify-between gap-3" hidden>
+		<p id="summary-text" class="text-sm text-muted"></p>
+		<div class="flex gap-2">
+			<Button id="clear-all" variant="ghost" icon="x">
+				Clear
+			</Button>
+			<Button id="download-all" variant="primary" icon="download">
+				<span id="download-all-label">Download all</span>
+			</Button>
+		</div>
+	</div>
+	<ul id="results" class="flex flex-col gap-3"></ul>
+</div>
+
+<template id="row-template">
+	<li class="card p-4 flex flex-col gap-3">
+		<div class="flex items-start gap-3">
+			<img
+				data-thumb
+				alt=""
+				class="size-14 shrink-0 rounded-lg border border-line bg-surface-2 object-cover"
+			/>
+			<div class="min-w-0 flex-1">
+				<p data-name class="font-semibold break-all"></p>
+				<p data-sizes class="text-xs text-muted"></p>
+			</div>
+			<button type="button" class="btn btn-sm" data-download>
+				<Icon name="download" class="size-3.5" /> Download
+			</button>
+			<button type="button" class="btn btn-ghost btn-sm" data-remove aria-label="Remove">
+				<Icon name="x" class="size-3.5" />
+			</button>
+		</div>
+		<p
+			data-location
+			class="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger"
+		>
+			<Icon name="map-pin" class="size-4 mt-0.5 shrink-0" />
+			<span data-location-text></span>
+		</p>
+		<p data-status class="flex items-start gap-2 text-sm">
+			<Icon name="circle-check" class="size-4 mt-0.5 shrink-0 text-success" />
+			<span data-status-text></span>
+		</p>
+		<details data-details class="text-sm">
+			<summary class="cursor-pointer select-none text-muted hover:text-fg" data-details-summary></summary>
+			<dl class="kv mt-3" data-findings></dl>
+		</details>
+		<p data-error class="flex items-start gap-2 text-sm text-danger">
+			<Icon name="circle-alert" class="size-4 mt-0.5 shrink-0" />
+			<span data-error-text></span>
+		</p>
+	</li>
+</template>
+
+<script>
+	import { $, checked, download, on, persist, setVal, showError, clearError } from '~/lib/dom';
+	import { formatBytes, uniqueNames } from '~/lib/file-utils';
+	import { onFiles, readBytes, toBlob } from '~/lib/files';
+	import { createZip } from '~/lib/zip';
+	import { MIME, stripMetadata, type StripResult } from '~/lib/image-metadata';
+
+	const MAX_BYTES = 200 * 1024 * 1024;
+
+	interface Item {
+		file: File;
+		bytes: Uint8Array;
+		el: HTMLLIElement;
+		result?: StripResult;
+		error?: string;
+		url?: string;
+	}
+
+	const items: Item[] = [];
+	const list = $('results');
+	const template = $<HTMLTemplateElement>('row-template');
+
+	const part = <T extends HTMLElement = HTMLElement>(el: HTMLElement, name: string) =>
+		el.querySelector<T>(`[data-${name}]`)!;
+
+	function process(item: Item): void {
+		if (item.url) URL.revokeObjectURL(item.url);
+		item.url = undefined;
+		try {
+			item.result = stripMetadata(item.bytes, {
+				keepOrientation: checked('keep-orientation'),
+				keepColorProfile: checked('keep-profile'),
+			});
+			item.error = undefined;
+			item.url = URL.createObjectURL(toBlob(item.result.bytes, MIME[item.result.format]));
+		} catch (err) {
+			item.result = undefined;
+			item.error = err instanceof Error ? err.message : String(err);
+		}
+		renderItem(item);
+	}
+
+	function renderItem(item: Item): void {
+		const { el, result, error, file } = item;
+		part(el, 'name').textContent = file.name;
+		const thumb = part<HTMLImageElement>(el, 'thumb');
+		thumb.hidden = !item.url;
+		if (item.url) thumb.src = item.url;
+		part<HTMLButtonElement>(el, 'download').disabled = !result;
+		part(el, 'error').hidden = !error;
+		part(el, 'error-text').textContent = error ?? '';
+		part(el, 'location').hidden = !result?.location;
+		part(el, 'status').hidden = !result;
+		part(el, 'details').hidden = !result?.findings.length;
+		if (!result) {
+			part(el, 'sizes').textContent = formatBytes(file.size);
+			return;
+		}
+
+		part(el, 'sizes').textContent = `${formatBytes(item.bytes.length)} → ${formatBytes(result.bytes.length)}`;
+		if (result.location) {
+			const { latitude, longitude } = result.location;
+			part(el, 'location-text').textContent =
+				`This image recorded where it was taken (${latitude.toFixed(5)}, ${longitude.toFixed(5)}). The cleaned copy doesn't include it.`;
+		}
+		const removed = result.removed.length
+			? `Removed ${result.removed.join(', ')}.`
+			: 'No metadata found — already clean.';
+		const kept = result.kept.length ? ` Kept: ${result.kept.join(', ').toLowerCase()}.` : '';
+		part(el, 'status-text').textContent = removed + kept;
+
+		const sensitive = result.findings.filter((f) => f.sensitive).length;
+		part(el, 'details-summary').textContent =
+			`What the metadata said (${result.findings.length} field${result.findings.length === 1 ? '' : 's'}` +
+			(sensitive ? `, ${sensitive} personal` : '') +
+			')';
+		const dl = part(el, 'findings');
+		dl.replaceChildren();
+		for (const finding of result.findings) {
+			const dt = document.createElement('dt');
+			dt.textContent = finding.label;
+			const dd = document.createElement('dd');
+			dd.textContent = finding.value;
+			if (finding.sensitive) dd.classList.add('text-danger');
+			dl.append(dt, dd);
+		}
+	}
+
+	function renderSummary(): void {
+		$('summary').hidden = items.length === 0;
+		const ok = items.filter((i) => i.result);
+		const located = ok.filter((i) => i.result!.location).length;
+		const saved = ok.reduce((sum, i) => sum + i.bytes.length - i.result!.bytes.length, 0);
+		const parts = [`${items.length} file${items.length === 1 ? '' : 's'}`];
+		if (located) parts.push(`${located} with GPS location`);
+		if (saved > 0) parts.push(`${formatBytes(saved)} of metadata removed`);
+		setVal('summary-text', parts.join(' · '));
+		const button = $<HTMLButtonElement>('download-all');
+		button.disabled = ok.length === 0;
+		setVal('download-all-label', ok.length > 1 ? 'Download all (.zip)' : 'Download');
+	}
+
+	function removeItem(item: Item): void {
+		if (item.url) URL.revokeObjectURL(item.url);
+		item.el.remove();
+		items.splice(items.indexOf(item), 1);
+		renderSummary();
+	}
+
+	async function addFiles(files: File[]): Promise<void> {
+		clearError();
+		const tooBig = files.filter((f) => f.size > MAX_BYTES);
+		if (tooBig.length) showError(`Skipped ${tooBig.map((f) => f.name).join(', ')}: larger than 200 MB.`);
+		for (const file of files.filter((f) => f.size <= MAX_BYTES)) {
+			const el = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+			const item: Item = { file, bytes: new Uint8Array(), el };
+			part(el, 'download').addEventListener('click', () => {
+				if (item.result) download(file.name, toBlob(item.result.bytes, MIME[item.result.format]));
+			});
+			part(el, 'remove').addEventListener('click', () => removeItem(item));
+			part(el, 'remove').setAttribute('aria-label', `Remove ${file.name}`);
+			list.append(el);
+			items.push(item);
+			try {
+				item.bytes = await readBytes(file);
+				process(item);
+			} catch {
+				item.error = `Could not read "${file.name}".`;
+				renderItem(item);
+			}
+			renderSummary();
+		}
+	}
+
+	persist('exif-strip', ['keep-orientation', 'keep-profile']);
+	onFiles('drop', (files) => void addFiles(files));
+	for (const id of ['keep-orientation', 'keep-profile']) {
+		on(id, 'change', () => {
+			for (const item of items) if (item.bytes.length) process(item);
+			renderSummary();
+		});
+	}
+	on('clear-all', 'click', () => {
+		for (const item of [...items]) removeItem(item);
+		clearError();
+	});
+	on('download-all', 'click', () => {
+		const ok = items.filter((i) => i.result);
+		if (ok.length === 1) {
+			const { file, result } = ok[0]!;
+			download(file.name, toBlob(result!.bytes, MIME[result!.format]));
+			return;
+		}
+		const names = uniqueNames(ok.map((i) => i.file.name));
+		const zip = createZip(ok.map((i, n) => ({ name: names[n]!, data: i.result!.bytes })));
+		download('cleaned-images.zip', toBlob(zip, 'application/zip'));
+	});
+</script>

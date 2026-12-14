@@ -1,0 +1,11 @@
+#!/bin/sh
+# The browser terminal's login shell (on ttyS0); init starts it again when it exits.
+size=$(cat /run/tooli/size 2>/dev/null)
+[ -n "$size" ] && stty cols "${size%x*}" rows "${size#*x}"
+if [ ! -e /run/tooli/welcomed ]; then
+	cat /etc/motd
+	touch /run/tooli/welcomed
+fi
+cd /root
+export HOME=/root USER=root LOGNAME=root SHELL=/bin/sh TERM=xterm-256color
+exec /bin/sh -l

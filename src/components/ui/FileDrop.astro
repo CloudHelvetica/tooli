@@ -1,0 +1,52 @@
+---
+/**
+ * File picker + drop zone. Wire it up with `onFiles(id, handler)` from ~/lib/files:
+ * files can be picked, dropped anywhere on the page, or pasted.
+ * The hidden <input type="file"> gets the id `${id}-input`.
+ */
+import Icon from '~/components/Icon.astro';
+
+interface Props {
+	id: string;
+	/** Passed to the file input, e.g. "image/jpeg,image/png" or ".pdf,application/pdf". */
+	accept?: string;
+	multiple?: boolean;
+	/** Button text. */
+	label?: string;
+	/** Text beside the button, e.g. "or drop JPEG, PNG or WebP files anywhere". */
+	hint?: string;
+	class?: string;
+}
+
+const {
+	id,
+	accept,
+	multiple = false,
+	label = multiple ? 'Choose files' : 'Choose a file',
+	hint = multiple ? 'or drop them anywhere on this page' : 'or drop it anywhere on this page',
+	class: className = '',
+} = Astro.props;
+---
+
+<div
+	id={id}
+	class:list={[
+		'card border-2 border-dashed px-4 py-6 flex flex-col items-center justify-center gap-3 text-center text-sm transition-colors',
+		'data-dragging:border-accent data-dragging:bg-accent-soft',
+		className,
+	]}
+>
+	<Icon name="upload" class="size-6 text-muted" />
+	<div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
+		<input id={`${id}-input`} type="file" class="peer sr-only" accept={accept} multiple={multiple} />
+		<label
+			for={`${id}-input`}
+			class="btn btn-primary cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
+		>
+			<Icon name="file-up" class="size-4" />
+			{label}
+		</label>
+		<span class="text-muted">{hint}</span>
+	</div>
+	<slot />
+</div>

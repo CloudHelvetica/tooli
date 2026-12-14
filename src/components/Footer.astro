@@ -6,7 +6,7 @@ import { SITE } from '~/site';
 <footer class="border-t border-line mt-16">
 	<div class="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-2 px-4 py-6 text-sm text-muted">
 		<p class="flex items-center gap-1.5">
-			<Icon name="lock" class="size-3.5" /> No ads, no trackers. Your data stays in your browser.
+			<Icon name="lock" class="size-3.5" /> No ads, no trackers. Your files and data stay on your device.
 		</p>
 		<a
 			href={SITE.publisher.url}
@@ -21,10 +21,40 @@ import { SITE } from '~/site';
 			<a class="underline underline-offset-4 hover:text-fg" href={SITE.repo}>
 				GitHub
 			</a>{' '}
-			·
+			·{' '}
 			<a class="underline underline-offset-4 hover:text-fg" href={`${SITE.repo}/issues/new`}>
 				Request a tool
 			</a>
+			<span id="install-app" hidden>
+				{' '}
+				·{' '}
+				<button type="button" class="underline underline-offset-4 hover:text-fg">
+					Install app
+				</button>
+			</span>
 		</p>
 	</div>
 </footer>
+
+<script>
+	// Chrome, Edge and Android offer installation through this event; other browsers use their own menus.
+	interface InstallPrompt extends Event {
+		prompt(): Promise<void>;
+	}
+	const install = document.getElementById('install-app')!;
+	let prompt: InstallPrompt | null = null;
+	window.addEventListener('beforeinstallprompt', (event) => {
+		event.preventDefault();
+		prompt = event as InstallPrompt;
+		install.hidden = false;
+	});
+	window.addEventListener('appinstalled', () => {
+		prompt = null;
+		install.hidden = true;
+	});
+	install.querySelector('button')!.addEventListener('click', async () => {
+		await prompt?.prompt();
+		prompt = null;
+		install.hidden = true;
+	});
+</script>

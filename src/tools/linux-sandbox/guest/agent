@@ -1,0 +1,70 @@
+#!/bin/sh
+# Talks to the page over the second virtio console, /dev/hvc1. Each message is one line,
+# "OP SIZE MODE PATH", followed by SIZE raw bytes:
+#   FILE  size mode path    write a file (mode is octal, e.g. 644)
+#   UNTAR size -    folder  replace a folder with the contents of a tar
+#   SIZE  0    -    COLSxROWS   the browser terminal was resized
+# Each FILE and UNTAR gets a reply line, "OK path" or "ERR path: reason". `download` sends
+# files the other way. Writers hold /run/tooli/channel.lock so messages never interleave.
+exec 3<>/dev/hvc1 || exit 1
+stty raw -echo <&3
+
+lock=/run/tooli/channel.lock
+
+reply() {
+	{
+		flock 9
+		printf '%s\n' "$*" >&3
+	} 9>"$lock"
+}
+
+# Copies exactly $1 bytes from the channel to stdout.
+take() {
+	block=65536
+	[ "$1" -ge "$block" ] && dd bs="$block" count=$(($1 / block)) iflag=fullblock <&3 2>/dev/null
+	[ $(($1 % block)) -gt 0 ] && dd bs=$(($1 % block)) count=1 iflag=fullblock <&3 2>/dev/null
+	return 0
+}
+
+# Unmounts what a container left mounted under $1, so deleting it can't reach /dev or /proc.
+unmount_under() {
+	awk -v prefix="$1/" 'index($2, prefix) == 1 { print $2 }' /proc/mounts | sort -r | while read -r point; do
+		umount -l "$point"
+	done
+}
+
+reply "READY"
+while IFS=' ' read -r op size mode path <&3; do
+	case $size in '' | *[!0-9]*) size=0 ;; esac
+	case $op in
+	FILE)
+		mkdir -p "${path%/*}"
+		# Read every byte even if writing fails, or the rest would be taken for messages.
+		if take "$size" | { cat > "$path.part"; status=$?; cat > /dev/null; exit $status; } &&
+			chmod "$mode" "$path.part" && mv -f "$path.part" "$path"; then
+			reply "OK $path"
+		else
+			rm -f "$path.part"
+			reply "ERR $path: could not write the file (is memory full?)"
+		fi
+		;;
+	UNTAR)
+		unmount_under "$path"
+		rm -rf "$path"
+		mkdir -p "$path"
+		if take "$size" | { tar -x -C "$path" 2>/run/tooli/untar.log; status=$?; cat > /dev/null; exit $status; }; then
+			reply "OK $path"
+		else
+			reply "ERR $path: $(tail -n 1 /run/tooli/untar.log)"
+		fi
+		;;
+	SIZE)
+		echo "$path" > /run/tooli/size
+		stty -F /dev/ttyS0 cols "${path%x*}" rows "${path#*x}" 2>/dev/null
+		;;
+	*)
+		take "$size" > /dev/null
+		reply "ERR $path: unknown message $op"
+		;;
+	esac
+done

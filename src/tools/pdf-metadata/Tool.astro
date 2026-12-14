@@ -1,0 +1,156 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { FIELDS } from './logic';
+
+const LABELS: Record<(typeof FIELDS)[number], string> = {
+	Title: 'Title',
+	Author: 'Author',
+	Subject: 'Subject',
+	Keywords: 'Keywords',
+	Creator: 'Creator (the app it was made in)',
+	Producer: 'Producer (the PDF software)',
+};
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+
+	<div id="editor" class="tool-stack" hidden>
+		<section class="card p-4 flex flex-col gap-4">
+			<header class="flex flex-wrap items-center justify-between gap-2">
+				<h2 class="text-sm font-semibold">Document properties</h2>
+				<Button id="clear-fields" variant="ghost" size="sm" icon="eraser">
+					Clear all fields
+				</Button>
+			</header>
+			<div class="grid gap-3 sm:grid-cols-2">
+				{FIELDS.map((field) => (
+					<Input id={`field-${field}`} label={LABELS[field]} />
+				))}
+			</div>
+			<dl class="kv">
+				<dt>Created</dt>
+				<dd id="created">—</dd>
+				<dt>Modified</dt>
+				<dd id="modified">—</dd>
+			</dl>
+		</section>
+
+		<section class="card p-4 flex flex-col gap-2">
+			<h2 class="text-sm font-semibold">Also removed when you save</h2>
+			<ul id="extras" class="flex list-disc flex-col gap-1 pl-5 text-sm"></ul>
+		</section>
+
+		<div class="tool-row items-center">
+			<Button id="save" variant="primary" icon="download">
+				Download cleaned PDF
+			</Button>
+			<Toggle id="keep-dates" label="Keep creation and modification dates" />
+			<span id="status" class="text-sm text-muted" role="status"></span>
+		</div>
+		<Notice
+			id="note"
+			variant="info"
+			text="The pages themselves aren't changed. Empty fields are removed. Photos placed inside the PDF can still carry their own camera data."
+		/>
+	</div>
+</div>
+
+<script>
+	import { $, checked, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { pages } from '~/lib/pdf';
+	import { cleanPdf, FIELDS, readMetadata, type Fields, type PdfMetadata } from './logic';
+
+	let file: { name: string; bytes: Uint8Array } | null = null;
+
+	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+	function extrasFor(meta: PdfMetadata): string[] {
+		const items: string[] = [];
+		if (meta.xmp) items.push(`XMP metadata attached to ${plural(meta.xmp, 'object')}`);
+		if (meta.pieceInfo) items.push(`Private application data on ${plural(meta.pieceInfo, 'object')}`);
+		if (meta.leftovers)
+			items.push(
+				`${plural(meta.leftovers, 'leftover object')} from earlier edits that nothing uses any more`,
+			);
+		if (meta.otherKeys.length) items.push(`Other properties: ${meta.otherKeys.join(', ')}`);
+		return items;
+	}
+
+	function show(meta: PdfMetadata): void {
+		for (const field of FIELDS) setVal(`field-${field}`, meta.fields[field]);
+		setVal('created', meta.created || '—');
+		setVal('modified', meta.modified || '—');
+		const list = $('extras');
+		const items = extrasFor(meta);
+		list.replaceChildren(
+			...(items.length ? items : ['Nothing else — no XMP, application data or leftovers found.']).map(
+				(text) => {
+					const li = document.createElement('li');
+					li.textContent = text;
+					return li;
+				},
+			),
+		);
+		list.classList.toggle('list-disc', items.length > 0);
+		$('editor').hidden = false;
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked) return;
+		clearError();
+		try {
+			const bytes = await readBytes(picked);
+			const meta = await readMetadata(bytes);
+			file = { name: picked.name, bytes };
+			const info = $('file-info');
+			info.textContent = `${picked.name} · ${pages(meta.pageCount)} · ${formatBytes(picked.size)}`;
+			info.hidden = false;
+			setVal('status', '');
+			show(meta);
+			if (files.length > 1) showError('This tool works on one PDF at a time — using the first file.');
+		} catch (err) {
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	on('clear-fields', 'click', () => {
+		for (const field of FIELDS) setVal(`field-${field}`, '');
+		$(`field-${FIELDS[0]}`).focus();
+	});
+
+	on('save', 'click', async () => {
+		if (!file) return;
+		const { name, bytes } = file;
+		const button = $<HTMLButtonElement>('save');
+		button.disabled = true;
+		clearError();
+		setVal('status', 'Cleaning…');
+		await nextFrame();
+		try {
+			const fields = Object.fromEntries(FIELDS.map((f) => [f, val(`field-${f}`)])) as Fields;
+			const cleaned = await cleanPdf(bytes, fields, { keepDates: checked('keep-dates') });
+			const fileName = `${splitName(name)[0] || 'document'}-clean.pdf`;
+			download(fileName, toBlob(cleaned, 'application/pdf'));
+			setVal('status', `Saved ${fileName} (${formatBytes(cleaned.length)}).`);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			button.disabled = false;
+		}
+	});
+
+	persist('pdf-metadata', ['keep-dates']);
+	onFiles('drop', (files) => void open(files));
+</script>

@@ -12,6 +12,11 @@ npm run dev
 
 Node 22+ is required (see `.nvmrc`). Before opening a pull request run `npm run verify`.
 
+The first `npm run dev`, `check` or `build` downloads Alpine Linux's release files (~34 MB) for the
+Linux sandbox into `.cache/linux-image` and builds its boot image there; later runs reuse it. If the
+download fails, the site still builds and that page says the image is missing (in CI it fails the
+build). Behind an HTTP proxy, set `NODE_USE_ENV_PROXY=1` so Node's `fetch` uses it.
+
 ## Anatomy of a tool
 
 ```sh
@@ -32,6 +37,7 @@ export default defineTool({
 	icon: 'binary', // a Lucide icon name — https://lucide.dev/icons
 	category: 'encoding', // see CATEGORIES in src/lib/tool.ts
 	keywords: ['b64', 'atob', 'btoa'], // extra search terms
+	// accepts: ['application/pdf', '.pdf'],               // file types, for tools that open files
 	// network: 'Sends the domain to the resolver you pick', // only if it uses the network
 	// credits: [{ name: 'some-lib', url: 'https://…' }],    // third-party libraries
 });
@@ -73,7 +79,7 @@ import TextArea from '~/components/ui/TextArea.astro';
 ## The UI kit
 
 **Components** (`src/components/ui/`): `TextArea`, `Input`, `Select`, `Toggle`, `Button`, `Notice`,
-`Panel`. Each file documents its props at the top.
+`Panel`, `FileDrop`, `FileList`. Each file documents its props at the top.
 
 **Helpers** (`src/lib/dom.ts`):
 
@@ -87,6 +93,38 @@ import TextArea from '~/components/ui/TextArea.astro';
 | `persist(slug, ids)`              | Remember option fields in `localStorage`                      |
 | `copyText(text)` / `toast(msg)`   | Clipboard and confirmation                                    |
 | `download(name, content)`         | Save a file                                                   |
+
+**File tools** put a `<FileDrop id="drop" accept="…" multiple />` on the page and call
+`onFiles('drop', handler)`: files can be picked, dropped anywhere on the page, or pasted. Files are read
+with the File API and never uploaded. Set `accepts` in `meta.ts` too: the tool is then offered on the
+/open page, in the installed app's _Open with_ menu and in the Android share sheet, and `onFiles`
+receives files sent from there without extra code. Shared modules:
+
+| Module                 | Use                                                                                                                     |
+| :--------------------- | :---------------------------------------------------------------------------------------------------------------------- |
+| `~/lib/files`          | `onFiles`, `readBytes`, `toBlob`, `nextFrame` (browser only)                                                            |
+| `~/lib/file-list`      | `fileList()` for `<FileList>`: reorder (buttons or drag) and remove files                                               |
+| `~/lib/accepts`        | Match files against `accepts` lists                                                                                     |
+| `~/lib/handoff`        | Pass files between pages through IndexedDB (used by `onFiles`)                                                          |
+| `~/lib/file-utils`     | `formatBytes`, `sizeChange`, `withExtension`, `withSuffix`, `uniqueNames`                                               |
+| `~/lib/zip`            | `createZip` for "Download all", `crc32`                                                                                 |
+| `~/lib/exif`           | Read EXIF tags; JPEG and PNG orientation                                                                                |
+| `~/lib/image-metadata` | Strip metadata from JPEG, PNG and WebP without re-encoding                                                              |
+| `~/lib/pdf`            | `loadPdf` (readable errors, no metadata stamping), `createPdf`, metadata cleaning, page ranges                          |
+| `~/lib/pdf-pages`      | Page lists (`parsePageRanges`, `formatPageList`, `togglePage`, `describePages`) and PDF error messages, without pdf-lib |
+| `~/lib/pdf-render`     | PDF.js, loaded on first use: `openPdf`, `renderPage`, `pageSizes`, `pageText`, `PagePreviews`                           |
+| `~/lib/page-grid`      | `PageGrid`: a lazily rendered page-thumbnail grid cloned from a `<template>`                                            |
+| `~/lib/heif`           | Read HEIF/HEIC structure: `isHeic`, `readHeif`, `withPrimaryItem`, `photoDetails`                                       |
+| `~/lib/heic`           | `decodeHeic`, `loadHeicDecoder`: lazy HEIC decoding with heic-to (browser only)                                         |
+| `~/lib/image-encode`   | `FORMATS`, `encoderQuality`, `encodeImage`, `encodeCanvas`                                                              |
+| `~/lib/unzip`          | `readZip(blobSource(file))`, `extract`, `safePath`: a ranged ZIP reader with ZIP64 and CRC checks                       |
+| `~/lib/secrets`        | `findSecrets`, `maskValue`, `parseCustomTerms`: rules shared by the redactor and secret scanner                         |
+| `~/lib/asn1`           | Bounds-checked DER reader/writer and PEM parsing for certificates and keys                                              |
+| `~/lib/tar`            | `readTar`: tar entries (ustar, pax, GNU long names) with their byte ranges, for copying entries as they are             |
+| `~/lib/cpio`           | `writeCpio`, `readCpio`: the archive format Linux boots from (used by the Linux image build)                            |
+
+Before heavy work, show a "Working…" state and `await nextFrame()` so it paints first.
+`~/lib/testing/images`, `~/lib/testing/heif` and `~/lib/testing/tar` build byte-exact fixtures for unit tests.
 
 **Declarative actions**: any element with `data-copy="<id>"`, `data-paste="<id>"` or
 `data-clear="<id>"` works without extra code.
@@ -108,17 +146,21 @@ theme, so you never need `dark:` variants.
 - **Never put user input through `innerHTML`.** Use `textContent` and DOM nodes (the Markdown
   preview sanitises with DOMPurify first).
 - **Don't persist secrets** (tokens, passwords, large inputs) — only option fields.
+- **Works offline.** The service worker caches every page and asset at build time, so never fetch
+  code or data from a CDN. Files a library loads at run time are served from our own origin (see
+  `vendorAssets` in `astro.config.ts`).
 - **Small dependencies only.** Prefer platform APIs (Web Crypto, `Intl`, `URL`, `BigInt`). New
   libraries should be small, maintained and credited via `credits`.
 - Tabs, single quotes; `npm run format` fixes style.
 
 ## Checks
 
-| Command            | Runs                                                      |
-| :----------------- | :-------------------------------------------------------- |
-| `npm test`         | Unit tests                                                |
-| `npm run check`    | Type-checking                                             |
-| `npm run build`    | Production build (also validates every tool's metadata)   |
-| `npm run test:e2e` | Loads every built page in Chromium and fails on any error |
+| Command                | Runs                                                                                   |
+| :--------------------- | :------------------------------------------------------------------------------------- |
+| `npm test`             | Unit tests                                                                             |
+| `npm run check`        | Type-checking                                                                          |
+| `npm run build`        | Production build (also validates every tool's metadata)                                |
+| `npm run test:e2e`     | Loads every built page in Chromium, online and offline, and fails on any error         |
+| `npm run test:sandbox` | Boots the Linux sandbox image in v86 under Node and tests its scripts and file channel |
 
-CI runs all four on every pull request.
+CI runs all five on every pull request.

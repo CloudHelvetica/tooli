@@ -3,6 +3,7 @@ import Icon from '~/components/Icon.astro';
 import ToolCard from '~/components/ToolCard.astro';
 import Base from '~/layouts/Base.astro';
 import { tools, toolsByCategory } from '~/lib/registry';
+import { url } from '~/lib/url';
 import { SITE } from '~/site';
 ---
 
@@ -11,10 +12,10 @@ import { SITE } from '~/site';
 		<section class="py-14 text-center">
 			<p class="chip mx-auto mb-5">
 				<Icon name="lock" class="size-3.5" />
-				{tools.length} tools · 100% in your browser · open source
+				{tools.length} tools · nothing uploaded · works offline · open source
 			</p>
 			<h1 class="text-4xl sm:text-6xl font-extrabold tracking-tight">
-				The developer <span class="text-accent">toolbelt</span>.
+				Private tools that run <span class="text-accent">in your browser</span>.
 			</h1>
 			<p class="mx-auto mt-4 max-w-2xl text-lg text-muted">{SITE.description}</p>
 			<div class="relative mx-auto mt-8 max-w-xl">
@@ -22,12 +23,19 @@ import { SITE } from '~/site';
 				<input
 					id="home-search"
 					type="search"
-					placeholder="Filter tools — try “json”, “hash”, “uuid”…"
+					placeholder="Filter tools — try “pdf”, “json”, “hash”…"
 					aria-label="Filter tools"
 					autocomplete="off"
 					class="input h-12! pl-11! text-base! rounded-xl! shadow-sm"
 				/>
 			</div>
+			<p class="mt-4 text-sm text-muted">
+				Got a file?{' '}
+				<a href={url('/open')} class="text-accent underline underline-offset-4">
+					Open it
+				</a>
+				, or drop it anywhere on this page, to see what Tooli can do with it.
+			</p>
 		</section>
 
 		<section id="pinned" hidden class="mb-10">
@@ -58,10 +66,19 @@ import { SITE } from '~/site';
 			.
 		</p>
 	</main>
+	<div
+		id="drop-overlay"
+		hidden
+		class="pointer-events-none fixed inset-3 z-40 grid place-items-center rounded-2xl border-4 border-dashed border-accent bg-accent-soft/90 text-lg font-semibold text-accent"
+	>
+		Drop to open in Tooli
+	</div>
 </Base>
 
 <script>
+	import { HANDOFF_PARAM, putHandoff } from '~/lib/handoff';
 	import { getList } from '~/lib/prefs';
+	import { url } from '~/lib/url';
 
 	const search = document.getElementById('home-search') as HTMLInputElement;
 	const sections = [...document.querySelectorAll<HTMLElement>('[data-category]')];
@@ -93,5 +110,41 @@ import { SITE } from '~/site';
 		}
 		pinned.hidden = !hasPinned || terms.length > 0;
 		empty.hidden = total > 0;
+	});
+
+	// Files dropped or pasted on the home page go to the "Open a file" chooser.
+	const overlay = document.getElementById('drop-overlay')!;
+	const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
+	let depth = 0;
+	async function open(files: File[]): Promise<void> {
+		if (!files.length) return;
+		await putHandoff(files);
+		location.href = `${url('/open')}?${HANDOFF_PARAM}`;
+	}
+	window.addEventListener('dragenter', (event) => {
+		if (!hasFiles(event)) return;
+		depth++;
+		overlay.hidden = false;
+	});
+	window.addEventListener('dragleave', () => {
+		if (--depth > 0) return;
+		depth = 0;
+		overlay.hidden = true;
+	});
+	window.addEventListener('dragover', (event) => {
+		if (hasFiles(event)) event.preventDefault();
+	});
+	window.addEventListener('drop', (event) => {
+		if (!hasFiles(event)) return;
+		event.preventDefault();
+		depth = 0;
+		overlay.hidden = true;
+		void open([...(event.dataTransfer?.files ?? [])]);
+	});
+	document.addEventListener('paste', (event) => {
+		const files = [...(event.clipboardData?.files ?? [])];
+		if (!files.length) return;
+		event.preventDefault();
+		void open(files);
 	});
 </script>

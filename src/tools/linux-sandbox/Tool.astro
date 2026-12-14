@@ -1,0 +1,379 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import image from 'virtual:tooli/linux-image';
+
+const megabytes = image
+	? Math.round(Object.values(image.files).reduce((sum, file) => sum + file.size, 0) / 1024 / 1024)
+	: 0;
+---
+
+<div class="tool-stack" data-image={JSON.stringify(image)}>
+	<Notice
+		id="about"
+		variant="info"
+		text={`Experimental. This tab emulates a whole 32-bit PC (with v86) running Alpine Linux ${image?.alpine ?? ''}. It is much slower than a real computer, has no network, and forgets everything when you leave or restart. The first start downloads about ${megabytes} MB; after that it works offline.`}
+	/>
+	{!image && (
+		<Notice
+			id="missing"
+			text="This copy of Tooli was built without the Linux image (its download failed during the build), so the sandbox can't start."
+		/>
+	)}
+
+	<div class="tool-row items-end">
+		<Select
+			id="memory"
+			label="Memory"
+			value="512"
+			class="w-36"
+			options={[
+				{ value: '256', label: '256 MB' },
+				{ value: '512', label: '512 MB' },
+				{ value: '1024', label: '1 GB' },
+			]}
+		/>
+		<Button id="start" variant="primary" icon="power" disabled={!image}>
+			Start Linux
+		</Button>
+		<Button id="restart" icon="rotate-ccw" hidden>
+			Restart
+		</Button>
+		<Button id="stop" icon="square" hidden>
+			Turn off
+		</Button>
+		<span id="status" class="pb-2.5 text-sm text-muted" role="status"></span>
+	</div>
+	<progress id="progress" class="h-1.5 w-full accent-(--accent)" max="1" value="0" hidden></progress>
+
+	<div class="overflow-hidden rounded-xl border border-line bg-[#0d1117] p-2 shadow-sm">
+		<div id="terminal" class="h-[min(32rem,65vh)] min-h-64" aria-label="Linux terminal"></div>
+		<div
+			id="placeholder"
+			class="grid h-[min(32rem,65vh)] min-h-64 place-items-center p-6 text-center text-sm text-slate-400"
+		>
+			<p>
+				<Icon name="square-terminal" class="mx-auto mb-2 size-8 opacity-60" />
+				Press <strong class="text-slate-200">Start Linux</strong> to boot. It takes a few seconds.
+			</p>
+		</div>
+	</div>
+	<Notice />
+
+	<section class="flex flex-col gap-3">
+		<h2 class="text-sm font-semibold">Files</h2>
+		<FileDrop
+			id="upload"
+			multiple
+			label="Upload files"
+			hint="or drop them anywhere on this page — they go to /root"
+		/>
+		<p class="text-sm text-muted">
+			To save a file to your computer, type <code class="mono">download FILE</code> in the terminal (folders
+			are sent as .tar).
+		</p>
+	</section>
+
+	<section class="flex flex-col gap-3">
+		<h2 class="text-sm font-semibold">Container images</h2>
+		<div class="tool-row items-center">
+			<Button id="import" icon="container">
+				Import a container image…
+			</Button>
+			<input id="import-input" type="file" accept=".tar,application/x-tar" hidden />
+			<span id="images" class="text-sm text-muted"></span>
+		</div>
+		<details class="card p-4 text-sm">
+			<summary class="cursor-pointer select-none font-semibold">
+				Which images work, and how to get one
+			</summary>
+			<div class="mt-2 flex flex-col gap-2 text-muted">
+				<p>
+					The emulated PC is 32-bit, so images must be built for <code class="mono">linux/386</code>. Official
+					images that offer it include alpine, busybox, debian and many <code class="mono">*-alpine</code>{' '}
+					variants; the <code class="mono">i386/</code> namespace on Docker Hub has more. Save one with
+					Docker:
+				</p>
+				<pre class="output mono text-xs">docker pull --platform linux/386 alpine:3.20
+docker save alpine:3.20 -o alpine.tar</pre>
+				<p>
+					Then import the .tar here and type <code class="mono">run alpine-3.20</code> in the terminal (add a
+					command to run something else, e.g. <code class="mono">run alpine-3.20 sh</code>). Images run as
+					root with <code class="mono">chroot</code>, like <code class="mono">docker run -it</code> without
+					networking, volumes or isolation. They are unpacked into the machine's memory, so large images need
+					more of it.
+				</p>
+			</div>
+		</details>
+	</section>
+
+	<details class="card p-4 text-sm">
+		<summary class="cursor-pointer select-none font-semibold">About this machine</summary>
+		<div class="mt-2 flex flex-col gap-2 text-muted">
+			<p>
+				<a class="underline" href="https://github.com/copy/v86" target="_blank" rel="noopener">
+					v86
+				</a>{' '}
+				translates x86 machine code to WebAssembly as it runs. It emulates a Pentium-class PC with a serial
+				terminal, which the terminal above is connected to, and a second channel the page uses to move files.
+			</p>
+			<p>
+				The software is Alpine Linux {image?.alpine} for x86: its <code class="mono">linux-lts</code> kernel (
+				{image?.kernel}) and minimal root filesystem, unchanged apart from a few scripts. The kernel and
+				BusyBox are GPL-2.0; their sources are in
+				<a
+					class="underline"
+					href="https://gitlab.alpinelinux.org/alpine/aports"
+					target="_blank"
+					rel="noopener"
+				>
+					Alpine's aports
+				</a>{' '}
+				and on{' '}
+				<a class="underline" href="https://kernel.org" target="_blank" rel="noopener">
+					kernel.org
+				</a>
+				. The BIOS is SeaBIOS (LGPL-3.0) as built by v86.
+			</p>
+		</div>
+	</details>
+</div>
+
+<script>
+	import '@xterm/xterm/css/xterm.css';
+	import type { LinuxImage } from '~/integrations/linux-image';
+	import { $, clearError, download, on, persist, setVal, showError, toast, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles, readBytes, toBlob } from '~/lib/files';
+	import { safeName } from './channel';
+	import { ImageError, decompressLayer, flattenLayers, launcher, readImage } from './image';
+	import type { Machine } from './machine';
+
+	type Terminal = import('@xterm/xterm').Terminal;
+	type FitAddon = import('@xterm/addon-fit').FitAddon;
+
+	const image = JSON.parse(
+		document.querySelector<HTMLElement>('[data-image]')!.dataset.image!,
+	) as LinuxImage | null;
+	const BASE = import.meta.env.BASE_URL.endsWith('/')
+		? import.meta.env.BASE_URL
+		: `${import.meta.env.BASE_URL}/`;
+
+	let machine: Machine | undefined;
+	let terminal: Terminal | undefined;
+	let fit: FitAddon | undefined;
+	let starting = false;
+	let generation = 0;
+	const imported: string[] = [];
+
+	persist('linux-sandbox', ['memory']);
+
+	function setState(state: 'off' | 'starting' | 'on'): void {
+		$<HTMLButtonElement>('start').hidden = state !== 'off';
+		$<HTMLButtonElement>('start').disabled = !image;
+		$('restart').hidden = state === 'off';
+		$('stop').hidden = state === 'off';
+		$<HTMLSelectElement>('memory').disabled = state !== 'off';
+		$('placeholder').hidden = state !== 'off';
+		$('terminal').hidden = state === 'off';
+		if (state === 'off') {
+			$('progress').hidden = true;
+			setVal('status', '');
+		}
+	}
+
+	async function ensureTerminal(): Promise<Terminal> {
+		if (terminal) return terminal;
+		const [{ Terminal }, { FitAddon }] = await Promise.all([
+			import('@xterm/xterm'),
+			import('@xterm/addon-fit'),
+		]);
+		terminal = new Terminal({
+			cursorBlink: true,
+			convertEol: false,
+			fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
+			fontSize: 13,
+			scrollback: 5000,
+			theme: { background: '#0d1117' },
+		});
+		fit = new FitAddon();
+		terminal.loadAddon(fit);
+		terminal.open($('terminal'));
+		terminal.onData((data) => machine?.type(data));
+		terminal.onBinary((data) => machine?.type(Uint8Array.from(data, (c) => c.charCodeAt(0))));
+		let resizeTimer: number | undefined;
+		new ResizeObserver(() => {
+			if ($('terminal').hidden) return;
+			fit?.fit();
+			clearTimeout(resizeTimer);
+			resizeTimer = window.setTimeout(() => terminal && machine?.resize(terminal.cols, terminal.rows), 150);
+		}).observe($('terminal'));
+		return terminal;
+	}
+
+	async function start(): Promise<void> {
+		if (!image || starting) return;
+		starting = true;
+		const mine = ++generation;
+		clearError();
+		setState('starting');
+		const progress = $<HTMLProgressElement>('progress');
+		progress.hidden = false;
+		progress.removeAttribute('value');
+		setVal('status', 'Loading…');
+		const began = performance.now();
+		try {
+			const term = await ensureTerminal();
+			term.reset();
+			fit?.fit();
+			term.focus();
+			const { Machine } = await import('./machine');
+			const started = await Machine.start({
+				image,
+				base: BASE,
+				memoryMB: Number(val('memory')),
+				cols: term.cols,
+				rows: term.rows,
+				onLoad: (loaded, total) => {
+					progress.max = total;
+					progress.value = loaded;
+					setVal('status', `Downloading ${formatBytes(loaded)} of ${formatBytes(total)}…`);
+				},
+				onOutput: (bytes) => term.write(bytes),
+				download: (name, data) => {
+					download(name, toBlob(data, 'application/octet-stream'));
+					toast(`Saved ${name}`);
+				},
+				downloadProgress: (name, received, total) => {
+					if (total > 1_000_000)
+						setVal('status', `Receiving ${name}: ${Math.round((received / total) * 100)}%`);
+					if (received >= total) setVal('status', 'Running');
+				},
+			});
+			if (mine !== generation) {
+				void started.stop();
+				return;
+			}
+			machine = started;
+			progress.hidden = true;
+			setVal('status', 'Booting…');
+			setState('on');
+			const loaded = performance.now();
+			await started.channel.ready;
+			if (mine !== generation) return;
+			setVal(
+				'status',
+				`Running · booted in ${((performance.now() - loaded) / 1000).toFixed(1)} s (${((performance.now() - began) / 1000).toFixed(1)} s with loading)`,
+			);
+		} catch (error) {
+			if (mine !== generation) return;
+			await stop();
+			showError(`Couldn't start Linux: ${(error as Error).message}`);
+		} finally {
+			starting = false;
+		}
+	}
+
+	async function stop(): Promise<void> {
+		generation++;
+		const old = machine;
+		machine = undefined;
+		imported.length = 0;
+		setVal('images', '');
+		setState('off');
+		await old?.stop();
+		terminal?.reset();
+	}
+
+	function requireMachine(): Machine | undefined {
+		if (!machine) showError('Start Linux first, then add files.');
+		return machine;
+	}
+
+	async function upload(files: File[]): Promise<void> {
+		clearError();
+		const target = requireMachine();
+		if (!target) return;
+		for (const file of files) {
+			const name = safeName(file.name);
+			try {
+				const bytes = await readBytes(file);
+				if (/\.tar$/i.test(name) && looksLikeImage(bytes)) {
+					toast('That looks like a container image — use "Import a container image" to run it.');
+				}
+				await target.putFile(`/root/${name}`, [bytes], '644', (sent, total) =>
+					setVal('status', `Copying ${name}: ${Math.round((sent / total) * 100)}%`),
+				);
+				setVal('status', 'Running');
+				toast(`Copied to /root/${name}`);
+			} catch (error) {
+				setVal('status', machine ? 'Running' : '');
+				showError(`${name}: ${(error as Error).message}`);
+			}
+		}
+	}
+
+	function looksLikeImage(bytes: Uint8Array): boolean {
+		try {
+			readImage(bytes);
+			return true;
+		} catch (error) {
+			return error instanceof ImageError && /for [a-z0-9]+\./.test(error.message);
+		}
+	}
+
+	async function importImage(file: File): Promise<void> {
+		clearError();
+		const target = requireMachine();
+		if (!target) return;
+		try {
+			setVal('status', `Reading ${file.name}…`);
+			const archive = await readBytes(file);
+			const parsed = readImage(archive);
+			setVal('status', `Unpacking ${parsed.layers.length} layer${parsed.layers.length === 1 ? '' : 's'}…`);
+			const layers = await Promise.all(parsed.layers.map(decompressLayer));
+			const flat = flattenLayers(layers);
+			const memory = Number(val('memory')) * 1024 * 1024;
+			if (flat.size > memory * 0.6) {
+				throw new ImageError(
+					`Unpacked, this image is ${formatBytes(flat.size)}, too big for ${val('memory')} MB of memory. Turn off, choose more memory and start again.`,
+				);
+			}
+			const dir = `/var/lib/tooli/images/${parsed.name}`;
+			await target.putFile(`${dir}/run`, [new TextEncoder().encode(launcher(parsed))], '755');
+			await target.untar(`${dir}/rootfs`, flat.parts, (sent, total) =>
+				setVal(
+					'status',
+					`Copying ${parsed.tag ?? parsed.name} into the machine: ${Math.round((sent / total) * 100)}%`,
+				),
+			);
+			if (!imported.includes(parsed.name)) imported.push(parsed.name);
+			setVal('images', `Imported: ${imported.join(', ')}`);
+			setVal('status', `Imported ${parsed.tag ?? parsed.name}. Type: run ${parsed.name}`);
+			toast(`Imported. Type "run ${parsed.name}" in the terminal.`);
+			terminal?.focus();
+		} catch (error) {
+			setVal('status', machine ? 'Running' : '');
+			showError(`${file.name}: ${(error as Error).message}`);
+		}
+	}
+
+	on('start', 'click', () => void start());
+	on('stop', 'click', () => void stop());
+	on('restart', 'click', async () => {
+		await stop();
+		await start();
+	});
+	onFiles('upload', (files) => void upload(files));
+	on('import', 'click', () => $('import-input').click());
+	on('import-input', 'change', () => {
+		const input = $<HTMLInputElement>('import-input');
+		const file = input.files?.[0];
+		input.value = '';
+		if (file) void importImage(file);
+	});
+	setState('off');
+</script>

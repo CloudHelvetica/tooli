@@ -1,0 +1,375 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept="image/*,.heic,.heif"
+		multiple
+		label="Choose images"
+		hint="or drop JPEG, PNG, WebP, HEIC, AVIF, GIF or SVG files anywhere on this page"
+	/>
+	<div class="tool-row">
+		<Select
+			id="format"
+			label="Convert to"
+			value="same"
+			options={[
+				{ value: 'same', label: 'Keep format' },
+				{ value: 'jpeg', label: 'JPEG' },
+				{ value: 'webp', label: 'WebP' },
+				{ value: 'png', label: 'PNG (lossless)' },
+			]}
+			class="w-44"
+		/>
+		<div class="flex w-56 flex-col gap-1.5">
+			<div class="flex items-center justify-between">
+				<label class="label" for="quality">
+					Quality
+				</label>
+				<output id="quality-value" for="quality" class="text-xs font-semibold tabular-nums">
+					80%
+				</output>
+			</div>
+			<input
+				id="quality"
+				type="range"
+				min="1"
+				max="100"
+				step="1"
+				value="80"
+				class="h-9 w-full accent-(--accent)"
+			/>
+		</div>
+		<Input id="max-width" label="Max width (px)" placeholder="Any" inputmode="numeric" class="w-36" />
+		<Input id="max-height" label="Max height (px)" placeholder="Any" inputmode="numeric" class="w-36" />
+	</div>
+	<p id="hint" class="text-xs text-muted">
+		Images are never enlarged. Converting re-encodes the pixels, so metadata such as EXIF and GPS location is
+		dropped too. Transparent areas become white in JPEG. iPhone HEIC photos are decoded on your device in any
+		browser; the decoder (about 3 MB) loads the first time you add one.
+	</p>
+	<Notice />
+
+	<div id="summary" class="flex flex-wrap items-center justify-between gap-3" hidden>
+		<p id="summary-text" class="text-sm text-muted"></p>
+		<div class="flex gap-2">
+			<Button id="clear-all" variant="ghost" icon="x">
+				Clear
+			</Button>
+			<Button id="download-all" variant="primary" icon="download">
+				<span id="download-all-label">Download all</span>
+			</Button>
+		</div>
+	</div>
+	<ul id="results" class="flex flex-col gap-3"></ul>
+</div>
+
+<template id="row-template">
+	<li class="card p-4 flex items-start gap-3">
+		<img data-thumb alt="" class="size-14 shrink-0 rounded-lg border border-line bg-surface-2 object-cover" />
+		<div class="min-w-0 flex-1 flex flex-col gap-1">
+			<p class="font-semibold break-all">
+				<span data-name></span>
+				<span data-output-name class="ml-1 font-normal text-muted"></span>
+			</p>
+			<p data-dims class="text-xs text-muted"></p>
+			<p class="flex flex-wrap items-center gap-2 text-xs text-muted">
+				<span data-sizes></span>
+				<span data-change class="chip"></span>
+			</p>
+			<p data-status class="text-sm text-muted"></p>
+			<p data-error class="flex items-start gap-2 text-sm text-danger">
+				<Icon name="circle-alert" class="size-4 mt-0.5 shrink-0" />
+				<span data-error-text></span>
+			</p>
+		</div>
+		<button type="button" class="btn btn-sm" data-download>
+			<Icon name="download" class="size-3.5" /> Download
+		</button>
+		<button type="button" class="btn btn-ghost btn-sm" data-remove aria-label="Remove">
+			<Icon name="x" class="size-3.5" />
+		</button>
+	</li>
+</template>
+
+<script>
+	import { $, clearError, debounce, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, sizeChange, uniqueNames } from '~/lib/file-utils';
+	import { onFiles, readBytes, toBlob } from '~/lib/files';
+	import { decodeHeic, loadHeicDecoder } from '~/lib/heic';
+	import { isHeic } from '~/lib/heif';
+	import { encodeImage } from '~/lib/image-encode';
+	import { createZip } from '~/lib/zip';
+	import {
+		fitWithin,
+		outputName,
+		parseDimension,
+		resolveFormat,
+		sourceType,
+		type FormatChoice,
+	} from './logic';
+
+	interface Settings {
+		choice: FormatChoice;
+		quality: number;
+		maxWidth?: number;
+		maxHeight?: number;
+	}
+
+	interface Result {
+		blob: Blob;
+		name: string;
+		width: number;
+		height: number;
+		sourceWidth: number;
+		sourceHeight: number;
+	}
+
+	interface Item {
+		file: File;
+		el: HTMLLIElement;
+		result?: Result;
+		error?: string;
+		url?: string;
+	}
+
+	const items: Item[] = [];
+	const template = $<HTMLTemplateElement>('row-template');
+
+	const part = <T extends HTMLElement = HTMLElement>(el: HTMLElement, name: string) =>
+		el.querySelector<T>(`[data-${name}]`)!;
+
+	function readSettings(): Settings {
+		return {
+			choice: val('format') as FormatChoice,
+			quality: Number(val('quality')),
+			maxWidth: parseDimension(val('max-width'), 'Max width'),
+			maxHeight: parseDimension(val('max-height'), 'Max height'),
+		};
+	}
+
+	/** Decode with the browser's own codecs; HEIC falls back to heic-to; SVG (and a few others) only decode through <img>. */
+	async function decode(file: File, onStatus: (status: string) => void) {
+		try {
+			const bitmap = await createImageBitmap(file);
+			return { image: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close() };
+		} catch {
+			// fall through
+		}
+		if (isHeic(await readBytes(file.slice(0, 256)))) {
+			onStatus('Loading the HEIC decoder…');
+			await loadHeicDecoder();
+			onStatus('Converting…');
+			const bitmap = await decodeHeic(await readBytes(file));
+			return { image: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close() };
+		}
+		const url = URL.createObjectURL(file);
+		const img = new Image();
+		img.src = url;
+		try {
+			await img.decode();
+		} catch {
+			URL.revokeObjectURL(url);
+			throw new Error("Your browser can't open this image format.");
+		}
+		if (!img.naturalWidth || !img.naturalHeight) {
+			URL.revokeObjectURL(url);
+			throw new Error('This image has no size (an SVG needs width and height attributes).');
+		}
+		return {
+			image: img,
+			width: img.naturalWidth,
+			height: img.naturalHeight,
+			close: () => URL.revokeObjectURL(url),
+		};
+	}
+
+	async function convert(
+		file: File,
+		settings: Settings,
+		onStatus: (status: string) => void,
+	): Promise<Result> {
+		const source = await decode(file, onStatus);
+		const format = resolveFormat(settings.choice, sourceType(file.name, file.type));
+		const { width, height } = fitWithin(source.width, source.height, settings.maxWidth, settings.maxHeight);
+		try {
+			const blob = await encodeImage(source.image, width, height, format, settings.quality);
+			return {
+				blob,
+				name: outputName(file.name, format),
+				width,
+				height,
+				sourceWidth: source.width,
+				sourceHeight: source.height,
+			};
+		} finally {
+			source.close();
+		}
+	}
+
+	function renderItem(item: Item, status = ''): void {
+		const { el, result, error, file } = item;
+		part(el, 'name').textContent = file.name;
+		part(el, 'output-name').textContent = result && result.name !== file.name ? `→ ${result.name}` : '';
+		const thumb = part<HTMLImageElement>(el, 'thumb');
+		thumb.hidden = !item.url;
+		if (item.url) thumb.src = item.url;
+		part<HTMLButtonElement>(el, 'download').disabled = !result;
+		part(el, 'status').textContent = status;
+		part(el, 'status').hidden = !status;
+		part(el, 'error').hidden = !error;
+		part(el, 'error-text').textContent = error ?? '';
+		const change = part(el, 'change');
+		if (!result) {
+			part(el, 'dims').textContent = '';
+			part(el, 'sizes').textContent = formatBytes(file.size);
+			change.hidden = true;
+			return;
+		}
+		const resized = result.width !== result.sourceWidth || result.height !== result.sourceHeight;
+		part(el, 'dims').textContent = resized
+			? `${result.sourceWidth} × ${result.sourceHeight} → ${result.width} × ${result.height} px`
+			: `${result.width} × ${result.height} px`;
+		part(el, 'sizes').textContent = `${formatBytes(file.size)} → ${formatBytes(result.blob.size)}`;
+		change.hidden = false;
+		change.textContent = sizeChange(file.size, result.blob.size);
+		change.classList.toggle('text-success', result.blob.size < file.size);
+		change.classList.toggle('text-danger', result.blob.size > file.size);
+		change.title =
+			result.blob.size > file.size ? 'Larger than the original — try a lower quality or another format' : '';
+	}
+
+	/** Items waiting to be (re)converted, processed one at a time by `pump()`. */
+	const pending = new Set<Item>();
+	let version = 0;
+	let pumping = false;
+
+	function schedule(targets: Item[]): void {
+		for (const item of targets) {
+			pending.add(item);
+			renderItem(item, item.result ? 'Updating…' : 'Waiting…');
+		}
+		void pump();
+	}
+
+	async function pump(): Promise<void> {
+		if (pumping) return;
+		pumping = true;
+		try {
+			while (pending.size) {
+				let settings: Settings;
+				try {
+					settings = readSettings();
+					clearError();
+				} catch (err) {
+					// Leave the queue as is: fixing the field reschedules everything.
+					showError(err instanceof Error ? err.message : String(err));
+					return;
+				}
+				const item = pending.values().next().value!;
+				pending.delete(item);
+				const started = version;
+				renderItem(item, 'Converting…');
+				let result: Result | undefined;
+				let error: string | undefined;
+				try {
+					result = await convert(item.file, settings, (status) => renderItem(item, status));
+				} catch (err) {
+					error = err instanceof Error ? err.message : String(err);
+				}
+				// Removed meanwhile, or settings changed (the item is queued again).
+				if (!items.includes(item) || started !== version) continue;
+				if (item.url) URL.revokeObjectURL(item.url);
+				item.result = result;
+				item.error = error;
+				item.url = result ? URL.createObjectURL(result.blob) : undefined;
+				renderItem(item);
+				renderSummary();
+			}
+		} finally {
+			pumping = false;
+		}
+	}
+
+	function renderSummary(): void {
+		$('summary').hidden = items.length === 0;
+		const done = items.filter((i) => i.result);
+		const before = done.reduce((sum, i) => sum + i.file.size, 0);
+		const after = done.reduce((sum, i) => sum + i.result!.blob.size, 0);
+		const parts = [`${items.length} image${items.length === 1 ? '' : 's'}`];
+		if (done.length)
+			parts.push(`${formatBytes(before)} → ${formatBytes(after)} (${sizeChange(before, after)})`);
+		setVal('summary-text', parts.join(' · '));
+		$<HTMLButtonElement>('download-all').disabled = done.length === 0;
+		setVal('download-all-label', done.length > 1 ? 'Download all (.zip)' : 'Download');
+	}
+
+	function removeItem(item: Item): void {
+		pending.delete(item);
+		if (item.url) URL.revokeObjectURL(item.url);
+		item.el.remove();
+		items.splice(items.indexOf(item), 1);
+		renderSummary();
+	}
+
+	function updateQualityLabel(): void {
+		setVal('quality-value', `${val('quality')}%`);
+		$<HTMLInputElement>('quality').disabled = val('format') === 'png';
+	}
+
+	function addFiles(files: File[]): void {
+		const added: Item[] = [];
+		for (const file of files) {
+			const el = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+			const item: Item = { file, el };
+			part(el, 'download').addEventListener('click', () => {
+				if (item.result) download(item.result.name, item.result.blob);
+			});
+			part(el, 'remove').addEventListener('click', () => removeItem(item));
+			part(el, 'remove').setAttribute('aria-label', `Remove ${file.name}`);
+			$('results').append(el);
+			items.push(item);
+			added.push(item);
+		}
+		renderSummary();
+		schedule(added);
+	}
+
+	persist('image-convert', ['format', 'quality', 'max-width', 'max-height']);
+	updateQualityLabel();
+	onFiles('drop', addFiles);
+
+	const rerun = debounce(() => {
+		version++;
+		schedule(items);
+	}, 350);
+	for (const id of ['format', 'quality', 'max-width', 'max-height']) {
+		on(id, 'input', () => {
+			updateQualityLabel();
+			rerun();
+		});
+	}
+	on('clear-all', 'click', () => {
+		for (const item of [...items]) removeItem(item);
+		clearError();
+	});
+	on('download-all', 'click', () => {
+		const done = items.filter((i) => i.result);
+		if (done.length === 1) return download(done[0]!.result!.name, done[0]!.result!.blob);
+		void (async () => {
+			const names = uniqueNames(done.map((i) => i.result!.name));
+			const data = await Promise.all(
+				done.map(async (i) => new Uint8Array(await i.result!.blob.arrayBuffer())),
+			);
+			const zip = createZip(done.map((_, n) => ({ name: names[n]!, data: data[n]! })));
+			download('converted-images.zip', toBlob(zip, 'application/zip'));
+		})();
+	});
+</script>
