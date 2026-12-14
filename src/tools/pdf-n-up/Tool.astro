@@ -1,0 +1,324 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { DEFAULTS, PER_SHEET, SHEETS } from './logic';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+
+	<div class="tool-row">
+		<Select
+			id="layout"
+			label="Layout"
+			value={String(DEFAULTS.layout)}
+			class="w-52"
+			options={[
+				...PER_SHEET.map((n) => ({ value: String(n), label: `${n} pages per sheet` })),
+				{ value: 'booklet', label: 'Booklet (fold in half)' },
+			]}
+		/>
+		<Select
+			id="sheet"
+			label="Paper"
+			value={DEFAULTS.sheet}
+			class="w-44"
+			options={[
+				...Object.entries(SHEETS).map(([value, { label }]) => ({ value, label })),
+				{ value: 'first', label: 'Same as the PDF' },
+			]}
+		/>
+		<div id="orientation-field">
+			<Select
+				id="orientation"
+				label="Orientation"
+				value={DEFAULTS.orientation}
+				class="w-36"
+				options={[
+					{ value: 'auto', label: 'Best fit' },
+					{ value: 'portrait', label: 'Portrait' },
+					{ value: 'landscape', label: 'Landscape' },
+				]}
+			/>
+		</div>
+		<div id="order-field">
+			<Select
+				id="order"
+				label="Order"
+				value={DEFAULTS.order}
+				class="w-44"
+				options={[
+					{ value: 'across', label: 'Across, then down' },
+					{ value: 'down', label: 'Down, then across' },
+				]}
+			/>
+		</div>
+	</div>
+	<div class="tool-row items-end">
+		<Input id="margin" label="Margin (pt)" type="number" min="0" max="200" step="1" value="18" class="w-28" />
+		<Input id="gap" label="Gap (pt)" type="number" min="0" max="200" step="1" value="12" class="w-28" />
+		<Toggle id="border" label="Line around each page" />
+	</div>
+
+	<p id="summary" class="output" role="status">
+		Choose a PDF to lay out its pages.
+	</p>
+	<Notice />
+
+	<section id="preview-section" class="flex flex-col gap-2" hidden>
+		<p class="text-xs text-muted" id="preview-caption"></p>
+		<div id="preview" class="flex flex-wrap items-start gap-4"></div>
+	</section>
+
+	<div class="tool-row items-center">
+		<Button id="apply" variant="primary" icon="download" disabled>
+			Download PDF
+		</Button>
+		<span id="status" class="text-sm text-muted" role="status"></span>
+	</div>
+
+	<Notice
+		id="note"
+		variant="info"
+		text="Filled-in form fields and comments are drawn onto the pages. Links and bookmarks aren't carried over."
+	/>
+</div>
+
+<script>
+	import {
+		$,
+		attempt,
+		checked,
+		clearError,
+		download,
+		live,
+		on,
+		persist,
+		setVal,
+		showError,
+		val,
+	} from '~/lib/dom';
+	import { formatBytes, splitName } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { loadPdf, pages } from '~/lib/pdf';
+	import {
+		canvasToBlob,
+		closePdf,
+		openPdf,
+		pageSizes,
+		releaseCanvas,
+		renderPage,
+		type PageSize,
+		type PDFDocumentProxy,
+	} from '~/lib/pdf-render';
+	import {
+		cells,
+		checkOptions,
+		describeLayout,
+		fitScale,
+		grid,
+		imposition,
+		nUp,
+		sheetSize,
+		type NupOptions,
+	} from './logic';
+
+	let file: { name: string; bytes: Uint8Array; doc: PDFDocumentProxy; sizes: PageSize[] } | null = null;
+	let ready = false;
+	let busy = false;
+	/** Rendered thumbnails by page, as object URLs. */
+	const thumbs = new Map<number, Promise<string>>();
+	let queue: Promise<unknown> = Promise.resolve();
+	const canvas = document.createElement('canvas');
+
+	const num = (id: string) => (val(id).trim() === '' ? NaN : Number(val(id)));
+
+	function options(): NupOptions {
+		const layout = val('layout');
+		return {
+			layout: layout === 'booklet' ? 'booklet' : (Number(layout) as NupOptions['layout']),
+			sheet: val('sheet') as NupOptions['sheet'],
+			orientation: val('orientation') as NupOptions['orientation'],
+			order: val('order') as NupOptions['order'],
+			margin: num('margin'),
+			gap: num('gap'),
+			border: checked('border'),
+		};
+	}
+
+	/** A small picture of page `index`, rendered once and one at a time. */
+	function thumb(index: number): Promise<string> {
+		let url = thumbs.get(index);
+		if (!url) {
+			const doc = file!.doc;
+			const size = file!.sizes[index]!;
+			const job = queue.then(async () => {
+				const { canvas: drawn } = await renderPage(doc, index, {
+					scale: 320 / Math.max(size.width, size.height),
+					canvas,
+				});
+				return URL.createObjectURL(await canvasToBlob(drawn, 'image/jpeg', 0.8));
+			});
+			queue = job.catch(() => undefined);
+			url = job;
+			thumbs.set(index, url);
+		}
+		return url;
+	}
+
+	function forgetThumbs(): void {
+		for (const url of thumbs.values()) void url.then(URL.revokeObjectURL, () => undefined);
+		thumbs.clear();
+	}
+
+	/** Draw the first sheet sides with page thumbnails in their cells. */
+	function showPreview(opts: NupOptions): void {
+		if (!file) return;
+		const { sizes } = file;
+		const sheet = sheetSize(opts, sizes[0]!);
+		const perSide = opts.layout === 'booklet' ? 2 : opts.layout;
+		const { cols, rows } = grid(perSide, sheet.width > sheet.height);
+		const slots = cells(sheet, cols, rows, opts.margin, opts.gap, opts.order);
+		const sides = imposition(sizes.length, opts.layout);
+		const shown = sides.slice(0, 2);
+		const width = (300 * sheet.width) / Math.max(sheet.width, sheet.height);
+		const figures = shown.map((side, s) => {
+			const figure = document.createElement('figure');
+			figure.className = 'flex flex-col gap-1.5';
+			const paper = document.createElement('div');
+			paper.className = 'relative bg-white shadow-sm ring-1 ring-line';
+			paper.style.width = `${width}px`;
+			paper.style.aspectRatio = `${sheet.width} / ${sheet.height}`;
+			side.forEach((index, slot) => {
+				if (index === null) return;
+				const cell = slots[slot]!;
+				const size = sizes[index]!;
+				const scale = fitScale(size, cell);
+				const w = size.width * scale;
+				const h = size.height * scale;
+				const box = document.createElement('div');
+				box.className = `absolute flex items-center justify-center bg-gray-100 text-xs text-gray-500 ring-1 ${opts.border ? 'ring-gray-500' : 'ring-black/10'}`;
+				Object.assign(box.style, {
+					left: `${((cell.x + (cell.width - w) / 2) / sheet.width) * 100}%`,
+					top: `${((sheet.height - cell.y - cell.height + (cell.height - h) / 2) / sheet.height) * 100}%`,
+					width: `${(w / sheet.width) * 100}%`,
+					height: `${(h / sheet.height) * 100}%`,
+				});
+				box.textContent = String(index + 1);
+				const img = document.createElement('img');
+				img.alt = `Page ${index + 1}`;
+				img.className = 'absolute inset-0 h-full w-full';
+				img.hidden = true;
+				box.append(img);
+				void thumb(index).then(
+					(url) => {
+						img.src = url;
+						img.hidden = false;
+					},
+					() => undefined,
+				);
+				paper.append(box);
+			});
+			const caption = document.createElement('figcaption');
+			caption.className = 'text-xs text-muted';
+			caption.textContent =
+				opts.layout === 'booklet'
+					? `Sheet 1, ${s === 0 ? 'front' : 'back'}`
+					: `Sheet ${s + 1} of ${sides.length}`;
+			figure.append(paper, caption);
+			return figure;
+		});
+		$('preview').replaceChildren(...figures);
+		const total =
+			opts.layout === 'booklet'
+				? `${sides.length / 2} sheets, printed on both sides`
+				: `${sides.length} sheets`;
+		setVal('preview-caption', sides.length > shown.length ? `Preview of the start of ${total}:` : 'Preview:');
+		$('preview-section').hidden = false;
+	}
+
+	function refresh(): void {
+		if (!busy) setVal('status', '');
+		const booklet = val('layout') === 'booklet';
+		$('orientation-field').hidden = booklet;
+		$('order-field').hidden = booklet;
+		ready = false;
+		if (file) {
+			const opts = options();
+			const { sizes } = file;
+			const ok = attempt(() => {
+				checkOptions(opts);
+				const sheet = sheetSize(opts, sizes[0]!);
+				setVal('summary', describeLayout(sizes.length, opts, sheet));
+				showPreview(opts);
+				return true;
+			});
+			if (!ok) {
+				setVal('summary', '—');
+				$('preview-section').hidden = true;
+			}
+			ready = !!ok;
+		}
+		$<HTMLButtonElement>('apply').disabled = busy || !ready;
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const picked = files[0];
+		if (!picked) return;
+		setVal('status', 'Reading…');
+		try {
+			const bytes = await readBytes(picked);
+			await loadPdf(bytes);
+			const doc = await openPdf(bytes);
+			const sizes = await pageSizes(doc);
+			const previous = file?.doc;
+			forgetThumbs();
+			file = { name: picked.name, bytes, doc, sizes };
+			if (previous) void closePdf(previous);
+			const info = $('file-info');
+			info.textContent = `${picked.name} · ${pages(sizes.length)} · ${formatBytes(picked.size)}`;
+			info.hidden = false;
+			setVal('status', '');
+			refresh();
+			if (files.length > 1) showError('Pages per Sheet works on one PDF at a time — using the first file.');
+		} catch (err) {
+			setVal('status', '');
+			showError(`${picked.name}: ${(err as Error).message}`);
+		}
+	}
+
+	on('apply', 'click', async () => {
+		if (!file || !ready) return;
+		const { name, bytes } = file;
+		const opts = options();
+		busy = true;
+		refresh();
+		clearError();
+		setVal('status', 'Laying out pages…');
+		await nextFrame();
+		try {
+			const out = await nUp(bytes, opts);
+			const suffix = opts.layout === 'booklet' ? 'booklet' : `${opts.layout}-up`;
+			const fileName = `${splitName(name)[0] || 'document'}-${suffix}.pdf`;
+			download(fileName, toBlob(out, 'application/pdf'));
+			setVal('status', `Saved ${fileName} (${formatBytes(out.length)}).`);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			refresh();
+		}
+	});
+
+	window.addEventListener('pagehide', () => releaseCanvas(canvas));
+	persist('pdf-n-up', ['layout', 'sheet', 'orientation', 'order', 'margin', 'gap', 'border']);
+	live(['layout', 'sheet', 'orientation', 'order', 'margin', 'gap', 'border'], refresh);
+	onFiles('drop', (files) => void open(files));
+</script>
