@@ -41,27 +41,56 @@ function keysFor(path) {
 	return [path, `${path}/index.html`];
 }
 
+/** How long a page request may take before the cached copy is shown instead. */
+const NETWORK_TIMEOUT = 3000;
+
+async function cached(cache, path) {
+	for (const key of keysFor(path)) {
+		const hit = await cache.match(key);
+		if (hit) return hit;
+	}
+	return undefined;
+}
+
+/**
+ * Pages are network-first, so a deploy (a new tool, a fix) shows up on the next visit rather than
+ * only once every Tooli tab has been closed. The cached copy is used offline or on a slow network.
+ * Pages only reference hashed assets, so a fresh page never picks up an old file.
+ */
+async function respondToPage(request, url, cache) {
+	const network = fetch(request).then(async (response) => {
+		if (response.ok && !response.redirected) {
+			await cache.put(keysFor(url.pathname)[0], response.clone());
+		}
+		return response;
+	});
+	network.catch(() => {}); // Answered from the cache already; a late failure is not an error.
+	const timeout = new Promise((resolve) => setTimeout(resolve, NETWORK_TIMEOUT));
+	try {
+		const first = await Promise.race([network, timeout]);
+		if (first) return first;
+		return (await cached(cache, url.pathname)) ?? (await network);
+	} catch (error) {
+		const hit = (await cached(cache, url.pathname)) ?? (await cache.match(`${BASE}404.html`));
+		if (hit) return hit;
+		throw error;
+	}
+}
+
 async function respond(request, url) {
 	const cache = await caches.open(CACHE);
+	if (request.mode === 'navigate') return respondToPage(request, url, cache);
 	for (const key of keysFor(url.pathname)) {
 		const hit = await cache.match(key);
 		if (hit) return hit;
 	}
-	try {
-		const response = await fetch(request);
-		// Large or rarely used files (the HEIC decoder, pdf.js fonts) are kept once they have been used.
-		const path = url.pathname.slice(BASE.length);
-		if (response.ok && (path.startsWith('_astro/') || path.startsWith('vendor/'))) {
-			await cache.put(request, response.clone());
-		}
-		return response;
-	} catch (error) {
-		if (request.mode === 'navigate') {
-			const notFound = await cache.match(`${BASE}404.html`);
-			if (notFound) return notFound;
-		}
-		throw error;
+	const response = await fetch(request);
+	// Large or rarely used files (the HEIC decoder, pdf.js fonts) are kept once they have been used.
+	const path = url.pathname.slice(BASE.length);
+	if (response.ok && (path.startsWith('_astro/') || path.startsWith('vendor/'))) {
+		await cache.put(request, response.clone());
 	}
+	return response;
 }
 
 /** Files shared to the installed app (Android share sheet) wait in IndexedDB for the /open page. */
