@@ -56,12 +56,6 @@ export default defineConfig({
 			// 7-Zip in WebAssembly (LGPL with the unRAR restriction; see its License.txt), for the archive tools.
 			'vendor/7zip/7zz.wasm': 'node_modules/7z-wasm/7zz.wasm',
 			// ONNX Runtime for Transformers.js (AI PII Redactor, AI Chat): the version it bundles, not ours.
-			// The asyncify build runs WebGPU; the plain build is for the CPU, because the asyncify one has
-			// no CPU kernel for 4-bit embeddings (GatherBlockQuantized).
-			'vendor/ort/ort-wasm-simd-threaded.mjs':
-				'node_modules/@huggingface/transformers/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs',
-			'vendor/ort/ort-wasm-simd-threaded.wasm':
-				'node_modules/@huggingface/transformers/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
 			'vendor/ort/ort-wasm-simd-threaded.asyncify.mjs':
 				'node_modules/@huggingface/transformers/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs',
 			'vendor/ort/ort-wasm-simd-threaded.asyncify.wasm':
