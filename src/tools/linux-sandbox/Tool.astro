@@ -72,7 +72,18 @@ const megabytes = image
 
 	<div id="screen" class="overflow-hidden rounded-xl border border-line bg-[#0d1117] p-2 shadow-sm">
 		<div class="flex items-center justify-end gap-1 pb-1 text-slate-400">
-			<span class="mr-auto pl-1 text-xs">Ctrl+Shift+C copies, Ctrl+Shift+V pastes</span>
+			<span id="screen-hint" class="mr-auto pl-1 text-xs">
+				Ctrl+Shift+C copies, Ctrl+Shift+V pastes
+			</span>
+			<button
+				id="cad"
+				type="button"
+				class="rounded px-1.5 py-0.5 text-xs hover:bg-white/10"
+				title="Send Ctrl+Alt+Delete"
+				hidden
+			>
+				Ctrl+Alt+Del
+			</button>
 			<button
 				id="font-down"
 				type="button"
@@ -102,6 +113,17 @@ const megabytes = image
 			</button>
 		</div>
 		<div id="terminal" class="h-[min(32rem,65vh)] min-h-64" aria-label="Linux terminal"></div>
+		<div
+			id="vga"
+			class="grid h-[min(40rem,75vh)] min-h-64 cursor-pointer place-items-center overflow-auto bg-black"
+			aria-label="Screen of the emulated PC"
+			hidden
+		>
+			<div id="vga-screen">
+				<div class="font-mono text-[14px] leading-[14px] whitespace-pre text-white"></div>
+				<canvas style="display: none"></canvas>
+			</div>
+		</div>
 		<div
 			id="placeholder"
 			class="grid h-[min(32rem,65vh)] min-h-64 place-items-center p-6 text-center text-sm text-slate-400"
@@ -135,6 +157,22 @@ const megabytes = image
 			<code class="mono">fetch URL</code> downloads a file through your browser, from sites that allow other
 			pages to read them (CORS), such as raw.githubusercontent.com.
 		</p>
+	</section>
+
+	<section class="flex flex-col gap-3">
+		<h2 class="text-sm font-semibold">Other systems</h2>
+		<p class="text-sm text-muted">
+			Boot a 32-bit operating system from a disk image: a live CD (.iso), a hard disk image (.img) or a
+			floppy. It gets a screen, keyboard and mouse instead of the terminal, and the file is read from your
+			computer as the system needs it. 64-bit systems can't run on this PC. Known to work: Tiny Core Linux,
+			Debian and Ubuntu's i386 releases, Arch Linux 32, FreeDOS, ReactOS and KolibriOS.
+		</p>
+		<div class="tool-row items-center">
+			<Button id="boot-disk" icon="disc" disabled={!image}>
+				Boot a disk image…
+			</Button>
+			<input id="boot-disk-input" type="file" accept=".iso,.img,.ima,.flp,.vfd,.bin,.raw" hidden />
+		</div>
 	</section>
 
 	<section class="flex flex-col gap-3">
@@ -227,6 +265,7 @@ docker save alpine:3.20 -o alpine.tar</pre>
 	import { offerNext } from '~/lib/offer-next';
 	import { safeName } from './channel';
 	import { ImageError, decompressLayer, flattenLayers, launcher, readImage } from './image';
+	import type { DiskMachine, DiskSource } from './disk';
 	import type { Machine } from './machine';
 	import {
 		EXTENSION,
@@ -260,6 +299,9 @@ docker save alpine:3.20 -o alpine.tar</pre>
 	let starting = false;
 	let generation = 0;
 	let canResume = false;
+	/** Another system booted from a disk image, and what it booted from (for Restart). */
+	let disk: DiskMachine | undefined;
+	let diskSource: DiskSource | undefined;
 	const imported: string[] = [];
 
 	persist('linux-sandbox', ['memory']);
@@ -271,12 +313,23 @@ docker save alpine:3.20 -o alpine.tar</pre>
 		// With a session to resume, starting afresh is the second choice.
 		$('start').classList.toggle('btn-primary', !canResume);
 		setVal('start-label', canResume ? 'Start fresh' : 'Start Linux');
-		$('save').hidden = state !== 'on';
+		$('save').hidden = state !== 'on' || !!diskSource;
 		$('restart').hidden = state === 'off';
 		$('stop').hidden = state === 'off';
 		$<HTMLSelectElement>('memory').disabled = state !== 'off';
+		const screen = state !== 'off' && !!diskSource;
 		$('placeholder').hidden = state !== 'off';
-		$('terminal').hidden = state === 'off';
+		$('terminal').hidden = state === 'off' || screen;
+		$('vga').hidden = !screen;
+		$('cad').hidden = !screen;
+		$('font-down').hidden = screen;
+		$('font-up').hidden = screen;
+		setVal(
+			'screen-hint',
+			screen
+				? 'Click the screen to use the mouse; Esc releases it'
+				: 'Ctrl+Shift+C copies, Ctrl+Shift+V pastes',
+		);
 		if (state === 'off') {
 			$('progress').hidden = true;
 			setVal('status', '');
@@ -448,8 +501,47 @@ docker save alpine:3.20 -o alpine.tar</pre>
 		}
 	}
 
+	async function bootDisk(source: DiskSource): Promise<void> {
+		if (!image || starting) return;
+		await stop();
+		starting = true;
+		const mine = ++generation;
+		clearError();
+		diskSource = source;
+		setState('starting');
+		setVal('status', 'Loading…');
+		try {
+			const { DiskMachine } = await import('./disk');
+			const started = await DiskMachine.start({
+				image,
+				base: BASE,
+				memoryMB: Number(val('memory')),
+				disk: source,
+				screen: $('vga-screen'),
+			});
+			if (mine !== generation) {
+				void started.stop();
+				return;
+			}
+			disk = started;
+			setState('on');
+			setVal('status', `Running ${source.name}`);
+			$('vga').focus();
+		} catch (error) {
+			if (mine !== generation) return;
+			await stop();
+			showError(`Couldn't boot ${source.name}: ${(error as Error).message}`);
+		} finally {
+			starting = false;
+		}
+	}
+
 	async function stop(): Promise<void> {
 		generation++;
+		const oldDisk = disk;
+		disk = undefined;
+		diskSource = undefined;
+		await oldDisk?.stop();
 		const old = machine;
 		machine = undefined;
 		imported.length = 0;
@@ -517,7 +609,10 @@ docker save alpine:3.20 -o alpine.tar</pre>
 	}
 
 	function requireMachine(): Machine | undefined {
-		if (!machine) showError('Start Linux first, then add files.');
+		if (!machine)
+			showError(
+				disk ? 'Files can only be copied into the Alpine sandbox.' : 'Start Linux first, then add files.',
+			);
 		return machine;
 	}
 
@@ -632,9 +727,19 @@ docker save alpine:3.20 -o alpine.tar</pre>
 	});
 	on('stop', 'click', () => void stop());
 	on('restart', 'click', async () => {
+		if (disk) return disk.restart();
 		await stop();
 		await start();
 	});
+	on('boot-disk', 'click', () => $('boot-disk-input').click());
+	on('boot-disk-input', 'change', () => {
+		const input = $<HTMLInputElement>('boot-disk-input');
+		const file = input.files?.[0];
+		input.value = '';
+		if (file) void bootDisk({ name: file.name, data: file });
+	});
+	on('vga', 'click', () => disk?.lockMouse());
+	on('cad', 'click', () => disk?.ctrlAltDelete());
 	onFiles('upload', (files) => void upload(files));
 	on('import', 'click', () => $('import-input').click());
 	on('import-input', 'change', () => {
