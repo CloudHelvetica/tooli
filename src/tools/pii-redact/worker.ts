@@ -10,11 +10,18 @@ import { chunkText, entitiesFrom, spansFromPath, tokenOffsets, viterbi, type Ent
 
 export const MODEL = 'openai/privacy-filter';
 
-export type Request = { id: number; type: 'detect'; base: string; text: string };
+export type Request = {
+	id: number;
+	type: 'detect';
+	base: string;
+	text: string;
+	/** Skip WebGPU, e.g. after it failed in an earlier worker. */
+	cpu?: boolean;
+};
 
 export type Message =
 	| { id: number; ok: true; result: { entities: Entity[]; device: string } }
-	| { id: number; ok: false; error: string }
+	| { id: number; ok: false; error: string; device?: 'webgpu' | 'wasm' }
 	| { id: number; status: string; fraction?: number };
 
 env.allowLocalModels = false;
@@ -22,12 +29,12 @@ env.allowRemoteModels = true;
 
 let classifier: Promise<{ pipe: TokenClassificationPipeline; device: string }> | undefined;
 
-async function pickDevice(): Promise<{ device: 'webgpu' | 'wasm'; dtype: 'q4f16' | 'q4' }> {
+async function pickDevice(cpu: boolean): Promise<{ device: 'webgpu' | 'wasm'; dtype: 'q4f16' | 'q4' }> {
 	const gpu = (
 		navigator as Navigator & { gpu?: { requestAdapter(): Promise<{ features: Set<string> } | null> } }
 	).gpu;
 	try {
-		const adapter = await gpu?.requestAdapter();
+		const adapter = cpu ? null : await gpu?.requestAdapter();
 		if (adapter) return { device: 'webgpu', dtype: adapter.features.has('shader-f16') ? 'q4f16' : 'q4' };
 	} catch {
 		// No usable GPU: fall back to the CPU.
@@ -35,17 +42,25 @@ async function pickDevice(): Promise<{ device: 'webgpu' | 'wasm'; dtype: 'q4f16'
 	return { device: 'wasm', dtype: 'q4' };
 }
 
-function load(id: number, base: string) {
-	const onnx = env.backends.onnx as { wasm?: { wasmPaths?: unknown; numThreads?: number } };
-	if (onnx.wasm) {
-		onnx.wasm.wasmPaths = {
-			mjs: `${self.location.origin}${base}/ort-wasm-simd-threaded.asyncify.mjs`,
-			wasm: `${self.location.origin}${base}/ort-wasm-simd-threaded.asyncify.wasm`,
-		};
-		onnx.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
-	}
+/** The device the model is loading on, so a failure can say which one failed. */
+let loadingOn: 'webgpu' | 'wasm' | undefined;
+
+function load(id: number, base: string, cpu: boolean) {
 	classifier ??= (async () => {
-		const { device, dtype } = await pickDevice();
+		const { device, dtype } = await pickDevice(cpu);
+		loadingOn = device;
+		// ONNX Runtime's WebGPU build has no CPU kernel for the quantized embedding lookup
+		// (GatherBlockQuantized), so the CPU needs the plain build, which does. A worker can only
+		// load one of them, which is why falling back from WebGPU takes a new worker.
+		const build = device === 'webgpu' ? 'ort-wasm-simd-threaded.asyncify' : 'ort-wasm-simd-threaded';
+		const onnx = env.backends.onnx as { wasm?: { wasmPaths?: unknown; numThreads?: number } };
+		if (onnx.wasm) {
+			onnx.wasm.wasmPaths = {
+				mjs: `${self.location.origin}${base}/${build}.mjs`,
+				wasm: `${self.location.origin}${base}/${build}.wasm`,
+			};
+			onnx.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+		}
 		const files = new Map<string, { loaded: number; total: number }>();
 		const pipe = (await pipeline('token-classification', MODEL, {
 			device,
@@ -76,9 +91,10 @@ async function detect(
 	id: number,
 	base: string,
 	text: string,
+	cpu: boolean,
 ): Promise<{ entities: Entity[]; device: string }> {
 	self.postMessage({ id, status: 'Loading the model…' } satisfies Message);
-	const { pipe, device } = await load(id, base);
+	const { pipe, device } = await load(id, base, cpu);
 	const { tokenizer, model } = pipe;
 	const config = model.config as unknown as { id2label: Record<string, string> };
 	const labels = Object.keys(config.id2label)
@@ -122,13 +138,14 @@ async function detect(
 
 self.onmessage = async ({ data }: MessageEvent<Request>) => {
 	try {
-		const result = await detect(data.id, data.base, data.text);
+		const result = await detect(data.id, data.base, data.text, data.cpu ?? false);
 		self.postMessage({ id: data.id, ok: true, result } satisfies Message);
 	} catch (error) {
 		self.postMessage({
 			id: data.id,
 			ok: false,
 			error: error instanceof Error ? error.message : String(error),
+			device: loadingOn,
 		} satisfies Message);
 	}
 };
