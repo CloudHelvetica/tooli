@@ -43,6 +43,8 @@ export default defineConfig({
 			'vendor/models': MODELS_DIR,
 			'vendor/tesseract/eng.traineddata.gz':
 				'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
+			// 7-Zip in WebAssembly (LGPL with the unRAR restriction; see its License.txt), for the archive tools.
+			'vendor/7zip/7zz.wasm': 'node_modules/7z-wasm/7zz.wasm',
 		}),
 		// Offline support and the installed app's file and share handling; see src/integrations/sw-template.js.
 		serviceWorker(),
