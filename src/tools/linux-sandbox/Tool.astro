@@ -81,6 +81,24 @@ const megabytes = image
 			<span id="screen-hint" class="mr-auto pl-1 text-xs">
 				Ctrl+Shift+C copies, Ctrl+Shift+V pastes
 			</span>
+			<span id="views" class="flex rounded border border-white/15 text-xs" hidden>
+				<button
+					id="view-terminal"
+					type="button"
+					class="rounded-l px-2 py-0.5 hover:bg-white/10"
+					aria-pressed="true"
+				>
+					Terminal
+				</button>
+				<button
+					id="view-screen"
+					type="button"
+					class="rounded-r px-2 py-0.5 hover:bg-white/10"
+					aria-pressed="false"
+				>
+					Screen
+				</button>
+			</span>
 			<button
 				id="cad"
 				type="button"
@@ -327,6 +345,8 @@ docker save alpine:3.20 -o alpine.tar</pre>
 	/** Another system booted from a disk image, and what it booted from (for Restart). */
 	let disk: DiskMachine | undefined;
 	let diskSource: DiskSource | undefined;
+	/** What the Alpine machine shows: its terminal, or its graphical screen (for `desktop`). */
+	let view: 'terminal' | 'screen' = 'terminal';
 	const imported: string[] = [];
 
 	persist('linux-sandbox', ['memory']);
@@ -342,7 +362,14 @@ docker save alpine:3.20 -o alpine.tar</pre>
 		$('restart').hidden = state === 'off';
 		$('stop').hidden = state === 'off';
 		$<HTMLSelectElement>('memory').disabled = state !== 'off';
-		const screen = state !== 'off' && !!diskSource;
+		if (state === 'off') view = 'terminal';
+		const screen = state !== 'off' && (!!diskSource || view === 'screen');
+		$('views').hidden = state === 'off' || !!diskSource;
+		$('view-terminal').setAttribute('aria-pressed', String(!screen));
+		$('view-screen').setAttribute('aria-pressed', String(screen));
+		$('view-terminal').classList.toggle('bg-white/15', !screen);
+		$('view-screen').classList.toggle('bg-white/15', screen);
+		machine?.showScreen(screen);
 		$('placeholder').hidden = state !== 'off';
 		$('terminal').hidden = state === 'off' || screen;
 		$('vga').hidden = !screen;
@@ -470,6 +497,7 @@ docker save alpine:3.20 -o alpine.tar</pre>
 				state: session?.state,
 				cols: term.cols,
 				rows: term.rows,
+				screen: $('vga-screen'),
 				onLoad: (loaded, total) => {
 					progress.max = total;
 					progress.value = loaded;
@@ -800,7 +828,18 @@ docker save alpine:3.20 -o alpine.tar</pre>
 		input.value = '';
 		if (file) void bootDisk({ name: file.name, data: file });
 	});
-	on('vga', 'click', () => disk?.lockMouse());
+	on('vga', 'click', () => (disk ?? machine)?.lockMouse());
+	function setView(next: 'terminal' | 'screen'): void {
+		if (!machine) return;
+		view = next;
+		setState('on');
+		if (next === 'terminal') {
+			fit?.fit();
+			terminal?.focus();
+		}
+	}
+	on('view-terminal', 'click', () => setView('terminal'));
+	on('view-screen', 'click', () => setView('screen'));
 	for (const button of document.querySelectorAll<HTMLButtonElement>('.boot-distro')) {
 		button.addEventListener('click', () => {
 			const distro = distros.find((d) => d.id === button.dataset.distro);

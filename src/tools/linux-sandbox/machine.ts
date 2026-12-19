@@ -21,6 +21,8 @@ export interface MachineOptions extends ChannelEvents {
 	packages: LinuxPackages | null;
 	/** What the page is fetching for the guest, e.g. "python3-3.12.9-r0.apk"; undefined when done. */
 	onFetch?: (label: string | undefined, received?: number, total?: number) => void;
+	/** v86's screen structure, for the guest's graphical display (`desktop`). */
+	screen?: HTMLElement;
 	/** A machine saved with `save()`, to resume instead of booting. */
 	state?: ArrayBuffer;
 }
@@ -41,6 +43,9 @@ interface Emulator {
 	add_listener(event: string, listener: (value: never) => void): void;
 	serial_send_bytes(serial: number, data: Uint8Array): void;
 	save_state(): Promise<ArrayBuffer>;
+	keyboard_set_enabled(enabled: boolean): void;
+	mouse_set_enabled(enabled: boolean): void;
+	lock_mouse(): void;
 	destroy(): Promise<void>;
 	v86?: { cpu?: { devices?: { virtio_console?: { virtio?: { queues?: VirtQueue[] } } } } };
 }
@@ -134,11 +139,18 @@ export class Machine {
 			memory_size: options.memoryMB * 1024 * 1024,
 			virtio_console: { type: 'none' },
 			autostart: true,
-			disable_keyboard: true,
-			disable_mouse: true,
+			// The keyboard and mouse reach the guest only while its screen is shown (see showScreen).
+			screen: options.screen ? { container: options.screen } : undefined,
+			vga_memory_size: 16 * 1024 * 1024,
+			disable_keyboard: !options.screen,
+			disable_mouse: !options.screen,
 			disable_speaker: true,
 		}) as unknown as Emulator;
 		machine.emulator = emulator;
+		if (options.screen) {
+			emulator.keyboard_set_enabled(false);
+			emulator.mouse_set_enabled(false);
+		}
 
 		// Terminal output arrives a byte at a time; hand it over once per frame.
 		let pending: number[] = [];
@@ -241,6 +253,17 @@ export class Machine {
 		if (this.stopped) return;
 		this.channel.answer(token, error).catch(() => {});
 		this.pump();
+	}
+
+	/** Sends the keyboard and mouse to the guest's screen (true) or leave them to the terminal. */
+	showScreen(shown: boolean): void {
+		this.emulator?.keyboard_set_enabled(shown);
+		this.emulator?.mouse_set_enabled(shown);
+	}
+
+	/** Captures the mouse for the guest's screen until Esc. */
+	lockMouse(): void {
+		this.emulator?.lock_mouse();
 	}
 
 	/** Keyboard input from the terminal. */
