@@ -230,12 +230,13 @@ describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 
 	it('loads the desktop drivers: keyboard, mouse and graphics card', async () => {
 		const shown = await run(
-			'for m in /lib/modules/tooli/desktop/*.ko; do insmod $m 2>/dev/null; done; ls /dev/dri; grep Handlers /proc/bus/input/devices; echo drivers""-done',
+			'for m in /lib/modules/tooli/desktop/*.ko; do insmod $m 2>/dev/null; done; ls /dev/dri; grep -E "Handlers|REL" /proc/bus/input/devices; echo drivers""-done',
 			/drivers-done/,
 		);
 		expect(shown).toMatch(/card0/);
 		expect(shown).toMatch(/Handlers=.*kbd.*event\d/);
-		expect(shown).toMatch(/Handlers=.*mouse\d.*event\d|Handlers=.*event\d.*mouse\d/);
+		// The mouse: an event device that reports relative movement.
+		expect(shown).toMatch(/Handlers=.*event\d[^\n]*\n[^\n]*B: REL=/);
 	});
 
 	it.skipIf(packageBuilds.length !== 1)(
@@ -244,7 +245,10 @@ describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 			screen = '';
 			type('desktop; echo "status=$?"\n');
 			const shown = await waitFor(/status=\d/, 900_000);
-			expect(shown, shown.slice(-2000)).toMatch(/The desktop is running[\s\S]*status=0/);
+			if (!/The desktop is running[\s\S]*status=0/.test(shown)) {
+				const log = await run('tail -n 40 /var/log/desktop.log*; echo log""-end', /log-end/);
+				expect.fail(`${shown.slice(-1500)}\n--- logs ---\n${log}`);
+			}
 			await run('pidof Xorg jwm xterm | wc -w', /\r\n3\r\n/);
 		},
 		1_000_000,

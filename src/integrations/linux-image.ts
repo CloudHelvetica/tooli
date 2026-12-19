@@ -50,7 +50,7 @@ const SOURCES = {
 	// Every module of the kernel (a SquashFS image, 251 MB), for the desktop's drivers.
 	modloop: {
 		url: `${ALPINE}/netboot-${ALPINE_VERSION}/modloop-lts`,
-		sha256: '',
+		sha256: '59d91782a1ddcec220b0f74f31d408141dee3c71ad40a3cc88bb0fb1ffc5b745',
 	},
 };
 const KERNEL_VERSION = '7.3.7-1-lts';

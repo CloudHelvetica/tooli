@@ -17,18 +17,29 @@ done
 if ! command -v Xorg > /dev/null || ! command -v jwm > /dev/null; then
 	echo "Installing the desktop (Xorg, JWM, xterm). This takes a few minutes here..."
 	apk add xorg-server xf86-input-evdev xf86-video-vesa xinit jwm xterm \
-		font-misc-misc font-cursor-misc font-dejavu > "$log.apk" 2>&1 || {
-		tail -n 5 "$log.apk" >&2
+		font-misc-misc font-cursor-misc font-dejavu > "$log.apk" 2>&1
+	# apk also fails when a package's script does, though the packages are in; go by what's there.
+	if ! command -v Xorg > /dev/null || ! command -v jwm > /dev/null || ! command -v xterm > /dev/null; then
+		grep -i -E "error|unable|missing" "$log.apk" | tail -n 10 >&2
 		echo "desktop: couldn't install the desktop; see $log.apk" >&2
 		exit 1
-	}
+	fi
+	grep -i -E "error" "$log.apk" | grep -v "errors;" | sed 's/^/  (apk) /' | tail -n 5
 fi
 
-# Without udev, X is told about the keyboard and mouse itself: the event devices whose
-# handlers include "kbd" and "mouse" in /proc/bus/input/devices.
+# Without udev, X is told about the keyboard and mouse itself: from /proc/bus/input/devices,
+# the event device of the one with a "kbd" handler and of the one that moves (relative axes).
 device() {
-	awk -v want="$1" '/^H: Handlers=/ { if ($0 ~ want) { for (i = 2; i <= NF; i++) if ($i ~ /^event/) { print "/dev/input/" $i; exit } } }' \
-		/proc/bus/input/devices
+	awk -v want="$1" '
+		/^H: Handlers=/ { handlers = $0 }
+		/^B: (REL|EV)=/ { bits = bits " " $0 }
+		/^$/ {
+			if ((want == "kbd" && handlers ~ /kbd/) || (want == "mouse" && bits ~ /B: REL=/)) {
+				n = split(handlers, words, /[ =]/)
+				for (i = 1; i <= n; i++) if (words[i] ~ /^event[0-9]+$/) { print "/dev/input/" words[i]; exit }
+			}
+			handlers = ""; bits = ""
+		}' /proc/bus/input/devices
 }
 keyboard=$(device kbd)
 mouse=$(device mouse)
