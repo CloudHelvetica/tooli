@@ -12,7 +12,7 @@ export async function imagePixels(
 	try {
 		bitmap = await createImageBitmap(file);
 	} catch {
-		throw new Error('This image couldn’t be opened. Try a PNG or JPEG screenshot of the QR code.');
+		throw new Error('This image couldn’t be opened. Try a PNG or JPEG image.');
 	}
 	const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
 	const width = Math.max(1, Math.round(bitmap.width * scale));

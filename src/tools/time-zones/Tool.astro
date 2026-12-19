@@ -1,0 +1,307 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+---
+
+<div class="tool-stack">
+	<div class="tool-row items-end">
+		<Input id="date" label="Date" type="date" />
+		<Input id="time" label="Time" type="time" />
+		<div class="flex flex-col gap-1.5">
+			<label class="label" for="base">
+				In
+			</label>
+			<select id="base" class="input pr-8"></select>
+		</div>
+		<Button id="now" icon="clock">
+			Now
+		</Button>
+	</div>
+	<input type="hidden" id="zones" />
+	<Notice />
+
+	<section id="clocks" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-live="polite"></section>
+
+	<div class="relative max-w-md">
+		<Input id="add" label="Add a city or time zone" placeholder="e.g. Tokyo, San Francisco, IST" />
+		<ul
+			id="suggestions"
+			class="card absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto p-1 shadow-lg"
+			role="listbox"
+			hidden
+		></ul>
+	</div>
+
+	<Panel title="Meeting planner">
+		<p id="overlap" class="text-sm"></p>
+		<div class="overflow-x-auto">
+			<table
+				id="planner"
+				class="w-full border-separate border-spacing-0.5 text-center text-xs tabular-nums"
+			></table>
+		</div>
+		<p class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+			<span class="flex items-center gap-1.5">
+				<span class="size-3 rounded bg-success-soft ring-1 ring-success/30"></span> Working hours (9–17,
+				weekdays)
+			</span>
+			<span class="flex items-center gap-1.5">
+				<span class="size-3 rounded bg-amber-500/15 ring-1 ring-amber-500/30"></span> Early, late or weekend
+			</span>
+			<span class="flex items-center gap-1.5">
+				<span class="size-3 rounded bg-surface-2 ring-1 ring-line"></span> Night
+			</span>
+			<span>Click an hour to pick it.</span>
+		</p>
+	</Panel>
+
+	<template id="clock-template">
+		<article class="card flex flex-col gap-1 p-4 data-base:ring-2 data-base:ring-accent">
+			<header class="flex items-start gap-2">
+				<div class="min-w-0 flex-1">
+					<h3 class="truncate font-semibold" data-city></h3>
+					<p class="truncate text-xs text-muted" data-zone></p>
+				</div>
+				<button type="button" class="btn btn-ghost btn-icon btn-sm" data-remove aria-label="Remove">
+					<Icon name="x" class="size-3.5" />
+				</button>
+			</header>
+			<p class="mono text-3xl font-semibold tabular-nums" data-time></p>
+			<p class="text-sm text-muted" data-date></p>
+		</article>
+	</template>
+</div>
+
+<script>
+	import { $, on, persist, setVal, showError, clearError, val } from '~/lib/dom';
+	import {
+		cityName,
+		formatOffset,
+		isValidZone,
+		plannerRows,
+		searchZones,
+		sharedWorkingHours,
+		wallTime,
+		zoneAbbreviation,
+		zonedToInstant,
+		zoneOffset,
+	} from './logic';
+
+	const local = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Etc/UTC';
+	const all: string[] = (() => {
+		try {
+			return Intl.supportedValuesOf('timeZone');
+		} catch {
+			return [];
+		}
+	})();
+	const DEFAULTS = [local, 'America/New_York', 'Asia/Tokyo'].filter((z, i, list) => list.indexOf(z) === i);
+	const pad = (n: number) => String(n).padStart(2, '0');
+
+	function zones(): string[] {
+		const list = val('zones')
+			.split(',')
+			.filter((z) => z && isValidZone(z));
+		return list.length ? list : DEFAULTS;
+	}
+	function setZones(list: string[]) {
+		setVal('zones', list.join(','));
+		$('zones').dispatchEvent(new Event('input'));
+	}
+
+	function setNow() {
+		const w = wallTime(val('base') || local, Date.now());
+		setVal('date', `${w.year}-${pad(w.month)}-${pad(w.day)}`);
+		setVal('time', `${pad(w.hour)}:${pad(w.minute)}`);
+	}
+
+	function syncBaseOptions() {
+		const base = $<HTMLSelectElement>('base');
+		const current = base.value || local;
+		const list = zones();
+		base.replaceChildren(
+			...list.map((z) => new Option(z === local ? `${cityName(z)} (your time)` : cityName(z), z)),
+		);
+		base.value = list.includes(current) ? current : list[0];
+	}
+
+	const dateLabel = (instant: number, zone: string) =>
+		new Intl.DateTimeFormat(undefined, {
+			timeZone: zone,
+			weekday: 'short',
+			day: 'numeric',
+			month: 'short',
+		}).format(instant);
+
+	function render() {
+		syncBaseOptions();
+		const base = val('base');
+		let instant: number;
+		try {
+			instant = zonedToInstant(val('date'), val('time'), base);
+			clearError();
+		} catch (error) {
+			showError(error instanceof Error ? error.message : String(error));
+			return;
+		}
+		const baseWall = wallTime(base, instant);
+		const baseDay = Date.UTC(baseWall.year, baseWall.month - 1, baseWall.day);
+
+		const clocks = $('clocks');
+		const template = $<HTMLTemplateElement>('clock-template');
+		clocks.replaceChildren(
+			...zones().map((zone) => {
+				const node = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+				const w = wallTime(zone, instant);
+				const shift = Math.round((Date.UTC(w.year, w.month - 1, w.day) - baseDay) / 86400000);
+				const abbreviation = zoneAbbreviation(zone, instant);
+				node.querySelector('[data-city]')!.textContent =
+					zone === local ? `${cityName(zone)} (your time)` : cityName(zone);
+				node.querySelector('[data-zone]')!.textContent = [
+					zone,
+					abbreviation,
+					formatOffset(zoneOffset(zone, instant)),
+				]
+					.filter(Boolean)
+					.join(' · ');
+				node.querySelector('[data-time]')!.textContent = `${pad(w.hour)}:${pad(w.minute)}`;
+				node.querySelector('[data-date]')!.textContent =
+					dateLabel(instant, zone) + (shift ? ` (${shift > 0 ? 'next day' : 'previous day'})` : '');
+				if (zone === base) node.dataset.base = '';
+				const remove = node.querySelector<HTMLButtonElement>('[data-remove]')!;
+				remove.hidden = zones().length < 2;
+				remove.addEventListener('click', () => setZones(zones().filter((z) => z !== zone)));
+				node.addEventListener('click', (event) => {
+					if ((event.target as HTMLElement).closest('[data-remove]') || zone === base) return;
+					$<HTMLSelectElement>('base').value = zone;
+					const v = wallTime(zone, instant);
+					setVal('date', `${v.year}-${pad(v.month)}-${pad(v.day)}`);
+					setVal('time', `${pad(v.hour)}:${pad(v.minute)}`);
+					render();
+				});
+				node.classList.add('cursor-pointer');
+				node.title = zone === base ? '' : `Enter times in ${cityName(zone)}`;
+				return node;
+			}),
+		);
+		renderPlanner(instant);
+	}
+
+	function renderPlanner(instant: number) {
+		const base = val('base');
+		const rows = plannerRows(val('date'), base, zones());
+		const shared = sharedWorkingHours(rows);
+		const selected = rows[0]?.hours.findIndex(
+			(h, i, list) => instant >= h.instant && (i === list.length - 1 || instant < list[i + 1].instant),
+		);
+		const table = $<HTMLTableElement>('planner');
+		const STYLES = {
+			work: 'bg-success-soft text-success',
+			edge: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+			night: 'bg-surface-2 text-muted',
+		};
+		table.replaceChildren(
+			...rows.map((row) => {
+				const tr = document.createElement('tr');
+				const th = document.createElement('th');
+				th.scope = 'row';
+				th.className = 'sticky left-0 z-10 bg-surface pr-2 text-left font-semibold whitespace-nowrap';
+				th.textContent = cityName(row.zone);
+				tr.append(th);
+				row.hours.forEach((h, i) => {
+					const td = document.createElement('td');
+					const button = document.createElement('button');
+					button.type = 'button';
+					button.className = `w-full min-w-9 rounded px-1 py-1.5 ${STYLES[h.kind]} hover:ring-2 hover:ring-accent/50`;
+					if (i === selected) button.classList.add('ring-2', 'ring-accent');
+					if (shared.includes(i)) button.classList.add('font-bold');
+					button.textContent = h.minute ? `${h.hour}:${pad(h.minute)}` : String(h.hour);
+					button.title = `${cityName(row.zone)}: ${pad(h.hour)}:${pad(h.minute)}${h.dayShift ? (h.dayShift > 0 ? ', next day' : ', previous day') : ''}`;
+					button.addEventListener('click', () => {
+						const w = wallTime(base, h.instant);
+						setVal('time', `${pad(w.hour)}:${pad(w.minute)}`);
+						render();
+					});
+					td.append(button);
+					tr.append(td);
+				});
+				return tr;
+			}),
+		);
+		const overlap = $('overlap');
+		if (rows.length < 2) {
+			overlap.textContent = 'Add another city to compare working hours.';
+		} else if (shared.length) {
+			const ranges: string[] = [];
+			let start = shared[0];
+			for (let i = 1; i <= shared.length; i++) {
+				if (shared[i] !== shared[i - 1] + 1) {
+					ranges.push(`${pad(start)}:00–${pad(shared[i - 1] + 1)}:00`);
+					start = shared[i];
+				}
+			}
+			overlap.textContent = `Everyone is in working hours ${ranges.join(' and ')} ${cityName(base)} time (${shared.length} ${shared.length === 1 ? 'hour' : 'hours'}).`;
+		} else {
+			overlap.textContent =
+				'No hour falls in everyone’s working day on this date. The amber hours are early, late or at the weekend for someone.';
+		}
+	}
+
+	// ---- Adding cities
+	const add = $<HTMLInputElement>('add');
+	const suggestions = $('suggestions');
+	function addZone(zone: string) {
+		if (!zones().includes(zone)) setZones([...zones(), zone]);
+		add.value = '';
+		suggestions.hidden = true;
+	}
+	on('add', 'input', () => {
+		const matches = searchZones(add.value, all);
+		suggestions.replaceChildren(
+			...matches.map((zone, i) => {
+				const li = document.createElement('li');
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.role = 'option';
+				button.className =
+					'flex w-full items-baseline gap-2 rounded-lg px-3 py-2 text-left hover:bg-surface-2 data-active:bg-surface-2';
+				if (i === 0) button.dataset.active = '';
+				const city = document.createElement('span');
+				city.className = 'font-medium';
+				city.textContent = cityName(zone);
+				const detail = document.createElement('span');
+				detail.className = 'text-xs text-muted';
+				detail.textContent = `${zone} · ${formatOffset(zoneOffset(zone, Date.now()))}`;
+				button.append(city, detail);
+				button.addEventListener('click', () => addZone(zone));
+				li.append(button);
+				return li;
+			}),
+		);
+		suggestions.hidden = matches.length === 0;
+	});
+	add.addEventListener('keydown', (event) => {
+		if (event.key === 'Enter') {
+			const first = searchZones(add.value, all)[0];
+			if (first) addZone(first);
+		} else if (event.key === 'Escape') {
+			suggestions.hidden = true;
+		}
+	});
+	add.addEventListener('blur', () => setTimeout(() => (suggestions.hidden = true), 150));
+
+	persist('time-zones', ['zones']);
+	if (!val('zones')) setVal('zones', DEFAULTS.join(','));
+	syncBaseOptions();
+	setNow();
+	on('now', 'click', () => {
+		setNow();
+		render();
+	});
+	on('base', 'change', render);
+	for (const id of ['date', 'time', 'zones']) on(id, 'input', render);
+	render();
+</script>

@@ -1,0 +1,171 @@
+---
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+
+const diffRows = [
+	{ id: 'd-total', label: 'Total' },
+	{ id: 'd-weeks', label: 'In weeks' },
+	{ id: 'd-workdays', label: 'Working days' },
+	{ id: 'd-weekend', label: 'Weekend days' },
+	{ id: 'd-hours', label: 'In hours' },
+];
+---
+
+<div class="tool-stack">
+	<Panel title="Time between two dates">
+		<div class="tool-row items-end">
+			<Input id="start" label="From" type="date" />
+			<Input id="end" label="To" type="date" />
+			<Toggle id="include-end" label="Count the end date as a whole day" />
+		</div>
+		<p id="d-summary" class="text-2xl font-semibold" aria-live="polite"></p>
+		<dl class="kv">
+			{diffRows.map((row) => (
+				<>
+					<dt>{row.label}</dt>
+					<dd id={row.id} class="tabular-nums" />
+				</>
+			))}
+		</dl>
+		<Notice id="diff-error" />
+	</Panel>
+
+	<Panel title="Add to or subtract from a date">
+		<div class="tool-row items-end">
+			<Input id="base" label="Date" type="date" />
+			<Select
+				id="sign"
+				label="Do"
+				options={[
+					{ value: '1', label: 'Add' },
+					{ value: '-1', label: 'Subtract' },
+				]}
+			/>
+			<Input id="amount" label="Amount" type="number" value="30" min="0" step="1" class="w-28" />
+			<Select
+				id="unit"
+				label="Unit"
+				options={[
+					{ value: 'days', label: 'Days' },
+					{ value: 'workdays', label: 'Working days' },
+					{ value: 'weeks', label: 'Weeks' },
+					{ value: 'months', label: 'Months' },
+					{ value: 'years', label: 'Years' },
+				]}
+			/>
+		</div>
+		<p id="a-result" class="text-2xl font-semibold" aria-live="polite"></p>
+		<p id="a-detail" class="text-sm text-muted"></p>
+		<Notice id="add-error" />
+	</Panel>
+
+	<details class="card p-4">
+		<summary class="cursor-pointer text-sm font-semibold">Holidays (left out of working days)</summary>
+		<div class="mt-3">
+			<TextArea
+				id="holidays"
+				label="Dates, one per line (YYYY-MM-DD)"
+				rows={4}
+				placeholder="2026-12-25&#10;2026-12-26"
+			/>
+			<p id="holiday-note" class="mt-2 text-xs text-muted"></p>
+		</div>
+	</details>
+</div>
+
+<script>
+	import { checked, clearError, live, persist, setVal, showError, val } from '~/lib/dom';
+	import { addToDate, describeParts, difference, isoWeek, parseHolidays, toDays, type Unit } from './logic';
+
+	const today = (() => {
+		const d = new Date();
+		return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+	})();
+	const fmt = (date: string) =>
+		new Intl.DateTimeFormat(undefined, {
+			weekday: 'long',
+			day: 'numeric',
+			month: 'long',
+			year: 'numeric',
+			timeZone: 'UTC',
+		}).format(new Date(`${date}T00:00:00Z`));
+	const n = (x: number) => x.toLocaleString();
+	const plural = (x: number, unit: string) => `${n(x)} ${unit}${Math.abs(x) === 1 ? '' : 's'}`;
+
+	function holidays() {
+		const { days, invalid } = parseHolidays(val('holidays'));
+		setVal(
+			'holiday-note',
+			invalid.length
+				? `Not read as dates: ${invalid.join(', ')}`
+				: days.size
+					? `${plural(days.size, 'holiday')} left out of working days.`
+					: 'Add your public holidays to leave them out of working days.',
+		);
+		return days;
+	}
+
+	function renderDifference() {
+		try {
+			const d = difference(val('start'), val('end'), checked('include-end'), holidays());
+			clearError('diff-error');
+			const abs = Math.abs(d.totalDays);
+			const before = d.totalDays < 0 ? ' (the end is before the start)' : '';
+			setVal(
+				'd-summary',
+				describeParts([
+					[d.years, 'year'],
+					[d.months, 'month'],
+					[d.days, 'day'],
+				]) + before,
+			);
+			setVal('d-total', plural(abs, 'day'));
+			setVal(
+				'd-weeks',
+				d.weekRemainder
+					? `${plural(d.weeks, 'week')} and ${plural(d.weekRemainder, 'day')}`
+					: plural(d.weeks, 'week'),
+			);
+			setVal('d-workdays', plural(Math.abs(d.workdays), 'day'));
+			setVal('d-weekend', plural(d.weekendDays, 'day'));
+			setVal('d-hours', n(d.hours));
+		} catch (error) {
+			showError(error instanceof Error ? error.message : String(error), 'diff-error');
+			for (const id of ['d-summary', 'd-total', 'd-weeks', 'd-workdays', 'd-weekend', 'd-hours'])
+				setVal(id, '');
+		}
+	}
+
+	function renderAdd() {
+		try {
+			const amount = Number(val('amount') || 0) * Number(val('sign'));
+			const result = addToDate(val('base'), amount, val('unit') as Unit, holidays());
+			clearError('add-error');
+			setVal('a-result', fmt(result));
+			const { week, year } = isoWeek(result);
+			const fromToday = toDays(result) - toDays(today);
+			const relative =
+				fromToday === 0
+					? 'today'
+					: fromToday > 0
+						? `${plural(fromToday, 'day')} from today`
+						: `${plural(-fromToday, 'day')} ago`;
+			setVal('a-detail', `${result} · week ${week} of ${year} · ${relative}`);
+		} catch (error) {
+			showError(error instanceof Error ? error.message : String(error), 'add-error');
+			setVal('a-result', '');
+			setVal('a-detail', '');
+		}
+	}
+
+	persist('date-calc', ['include-end', 'sign', 'unit', 'holidays']);
+	if (!val('start')) setVal('start', today);
+	if (!val('end')) setVal('end', `${new Date().getFullYear()}-12-31`);
+	if (!val('base')) setVal('base', today);
+	live(['start', 'end', 'include-end', 'holidays'], renderDifference);
+	live(['base', 'sign', 'amount', 'unit', 'holidays'], renderAdd);
+</script>

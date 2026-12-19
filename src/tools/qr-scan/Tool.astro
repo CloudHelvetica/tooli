@@ -1,0 +1,290 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Button id="camera-start" variant="primary" icon="camera">
+			Scan with camera
+		</Button>
+		<Button id="camera-stop" icon="square" hidden>
+			Stop camera
+		</Button>
+		<select id="camera-pick" class="input w-auto" aria-label="Camera" hidden></select>
+	</div>
+
+	<div id="camera" class="card relative overflow-hidden bg-black" hidden>
+		<video id="video" class="mx-auto max-h-[60dvh] w-full object-contain" playsinline muted></video>
+		<div class="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-1/2 max-w-72 -translate-x-1/2 -translate-y-1/2 rounded-2xl border-4 border-white/80"></div>
+		<p class="absolute inset-x-0 bottom-3 text-center text-sm text-white/90">Point the camera at a code</p>
+	</div>
+
+	<FileDrop
+		samples={['sample-qr.png']}
+		id="drop"
+		accept="image/*"
+		multiple
+		label="Choose images"
+		hint="or drop or paste a screenshot or photo of a code"
+	/>
+
+	<Notice />
+	<p id="barcode-note" class="text-sm text-muted" hidden>
+		This browser reads QR codes only. Chrome on Android, macOS and ChromeOS also reads barcodes such as EAN,
+		UPC and Code 128.
+	</p>
+
+	<section id="results" class="flex flex-col gap-3" aria-live="polite"></section>
+
+	<template id="result-template">
+		<article class="card flex flex-col gap-3 p-4">
+			<header class="flex flex-wrap items-center gap-2">
+				<span class="chip" data-kind></span>
+				<span class="text-xs text-muted" data-source></span>
+				<span class="ml-auto flex gap-1">
+					<a class="btn btn-sm" data-open target="_blank" rel="noopener noreferrer" hidden>
+						<Icon name="external-link" class="size-3.5" /> <span data-open-label>Open</span>
+					</a>
+					<button type="button" class="btn btn-ghost btn-sm" data-copy-raw>
+						<Icon name="copy" class="size-3.5" /> Copy
+					</button>
+				</span>
+			</header>
+			<ul class="flex flex-col gap-1 text-sm text-danger" data-warnings></ul>
+			<dl class="kv" data-fields></dl>
+			<pre class="output max-h-48 overflow-auto whitespace-pre-wrap break-all" data-raw></pre>
+		</article>
+	</template>
+</div>
+
+<script>
+	import jsQR from 'jsqr';
+	import { $, copyText, showError, clearError, toast } from '~/lib/dom';
+	import { onFiles } from '~/lib/files';
+	import { imagePixels } from '~/lib/image-pixels';
+	import { describeCode, formatName } from './logic';
+
+	interface Found {
+		text: string;
+		format: string;
+	}
+
+	type Detector = {
+		detect(source: CanvasImageSource | ImageBitmap): Promise<{ rawValue: string; format: string }[]>;
+	};
+	type DetectorClass = {
+		new (options?: { formats: string[] }): Detector;
+		getSupportedFormats(): Promise<string[]>;
+	};
+
+	const results = $('results');
+	const template = $<HTMLTemplateElement>('result-template');
+	const seen = new Set<string>();
+
+	// The Barcode Detection API reads many barcode types, where there is one; jsQR reads QR codes
+	// everywhere else.
+	let detector: Detector | null = null;
+	const ready = (async () => {
+		const Native = (globalThis as unknown as { BarcodeDetector?: DetectorClass }).BarcodeDetector;
+		try {
+			const formats = Native ? await Native.getSupportedFormats() : [];
+			if (formats.length) detector = new Native!({ formats });
+		} catch {
+			detector = null;
+		}
+		$('barcode-note').hidden = detector !== null;
+	})();
+
+	function readQr(data: Uint8ClampedArray, width: number, height: number): Found[] {
+		const text = jsQR(data, width, height, { inversionAttempts: 'attemptBoth' })?.data;
+		return text ? [{ text, format: 'qr_code' }] : [];
+	}
+
+	async function detect(
+		canvas: HTMLCanvasElement | OffscreenCanvas,
+		ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+	): Promise<Found[]> {
+		if (detector) {
+			try {
+				const codes = await detector.detect(canvas as unknown as CanvasImageSource);
+				if (codes.length) return codes.map((c) => ({ text: c.rawValue, format: c.format }));
+			} catch {
+				/* fall through to jsQR */
+			}
+		}
+		const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+		return readQr(data, canvas.width, canvas.height);
+	}
+
+	function show(found: Found, source: string): void {
+		const key = `${found.format}\u0000${found.text}`;
+		if (seen.has(key)) return;
+		seen.add(key);
+		const code = describeCode(found.text);
+		const node = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+		const kind = found.format === 'qr_code' || code.kind !== 'text' ? code.title : formatName(found.format);
+		node.querySelector('[data-kind]')!.textContent =
+			found.format === 'qr_code' ? kind : `${formatName(found.format)} · ${kind}`;
+		node.querySelector('[data-source]')!.textContent = source;
+		node.querySelector('[data-raw]')!.textContent = found.text;
+		const warnings = node.querySelector('[data-warnings]')!;
+		for (const warning of code.warnings) {
+			const li = document.createElement('li');
+			li.textContent = warning;
+			warnings.append(li);
+		}
+		const dl = node.querySelector('[data-fields]')!;
+		for (const field of code.fields) {
+			const dt = document.createElement('dt');
+			dt.textContent = field.label;
+			const dd = document.createElement('dd');
+			dd.className = 'break-all';
+			dd.textContent = field.value;
+			dl.append(dt, dd);
+		}
+		if (code.href) {
+			const open = node.querySelector<HTMLAnchorElement>('[data-open]')!;
+			open.href = code.href;
+			open.hidden = false;
+			node.querySelector('[data-open-label]')!.textContent =
+				code.kind === 'url'
+					? 'Open link'
+					: code.kind === 'email'
+						? 'Write email'
+						: code.kind === 'phone'
+							? 'Call'
+							: 'Open';
+		}
+		node.querySelector('[data-copy-raw]')!.addEventListener('click', () => void copyText(found.text));
+		results.prepend(node);
+	}
+
+	// ---- Images
+	onFiles('drop', async (files) => {
+		await ready;
+		clearError();
+		let missed = 0;
+		for (const file of files) {
+			try {
+				const { data, width, height } = await imagePixels(file);
+				let found: Found[] = [];
+				if (detector) {
+					const bitmap = await createImageBitmap(
+						new ImageData(data as Uint8ClampedArray<ArrayBuffer>, width, height),
+					);
+					found = (await detector.detect(bitmap).catch(() => [])).map((c) => ({
+						text: c.rawValue,
+						format: c.format,
+					}));
+					bitmap.close();
+				}
+				if (!found.length) found = readQr(data, width, height);
+				if (!found.length) missed++;
+				for (const code of found) show(code, file.name);
+			} catch (error) {
+				showError(error instanceof Error ? error.message : String(error));
+			}
+		}
+		if (missed) {
+			showError(
+				missed === files.length && files.length === 1
+					? 'No code found in this image. Try a sharper image, or crop it closer to the code.'
+					: `No code found in ${missed} of ${files.length} images.`,
+			);
+		}
+	});
+
+	// ---- Camera
+	const video = $<HTMLVideoElement>('video');
+	const pick = $<HTMLSelectElement>('camera-pick');
+	const startButton = $('camera-start');
+	const stopButton = $('camera-stop');
+	let stream: MediaStream | null = null;
+	let running = false;
+
+	async function startCamera(deviceId?: string): Promise<void> {
+		await ready;
+		stopCamera();
+		clearError();
+		if (!navigator.mediaDevices?.getUserMedia) {
+			showError('This browser can’t use a camera here. Choose an image instead.');
+			return;
+		}
+		try {
+			stream = await navigator.mediaDevices.getUserMedia({
+				video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } },
+				audio: false,
+			});
+		} catch (error) {
+			const name = error instanceof DOMException ? error.name : '';
+			showError(
+				name === 'NotAllowedError'
+					? 'Camera access was blocked. Allow it in your browser’s site settings, or choose an image instead.'
+					: name === 'NotFoundError'
+						? 'No camera was found. Choose an image instead.'
+						: 'The camera couldn’t be started. Choose an image instead.',
+			);
+			return;
+		}
+		video.srcObject = stream;
+		await video.play().catch(() => {});
+		$('camera').hidden = false;
+		startButton.hidden = true;
+		stopButton.hidden = false;
+		const cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+		pick.hidden = cameras.length < 2;
+		const current = stream.getVideoTracks()[0]?.getSettings().deviceId;
+		pick.replaceChildren(
+			...cameras.map(
+				(camera, i) =>
+					new Option(camera.label || `Camera ${i + 1}`, camera.deviceId, false, camera.deviceId === current),
+			),
+		);
+		running = true;
+		void scanLoop();
+	}
+
+	function stopCamera(): void {
+		running = false;
+		stream?.getTracks().forEach((track) => track.stop());
+		stream = null;
+		video.srcObject = null;
+		$('camera').hidden = true;
+		startButton.hidden = false;
+		stopButton.hidden = true;
+		pick.hidden = true;
+	}
+
+	async function scanLoop(): Promise<void> {
+		const canvas = document.createElement('canvas');
+		const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+		while (running) {
+			if (video.readyState >= 2 && video.videoWidth) {
+				const scale = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
+				canvas.width = Math.round(video.videoWidth * scale);
+				canvas.height = Math.round(video.videoHeight * scale);
+				ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+				const found = await detect(canvas, ctx);
+				for (const code of found) {
+					const before = seen.size;
+					show(code, 'Camera');
+					if (seen.size > before) {
+						navigator.vibrate?.(60);
+						toast('Code found');
+					}
+				}
+			}
+			await new Promise((resolve) => setTimeout(resolve, 150));
+		}
+	}
+
+	startButton.addEventListener('click', () => void startCamera());
+	stopButton.addEventListener('click', stopCamera);
+	pick.addEventListener('change', () => void startCamera(pick.value));
+	document.addEventListener('visibilitychange', () => {
+		if (document.hidden && running) stopCamera();
+	});
+</script>

@@ -1,0 +1,120 @@
+---
+import Icon from '~/components/Icon.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+
+const SAMPLE = `<!DOCTYPE html><html><head><style>body{font-family:system-ui;margin:0}.card{padding:1rem;border-radius:8px}</style></head><body><div class="card"><h1>Hello</h1><p>Paste your own <b>HTML</b>, <i>CSS</i> or JavaScript.</p></div><script>document.querySelector('h1').addEventListener('click',function(){alert('Hi!')})</script></body></html>`;
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Select
+			id="mode"
+			label="Output"
+			options={[
+				{ value: 'beautify', label: 'Beautified' },
+				{ value: 'minify', label: 'Minified' },
+			]}
+		/>
+		<Select
+			id="language"
+			label="Language"
+			options={[
+				{ value: 'auto', label: 'Detect' },
+				{ value: 'html', label: 'HTML' },
+				{ value: 'css', label: 'CSS' },
+				{ value: 'js', label: 'JavaScript' },
+			]}
+		/>
+		<Select
+			id="indent"
+			label="Indent"
+			options={[
+				{ value: '2', label: '2 spaces' },
+				{ value: '4', label: '4 spaces' },
+				{ value: '0', label: 'Tabs' },
+			]}
+		/>
+	</div>
+	<div class="tool-split">
+		<TextArea
+			id="input"
+			label="Code"
+			placeholder="Paste HTML, CSS or JavaScript…"
+			value={SAMPLE}
+			rows={18}
+			paste
+			clear
+			mono
+		/>
+		<TextArea id="output" label="Result" rows={18} readonly copy mono>
+			<button slot="actions" type="button" id="save" class="btn btn-ghost btn-sm">
+				<Icon name="download" class="size-3.5" /> Download
+			</button>
+		</TextArea>
+	</div>
+	<p id="summary" class="text-sm text-muted" aria-live="polite"></p>
+	<Notice />
+</div>
+
+<script>
+	import { $, clearError, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { detectLanguage, formatCode, type Language, type Mode } from './logic';
+
+	const NAMES: Record<Language, string> = { html: 'HTML', css: 'CSS', js: 'JavaScript' };
+	const EXTENSIONS: Record<Language, string> = { html: 'html', css: 'css', js: 'js' };
+	const MIME: Record<Language, string> = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
+	let latest = 0;
+	let language: Language = 'html';
+
+	function syncMode() {
+		$<HTMLSelectElement>('indent').disabled = val('mode') === 'minify';
+	}
+
+	async function run() {
+		const id = ++latest;
+		const input = val('input');
+		const mode = val('mode') as Mode;
+		const chosen = val('language');
+		language = chosen === 'auto' ? detectLanguage(input) : (chosen as Language);
+		if (!input.trim()) {
+			clearError();
+			setVal('output', '');
+			setVal('summary', '');
+			return;
+		}
+		const working = setTimeout(() => id === latest && setVal('summary', 'Working…'), 200);
+		try {
+			const result = await formatCode(input, language, mode, { indent: Number(val('indent')) });
+			if (id !== latest) return;
+			clearError();
+			setVal('output', result.output);
+			const change = result.inputBytes ? Math.round((1 - result.outputBytes / result.inputBytes) * 100) : 0;
+			const saved = mode === 'minify' && change > 0 ? ` · ${change}% smaller` : '';
+			const detected = chosen === 'auto' ? `${NAMES[language]} (detected) · ` : '';
+			setVal(
+				'summary',
+				`${detected}${formatBytes(result.inputBytes)} → ${formatBytes(result.outputBytes)}${saved}`,
+			);
+		} catch (error) {
+			if (id !== latest) return;
+			showError(error instanceof Error ? error.message : String(error));
+			setVal('output', '');
+			setVal('summary', '');
+		} finally {
+			clearTimeout(working);
+		}
+	}
+
+	persist('code-format', ['mode', 'language', 'indent']);
+	syncMode();
+	on('mode', 'change', syncMode);
+	on('save', 'click', () => {
+		const output = val('output');
+		const suffix = val('mode') === 'minify' ? '.min' : '';
+		if (output) download(`code${suffix}.${EXTENSIONS[language]}`, `${output}\n`, MIME[language]);
+	});
+	live(['input', 'mode', 'language', 'indent'], () => void run(), { debounce: 200 });
+</script>
