@@ -8,7 +8,13 @@ import Notice from '~/components/ui/Notice.astro';
 ---
 
 <div class="tool-stack">
-	<FileDrop id="drop" accept=".pdf,application/pdf" multiple label="Choose PDFs" />
+	<FileDrop
+		samples={['sample.pdf', 'sample-2.pdf']}
+		id="drop"
+		accept=".pdf,application/pdf"
+		multiple
+		label="Choose PDFs"
+	/>
 	<Notice />
 
 	<section id="files" class="card p-4 flex flex-col gap-3" hidden>

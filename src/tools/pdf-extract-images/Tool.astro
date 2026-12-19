@@ -7,7 +7,7 @@ import Select from '~/components/ui/Select.astro';
 ---
 
 <div class="tool-stack">
-	<FileDrop id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+	<FileDrop samples={['sample.pdf']} id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
 		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
 	</FileDrop>
 	<Notice />

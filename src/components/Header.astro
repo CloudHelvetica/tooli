@@ -2,6 +2,13 @@
 import Icon from '~/components/Icon.astro';
 import { url } from '~/lib/url';
 import { SITE } from '~/site';
+
+interface Props {
+	/** Start with the search button hidden; the page shows it by removing `data-search-hidden`. */
+	hideSearch?: boolean;
+}
+
+const { hideSearch = false } = Astro.props;
 ---
 
 <header class="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur">
@@ -22,7 +29,8 @@ import { SITE } from '~/site';
 		<button
 			type="button"
 			data-palette-open
-			class="ml-auto flex h-9 w-full max-w-xs items-center gap-2 rounded-lg border border-line bg-surface px-3 text-sm text-muted hover:border-accent/50 transition"
+			data-search-hidden={hideSearch ? '' : undefined}
+			class="ml-auto flex data-search-hidden:invisible data-search-hidden:opacity-0 h-9 w-full max-w-xs items-center gap-2 rounded-lg border border-line bg-surface px-3 text-sm text-muted hover:border-accent/50 transition"
 		>
 			<Icon name="search" class="size-4" />
 			<span class="flex-1 text-left">Search tools…</span>

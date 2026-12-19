@@ -1,0 +1,290 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import FileList from '~/components/ui/FileList.astro';
+import Input from '~/components/ui/Input.astro';
+import NextTools from '~/components/NextTools.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		samples={['sample.jpg', 'sample-2.jpg', 'sample-3.jpg']}
+		id="drop"
+		accept="image/*,.heic,.heif"
+		multiple
+		label="Choose images"
+		hint="or drop or paste them anywhere"
+	/>
+	<Notice />
+
+	<div id="editor" class="tool-stack" hidden>
+		<div class="tool-row items-end">
+			<Select
+				id="layout"
+				label="Layout"
+				value="grid"
+				options={[
+					{ value: 'row', label: 'Side by side' },
+					{ value: 'column', label: 'Stacked' },
+					{ value: 'grid', label: 'Grid' },
+				]}
+			/>
+			<Input id="columns" label="Columns" type="number" min="1" max="12" value="2" class="w-24" />
+			<Select
+				id="aspect"
+				label="Cell shape"
+				value="1"
+				options={[
+					{ value: '1', label: 'Square' },
+					{ value: '1.3333', label: '4:3' },
+					{ value: '0.75', label: '3:4' },
+					{ value: '1.7778', label: '16:9' },
+					{ value: '0', label: 'Like the images' },
+				]}
+			/>
+			<Select
+				id="width"
+				label="Width"
+				value="2000"
+				options={['1000', '1500', '2000', '3000', '4000'].map((w) => ({ value: w, label: `${w} px` }))}
+			/>
+			<Select
+				id="gap"
+				label="Spacing"
+				value="2"
+				options={[
+					{ value: '0', label: 'None' },
+					{ value: '1', label: 'Thin' },
+					{ value: '2', label: 'Medium' },
+					{ value: '4', label: 'Wide' },
+				]}
+			/>
+			<Select
+				id="radius"
+				label="Corners"
+				value="0"
+				options={[
+					{ value: '0', label: 'Square' },
+					{ value: '2', label: 'Slightly round' },
+					{ value: '5', label: 'Round' },
+				]}
+			/>
+			<div class="flex flex-col gap-1.5">
+				<label class="label" for="background">
+					Background
+				</label>
+				<input id="background" type="color" value="#ffffff" class="input h-9 w-16 p-1" />
+			</div>
+			<Select
+				id="format"
+				label="Save as"
+				options={[
+					{ value: 'jpeg', label: 'JPEG' },
+					{ value: 'png', label: 'PNG' },
+					{ value: 'webp', label: 'WebP' },
+				]}
+			/>
+		</div>
+
+		<div class="card overflow-hidden p-3">
+			<canvas id="preview" class="mx-auto block max-h-[36rem] max-w-full rounded-md shadow-sm"></canvas>
+		</div>
+		<div class="tool-row items-center">
+			<Button id="save" variant="primary" icon="download">
+				Download collage
+			</Button>
+			<span id="summary" class="text-sm text-muted"></span>
+		</div>
+		<NextTools />
+
+		<section class="card flex flex-col gap-3 p-4">
+			<h2 class="text-sm font-semibold">Order</h2>
+			<FileList id="list">
+				<img
+					data-thumb
+					alt=""
+					class="size-12 shrink-0 rounded-md border border-line bg-surface object-cover"
+				/>
+			</FileList>
+		</section>
+	</div>
+</div>
+
+<script>
+	import { $, download, live, on, persist, setVal, showError, clearError, val } from '~/lib/dom';
+	import { fileList } from '~/lib/file-list';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles, readBytes } from '~/lib/files';
+	import { decodeHeic } from '~/lib/heic';
+	import { isHeic } from '~/lib/heif';
+	import { encodeCanvas, FORMATS, type OutputFormat } from '~/lib/image-encode';
+	import { offerNext } from '~/lib/offer-next';
+	import { coverCrop, defaultColumns, layoutCollage, type Layout } from './logic';
+
+	interface Item {
+		id: number;
+		name: string;
+		url: string;
+		image: CanvasImageSource;
+		width: number;
+		height: number;
+	}
+
+	let nextId = 1;
+	const canvas = $<HTMLCanvasElement>('preview');
+
+	const list = fileList<Item>('list', {
+		detail: (item) => `${item.width} × ${item.height}`,
+		decorate(row, item) {
+			row.querySelector<HTMLImageElement>('[data-thumb]')!.src = item.url;
+		},
+		onRemove: (item) => URL.revokeObjectURL(item.url),
+		onChange(items) {
+			$('editor').hidden = items.length === 0;
+			draw();
+		},
+		emptyFocus: 'drop-input',
+	});
+
+	async function load(file: File): Promise<Item> {
+		const url = URL.createObjectURL(file);
+		const img = new Image();
+		img.src = url;
+		try {
+			await img.decode();
+			return {
+				id: nextId++,
+				name: file.name,
+				url,
+				image: img,
+				width: img.naturalWidth,
+				height: img.naturalHeight,
+			};
+		} catch {
+			const bytes = await readBytes(file);
+			if (!isHeic(bytes)) {
+				URL.revokeObjectURL(url);
+				throw new Error(`${file.name} couldn’t be opened as an image.`);
+			}
+			const bitmap = await decodeHeic(bytes);
+			return {
+				id: nextId++,
+				name: file.name,
+				url,
+				image: bitmap,
+				width: bitmap.width,
+				height: bitmap.height,
+			};
+		}
+	}
+
+	onFiles('drop', async (files) => {
+		const loaded: Item[] = [];
+		const failed: string[] = [];
+		for (const file of files) {
+			try {
+				loaded.push(await load(file));
+			} catch (error) {
+				failed.push(error instanceof Error ? error.message : String(error));
+			}
+		}
+		if (failed.length) showError(failed.join(' '));
+		else clearError();
+		if (!list.items.length && loaded.length) setVal('columns', String(defaultColumns(loaded.length)));
+		list.add(loaded);
+	});
+
+	function syncControls() {
+		const grid = val('layout') === 'grid';
+		$<HTMLInputElement>('columns').disabled = !grid;
+		$<HTMLSelectElement>('aspect').disabled = !grid;
+	}
+
+	function draw(): boolean {
+		const items = list.items;
+		if (!items.length) return false;
+		const width = Number(val('width'));
+		const unit = width / 100;
+		let placement;
+		try {
+			placement = layoutCollage(items, {
+				layout: val('layout') as Layout,
+				width,
+				gap: Number(val('gap')) * unit,
+				columns: Number(val('columns')) || 1,
+				cellAspect: Number(val('aspect')),
+			});
+			clearError();
+		} catch (error) {
+			showError(error instanceof Error ? error.message : String(error));
+			return false;
+		}
+		canvas.width = placement.canvas.width;
+		canvas.height = placement.canvas.height;
+		const ctx = canvas.getContext('2d')!;
+		ctx.imageSmoothingQuality = 'high';
+		ctx.fillStyle = val('background');
+		ctx.fillRect(0, 0, canvas.width, canvas.height);
+		const radius = (Number(val('radius')) * unit) / 2;
+		items.forEach((item, i) => {
+			const cell = placement.cells[i];
+			ctx.save();
+			if (radius) {
+				ctx.beginPath();
+				ctx.roundRect(
+					cell.x,
+					cell.y,
+					cell.width,
+					cell.height,
+					Math.min(radius, cell.width / 2, cell.height / 2),
+				);
+				ctx.clip();
+			}
+			if (placement.crop) {
+				const src = coverCrop(item, cell);
+				ctx.drawImage(
+					item.image,
+					src.x,
+					src.y,
+					src.width,
+					src.height,
+					cell.x,
+					cell.y,
+					cell.width,
+					cell.height,
+				);
+			} else {
+				ctx.drawImage(item.image, cell.x, cell.y, cell.width, cell.height);
+			}
+			ctx.restore();
+		});
+		setVal(
+			'summary',
+			`${items.length} ${items.length === 1 ? 'image' : 'images'} · ${canvas.width} × ${canvas.height} px`,
+		);
+		return true;
+	}
+
+	on('save', 'click', async () => {
+		if (!draw()) return;
+		const format = val('format') as OutputFormat;
+		try {
+			const blob = await encodeCanvas(canvas, format, 90);
+			const name = `collage.${FORMATS[format].ext}`;
+			download(name, blob, blob.type);
+			setVal('summary', `${val('summary').split(' · ').slice(0, 2).join(' · ')} · ${formatBytes(blob.size)}`);
+			offerNext([new File([blob], name, { type: blob.type })]);
+		} catch (error) {
+			showError(error instanceof Error ? error.message : String(error));
+		}
+	});
+
+	persist('image-collage', ['layout', 'aspect', 'width', 'gap', 'radius', 'background', 'format']);
+	syncControls();
+	on('layout', 'change', syncControls);
+	live(['layout', 'columns', 'aspect', 'width', 'gap', 'radius', 'background'], () => void draw(), {
+		debounce: 60,
+	});
+</script>

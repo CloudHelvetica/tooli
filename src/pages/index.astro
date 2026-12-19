@@ -2,17 +2,22 @@
 import Icon from '~/components/Icon.astro';
 import ToolCard from '~/components/ToolCard.astro';
 import Base from '~/layouts/Base.astro';
-import { tools, toolsByCategory } from '~/lib/registry';
+import { getTool, tools, toolsByCategory } from '~/lib/registry';
 import { url } from '~/lib/url';
 import { SITE } from '~/site';
+
+/** Shown in the top row until the visitor has favourites or recently used tools of their own. */
+const POPULAR = ['pdf-merge', 'pdf-compress', 'image-convert', 'pdf-fill-sign', 'json', 'qr-code'];
+const popular = POPULAR.map((slug) => getTool(slug)).filter((tool) => tool !== undefined);
 ---
 
-<Base>
+<Base hideHeaderSearch>
 	<main class="mx-auto max-w-7xl px-4">
 		<section class="py-14 text-center">
 			<p class="chip mx-auto mb-5">
 				<Icon name="lock" class="size-3.5" />
-				{tools.length} tools · nothing uploaded · works offline · open source
+				{tools.length} tools · nothing uploaded · works offline
+				<span class="hidden sm:inline"> · open source</span>
 			</p>
 			<h1 class="text-4xl sm:text-6xl font-extrabold tracking-tight">
 				Private tools that run <span class="text-accent">in your browser</span>.
@@ -38,15 +43,41 @@ import { SITE } from '~/site';
 			</p>
 		</section>
 
-		<section id="pinned" hidden class="mb-10">
+		<nav
+			id="category-nav"
+			aria-label="Categories"
+			class="sticky top-14 z-30 -mx-4 mb-8 border-b border-line bg-bg/85 px-4 py-2 backdrop-blur"
+		>
+			<ul class="flex gap-2 overflow-x-auto [scrollbar-width:none] xl:flex-wrap">
+				{toolsByCategory.map((category) => (
+					<li class="shrink-0" data-category-link={category.id}>
+						<a href={`#${category.id}`} class="chip hover:text-fg hover:border-accent/50">
+							<Icon name={category.icon} class="size-3.5" /> {category.label}
+							<span class="text-muted/70">{category.tools.length}</span>
+						</a>
+					</li>
+				))}
+			</ul>
+		</nav>
+
+		<section id="pinned" class="mb-10">
 			<h2 class="label mb-3 uppercase flex items-center gap-1.5">
-				<Icon name="star" class="size-3.5" /> Favorites & recent
+				<span id="pinned-popular" class="flex items-center gap-1.5">
+					<Icon name="flame" class="size-3.5" /> Popular
+				</span>
+				<span id="pinned-mine" hidden class="flex items-center gap-1.5">
+					<Icon name="star" class="size-3.5" /> Favorites & recent
+				</span>
 			</h2>
-			<div id="pinned-grid" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
+			<div id="pinned-grid" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+				{popular.map((tool) => (
+					<ToolCard tool={tool} />
+				))}
+			</div>
 		</section>
 
 		{toolsByCategory.map((category) => (
-			<section class="mb-10" data-category>
+			<section id={category.id} class="mb-10 scroll-mt-28" data-category>
 				<h2 class="label mb-3 uppercase flex items-center gap-1.5">
 					<Icon name={category.icon} class="size-3.5" /> {category.label}
 				</h2>
@@ -86,14 +117,35 @@ import { SITE } from '~/site';
 	const pinned = document.getElementById('pinned')!;
 	const pinnedGrid = document.getElementById('pinned-grid')!;
 
-	// Favourites first, then recently used — cloned from the server-rendered cards.
+	// Favourites first, then recently used — cloned from the server-rendered cards. Until there are
+	// any, the row shows the popular tools rendered into it at build time.
 	const slugs = [...new Set([...getList('favorites'), ...getList('recent')])].slice(0, 6);
-	for (const slug of slugs) {
-		const card = document.querySelector(`[data-category] [data-tool-card="${CSS.escape(slug)}"]`);
-		if (card) pinnedGrid.append(card.cloneNode(true));
+	const mine = slugs
+		.map((slug) => document.querySelector(`[data-category] [data-tool-card="${CSS.escape(slug)}"]`))
+		.filter((card) => card !== null);
+	if (mine.length) {
+		pinnedGrid.replaceChildren(...mine.map((card) => card.cloneNode(true)));
+		document.getElementById('pinned-popular')!.hidden = true;
+		document.getElementById('pinned-mine')!.hidden = false;
 	}
-	const hasPinned = pinnedGrid.childElementCount > 0;
-	pinned.hidden = !hasPinned;
+
+	// The header's search button would repeat the filter box; show it once the box scrolls away.
+	const headerSearch = document.querySelector<HTMLElement>('[data-search-hidden]');
+	if (headerSearch) {
+		new IntersectionObserver(
+			([entry]) => {
+				headerSearch.toggleAttribute('data-search-hidden', entry.isIntersecting);
+			},
+			{ rootMargin: '-56px 0px 0px 0px' },
+		).observe(search);
+	}
+
+	const links = new Map(
+		[...document.querySelectorAll<HTMLElement>('[data-category-link]')].map((li) => [
+			li.dataset.categoryLink!,
+			li,
+		]),
+	);
 
 	search.addEventListener('input', () => {
 		const terms = search.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -106,9 +158,10 @@ import { SITE } from '~/site';
 				if (match) shown++;
 			}
 			section.hidden = shown === 0;
+			links.get(section.id)!.hidden = shown === 0;
 			total += shown;
 		}
-		pinned.hidden = !hasPinned || terms.length > 0;
+		pinned.hidden = terms.length > 0;
 		empty.hidden = total > 0;
 	});
 

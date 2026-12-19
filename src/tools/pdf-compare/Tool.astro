@@ -14,7 +14,13 @@ const pressed =
 ---
 
 <div class="tool-stack">
-	<FileDrop id="drop" accept=".pdf,application/pdf" multiple label="Choose two PDFs" />
+	<FileDrop
+		samples={['sample.pdf', 'sample-2.pdf']}
+		id="drop"
+		accept=".pdf,application/pdf"
+		multiple
+		label="Choose two PDFs"
+	/>
 
 	<div class="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
 		{slots.map(({ slot, title, empty }, i) => (

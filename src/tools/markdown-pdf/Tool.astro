@@ -1,0 +1,145 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { SAMPLE } from './logic';
+---
+
+<div class="tool-stack">
+	<div class="tool-row items-end">
+		<Select
+			id="theme"
+			label="Style"
+			options={[
+				{ value: 'clean', label: 'Clean' },
+				{ value: 'serif', label: 'Classic serif' },
+				{ value: 'github', label: 'GitHub' },
+			]}
+		/>
+		<Select id="page-size" label="Paper" options={['A4', 'Letter', 'Legal', 'A5']} />
+		<Select
+			id="font-size"
+			label="Text size"
+			value="11"
+			options={[
+				{ value: '9', label: 'Small (9 pt)' },
+				{ value: '10', label: '10 pt' },
+				{ value: '11', label: 'Normal (11 pt)' },
+				{ value: '12', label: '12 pt' },
+				{ value: '14', label: 'Large (14 pt)' },
+			]}
+		/>
+		<Select
+			id="margin"
+			label="Margins"
+			value="18"
+			options={[
+				{ value: '10', label: 'Narrow' },
+				{ value: '18', label: 'Normal' },
+				{ value: '25', label: 'Wide' },
+			]}
+		/>
+		<Toggle id="page-numbers" label="Page numbers" checked />
+		<Button id="save" variant="primary" icon="file-down" class="ml-auto">
+			Save as PDF
+		</Button>
+	</div>
+
+	<div class="tool-split">
+		<div class="flex flex-col gap-3">
+			<TextArea id="input" label="Markdown" value={SAMPLE} rows={24} paste clear />
+			<FileDrop
+				id="drop"
+				accept=".md,.markdown,.txt,text/markdown,text/plain"
+				label="Open a Markdown file"
+				hint="or drop one anywhere"
+			/>
+		</div>
+		<div class="flex flex-col gap-1.5">
+			<span class="label">Preview</span>
+			<iframe
+				id="preview"
+				title="PDF preview"
+				sandbox="allow-same-origin allow-modals"
+				class="h-[42rem] w-full rounded-xl border border-line bg-white"
+			></iframe>
+		</div>
+	</div>
+	<Notice id="images-note" variant="info" />
+	<p class="text-sm text-muted">
+		<strong class="font-semibold text-fg">Save as PDF</strong> opens your browser’s print window: choose
+		<em>Save as PDF</em> (or <em>Microsoft Print to PDF</em>) as the printer. Put{' '}
+		<code class="mono">&lt;!-- pagebreak --&gt;</code> on its own line to start a new page.
+	</p>
+</div>
+
+<script>
+	import DOMPurify from 'dompurify';
+	import { $, checked, live, on, persist, setVal, showError, clearError, val } from '~/lib/dom';
+	import { onFiles } from '~/lib/files';
+	import { renderMarkdown } from '../markdown/logic';
+	import {
+		buildDocument,
+		pdfFileName,
+		titleFromMarkdown,
+		withPageBreaks,
+		type PageSize,
+		type Theme,
+	} from './logic';
+
+	const frame = $<HTMLIFrameElement>('preview');
+	let blocked = 0;
+
+	// Images from other sites would be fetched while printing: keep the page private and offline.
+	DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+		if (node.tagName !== 'IMG') return;
+		const src = node.getAttribute('src') ?? '';
+		if (!/^(data|blob):/i.test(src)) {
+			blocked++;
+			node.removeAttribute('src');
+			node.removeAttribute('srcset');
+		}
+	});
+
+	function render() {
+		blocked = 0;
+		const markdown = val('input');
+		const title = titleFromMarkdown(markdown) || 'Document';
+		const body = DOMPurify.sanitize(renderMarkdown(withPageBreaks(markdown)));
+		frame.srcdoc = buildDocument(body, {
+			theme: val('theme') as Theme,
+			pageSize: val('page-size') as PageSize,
+			fontSize: Number(val('font-size')),
+			margin: Number(val('margin')),
+			pageNumbers: checked('page-numbers'),
+			title: pdfFileName(title).replace(/\.pdf$/, ''),
+		});
+		if (blocked) {
+			showError(
+				`${blocked} ${blocked === 1 ? 'image links' : 'images link'} to another website and ${blocked === 1 ? 'was' : 'were'} left out, so nothing is fetched from the internet. Embed images as data: URLs to include them.`,
+				'images-note',
+			);
+		} else {
+			clearError('images-note');
+		}
+	}
+
+	onFiles('drop', async ([file]) => {
+		setVal('input', await file.text());
+		render();
+	});
+
+	on('save', 'click', () => {
+		const win = frame.contentWindow;
+		if (!win) return;
+		// The print window suggests the document's <title> as the file name.
+		win.focus();
+		win.print();
+	});
+
+	persist('markdown-pdf', ['theme', 'page-size', 'font-size', 'margin', 'page-numbers']);
+	live(['input', 'theme', 'page-size', 'font-size', 'margin', 'page-numbers'], render, { debounce: 250 });
+</script>

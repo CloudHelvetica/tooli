@@ -22,7 +22,7 @@ const shortcuts = [
 ---
 
 <div class="tool-stack">
-	<FileDrop id="drop" accept=".pdf,application/pdf" multiple label="Choose PDFs">
+	<FileDrop samples={['sample.pdf']} id="drop" accept=".pdf,application/pdf" multiple label="Choose PDFs">
 		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
 		<p id="file-hint" class="text-xs text-muted" hidden>
 			More PDFs you choose or drop are added after the last page.
