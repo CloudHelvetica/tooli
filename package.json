@@ -41,6 +41,8 @@
 		"fast-xml-parser": "^5.12.1",
 		"gifenc": "^1.0.3",
 		"heic-to": "^1.6.7",
+		"hyparquet": "1.35.2",
+		"hyparquet-compressors": "1.1.5",
 		"js-beautify": "^2.0.3",
 		"jsqr": "^1.4.0",
 		"marked": "^18.4.0",
