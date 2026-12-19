@@ -1,6 +1,7 @@
 import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
+import { DISTROS_DIR, distros } from './src/integrations/distros';
 import { LINUX_IMAGE_DIR, linuxImage } from './src/integrations/linux-image';
 import { LINUX_PACKAGES_DIR, linuxPackages } from './src/integrations/linux-packages';
 import { serviceWorker } from './src/integrations/service-worker';
@@ -24,6 +25,8 @@ export default defineConfig({
 		linuxImage(),
 		// Alpine packages for its `apk add` (after linuxImage, which downloads the base system).
 		linuxPackages(),
+		// Other systems it boots with one click, such as Tiny Core Linux's desktop.
+		distros(),
 		// Models for tools that use machine learning, downloaded at build time; see the integration.
 		models(),
 		// Files libraries fetch at run time, served from our own origin so they work offline.
@@ -35,6 +38,7 @@ export default defineConfig({
 			'vendor/pdfjs/iccs': 'node_modules/pdfjs-dist/iccs',
 			'vendor/linux': LINUX_IMAGE_DIR,
 			'vendor/linux-packages': LINUX_PACKAGES_DIR,
+			'vendor/distros': DISTROS_DIR,
 			// The OCR engine (see src/tools/ocr/engine.ts): tesseract.js's worker, Tesseract in
 			// WebAssembly with SIMD plus a build for browsers without it (the worker loads the
 			// .wasm from its own folder), and the English model (LSTM only, ~3 MB compressed).

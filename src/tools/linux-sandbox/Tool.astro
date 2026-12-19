@@ -6,6 +6,7 @@ import FileDrop from '~/components/ui/FileDrop.astro';
 import Notice from '~/components/ui/Notice.astro';
 import Select from '~/components/ui/Select.astro';
 import image from 'virtual:tooli/linux-image';
+import distros from 'virtual:tooli/distros';
 import packages from 'virtual:tooli/linux-packages';
 
 const megabytes = image
@@ -13,7 +14,12 @@ const megabytes = image
 	: 0;
 ---
 
-<div class="tool-stack" data-image={JSON.stringify(image)} data-packages={JSON.stringify(packages)}>
+<div
+	class="tool-stack"
+	data-image={JSON.stringify(image)}
+	data-packages={JSON.stringify(packages)}
+	data-distros={JSON.stringify(distros)}
+>
 	<Notice
 		id="about"
 		variant="info"
@@ -167,6 +173,23 @@ const megabytes = image
 			computer as the system needs it. 64-bit systems can't run on this PC. Known to work: Tiny Core Linux,
 			Debian and Ubuntu's i386 releases, Arch Linux 32, FreeDOS, ReactOS and KolibriOS.
 		</p>
+		{distros.map((distro) => (
+			<div class="card flex flex-wrap items-center gap-3 p-3 text-sm">
+				<div class="min-w-0 flex-1">
+					<p class="font-semibold">{distro.title}</p>
+					<p class="text-muted">
+						{distro.description} {Math.round(distro.size / 1024 / 1024)} MB download;{' '}
+						<a class="underline" href={distro.sources} target="_blank" rel="noopener">
+							sources
+						</a>
+						.
+					</p>
+				</div>
+				<Button class="boot-distro" data-distro={distro.id} icon="monitor" disabled={!image}>
+					Boot
+				</Button>
+			</div>
+		))}
 		<div class="tool-row items-center">
 			<Button id="boot-disk" icon="disc" disabled={!image}>
 				Boot a disk image…
@@ -257,6 +280,7 @@ docker save alpine:3.20 -o alpine.tar</pre>
 
 <script>
 	import '@xterm/xterm/css/xterm.css';
+	import type { Distro } from '~/integrations/distros';
 	import type { LinuxImage } from '~/integrations/linux-image';
 	import type { LinuxPackages } from '~/integrations/linux-packages';
 	import { $, clearError, copyText, download, on, persist, setVal, showError, toast, val } from '~/lib/dom';
@@ -286,6 +310,7 @@ docker save alpine:3.20 -o alpine.tar</pre>
 	const root = document.querySelector<HTMLElement>('[data-image]')!;
 	const image = JSON.parse(root.dataset.image!) as LinuxImage | null;
 	const packages = JSON.parse(root.dataset.packages!) as LinuxPackages | null;
+	const distros = JSON.parse(root.dataset.distros!) as Distro[];
 	const BASE = import.meta.env.BASE_URL.endsWith('/')
 		? import.meta.env.BASE_URL
 		: `${import.meta.env.BASE_URL}/`;
@@ -536,6 +561,43 @@ docker save alpine:3.20 -o alpine.tar</pre>
 		}
 	}
 
+	/** Downloads a preset system (the service worker keeps it for next time) and boots it. */
+	async function bootDistro(distro: Distro): Promise<void> {
+		if (!image || starting) return;
+		clearError();
+		const progress = $<HTMLProgressElement>('progress');
+		progress.hidden = false;
+		progress.max = distro.size;
+		progress.value = 0;
+		try {
+			const response = await fetch(`${BASE}${distro.path}`);
+			if (!response.ok || !response.body) throw new Error(`the download failed (${response.status})`);
+			const reader = response.body.getReader();
+			const data = new Uint8Array(distro.size);
+			let offset = 0;
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				if (offset + value.length > data.length) throw new Error('the download is bigger than expected');
+				data.set(value, offset);
+				offset += value.length;
+				progress.value = offset;
+				setVal(
+					'status',
+					`Downloading ${distro.title}: ${formatBytes(offset)} of ${formatBytes(distro.size)}…`,
+				);
+			}
+			if (offset !== distro.size) throw new Error('the download was cut short');
+			if (Number(val('memory')) < distro.memoryMB) setVal('memory', String(distro.memoryMB));
+			await bootDisk({ name: distro.file, data: data.buffer });
+			if (disk) setVal('status', `Running ${distro.title}`);
+		} catch (error) {
+			progress.hidden = true;
+			setVal('status', '');
+			showError(`Couldn't start ${distro.title}: ${(error as Error).message}`);
+		}
+	}
+
 	async function stop(): Promise<void> {
 		generation++;
 		const oldDisk = disk;
@@ -739,6 +801,12 @@ docker save alpine:3.20 -o alpine.tar</pre>
 		if (file) void bootDisk({ name: file.name, data: file });
 	});
 	on('vga', 'click', () => disk?.lockMouse());
+	for (const button of document.querySelectorAll<HTMLButtonElement>('.boot-distro')) {
+		button.addEventListener('click', () => {
+			const distro = distros.find((d) => d.id === button.dataset.distro);
+			if (distro) void bootDistro(distro);
+		});
+	}
 	on('cad', 'click', () => disk?.ctrlAltDelete());
 	onFiles('upload', (files) => void upload(files));
 	on('import', 'click', () => $('import-input').click());

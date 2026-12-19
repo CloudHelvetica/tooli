@@ -12,6 +12,12 @@ declare module 'virtual:tooli/linux-packages' {
 	export default packages;
 }
 
+declare module 'virtual:tooli/distros' {
+	/** Systems the Linux sandbox boots with one click (those this build could download). */
+	const distros: import('./integrations/distros').Distro[];
+	export default distros;
+}
+
 declare module 'turndown-plugin-gfm' {
 	/** Tables, strikethrough and task lists for Turndown. */
 	export const gfm: import('turndown').Plugin;
