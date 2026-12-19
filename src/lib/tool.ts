@@ -10,20 +10,30 @@
  * The folder name is the URL slug. Nothing else needs registering.
  */
 
-/** In the order they appear on the home page and in the sidebar: the most used first. */
-export const CATEGORIES = {
-	pdf: { label: 'PDF', icon: 'file-text' },
-	files: { label: 'Images & Files', icon: 'file-image' },
-	media: { label: 'Audio & Video', icon: 'clapperboard' },
-	data: { label: 'Data & Formats', icon: 'braces' },
-	text: { label: 'Text', icon: 'type' },
-	crypto: { label: 'Crypto & Security', icon: 'shield-check' },
-	generators: { label: 'Generators', icon: 'sparkles' },
-	encoding: { label: 'Encode & Decode', icon: 'binary' },
-	web: { label: 'Web & Network', icon: 'globe' },
-	time: { label: 'Date & Time', icon: 'clock' },
-	labs: { label: 'Experimental', icon: 'flask-conical' },
+/**
+ * The two halves of the site: tools for anyone, and tools for developers. Each has its own home
+ * page (`path`), and the sidebar groups categories under them.
+ */
+export const SECTIONS = {
+	everyday: { label: 'Everyday', icon: 'house', path: '' },
+	dev: { label: 'Developer', icon: 'code-xml', path: 'dev' },
 } as const;
+
+export type SectionId = keyof typeof SECTIONS;
+
+/** In the order they appear on the home pages and in the sidebar: the most used first. */
+export const CATEGORIES = {
+	pdf: { label: 'PDF', icon: 'file-text', section: 'everyday' },
+	images: { label: 'Images & Design', icon: 'file-image', section: 'everyday' },
+	media: { label: 'Audio & Video', icon: 'clapperboard', section: 'everyday' },
+	documents: { label: 'Documents & Text', icon: 'type', section: 'everyday' },
+	productivity: { label: 'Productivity', icon: 'briefcase', section: 'everyday' },
+	data: { label: 'Data & Formats', icon: 'braces', section: 'dev' },
+	encoding: { label: 'Encode & Decode', icon: 'binary', section: 'dev' },
+	web: { label: 'Web & Network', icon: 'globe', section: 'dev' },
+	security: { label: 'Security', icon: 'shield-check', section: 'dev' },
+	generators: { label: 'Generators & Time', icon: 'sparkles', section: 'dev' },
+} as const satisfies Record<string, { label: string; icon: string; section: SectionId }>;
 
 export type CategoryId = keyof typeof CATEGORIES;
 
@@ -35,6 +45,10 @@ export interface ToolMeta {
 	/** A Lucide icon name (https://lucide.dev/icons), e.g. "braces". */
 	icon: string;
 	category: CategoryId;
+	/** Other categories the tool is also listed in on the home pages, e.g. a colour tool under Web. */
+	also?: CategoryId[];
+	/** Experimental: shown with a "Labs" badge. */
+	labs?: boolean;
 	/** Extra search terms for the command palette. */
 	keywords?: string[];
 	/**

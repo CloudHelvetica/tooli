@@ -307,6 +307,36 @@ describe('readZip and extract', () => {
 	});
 });
 
+describe('an unneeded ZIP64 record', () => {
+	it('reads archives that end with one, as PyTorch writes them', async () => {
+		const plain = createZip([{ name: 'a.txt', data: new TextEncoder().encode('hello') }]);
+		const end = plain.length - 22;
+		const eocd = new DataView(plain.buffer, plain.byteOffset + end, 22);
+		const cdSize = eocd.getUint32(12, true);
+		const cdOffset = eocd.getUint32(16, true);
+		const record = new Uint8Array(56);
+		const rv = new DataView(record.buffer);
+		rv.setUint32(0, 0x06064b50, true);
+		rv.setBigUint64(4, 44n, true);
+		rv.setUint16(12, 45, true);
+		rv.setUint16(14, 45, true);
+		rv.setBigUint64(24, 1n, true);
+		rv.setBigUint64(32, 1n, true);
+		rv.setBigUint64(40, BigInt(cdSize), true);
+		rv.setBigUint64(48, BigInt(cdOffset), true);
+		const locator = new Uint8Array(20);
+		const lv = new DataView(locator.buffer);
+		lv.setUint32(0, 0x07064b50, true);
+		lv.setBigUint64(8, BigInt(end), true);
+		lv.setUint32(16, 1, true);
+		const bytes = concatBytes([plain.subarray(0, end), record, locator, plain.subarray(end)]);
+		const source = bytesSource(bytes);
+		const zip = await readZip(source);
+		expect(zip.prefix).toBe(0);
+		expect(new TextDecoder().decode(await extract(source, zip.items[0]!))).toBe('hello');
+	});
+});
+
 describe('inflateRaw', () => {
 	it('stops at the limit', async () => {
 		const packed = new Uint8Array(deflateRawSync(new Uint8Array(100_000)));

@@ -1,0 +1,142 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+
+const sample = `<h2>Release notes</h2>
+<p>This version is <strong>faster</strong> and adds <a href="https://example.com/docs">new docs</a>.</p>
+<ul>
+  <li>Dark mode</li>
+  <li><del>Flash support</del></li>
+</ul>
+<table>
+  <tr><th>Plan</th><th>Price</th></tr>
+  <tr><td>Free</td><td>£0</td></tr>
+</table>`;
+---
+
+<div class="tool-stack">
+	<div class="tool-row items-end">
+		<Select
+			id="direction"
+			label="Convert"
+			value="to-md"
+			options={[
+				{ value: 'to-md', label: 'HTML → Markdown' },
+				{ value: 'to-html', label: 'Markdown → HTML' },
+			]}
+			class="w-52"
+		/>
+		<div id="md-options" class="tool-row">
+			<Select
+				id="headingStyle"
+				label="Headings"
+				value="atx"
+				options={[
+					{ value: 'atx', label: '# Heading' },
+					{ value: 'setext', label: 'Underlined' },
+				]}
+			/>
+			<Select id="bulletListMarker" label="Bullets" value="-" options={['-', '*', '+']} />
+			<Select
+				id="linkStyle"
+				label="Links"
+				value="inlined"
+				options={[
+					{ value: 'inlined', label: 'Inline' },
+					{ value: 'referenced', label: 'References' },
+				]}
+			/>
+		</div>
+		<Button id="paste-rich" icon="clipboard-paste" size="sm">
+			Paste rich text
+		</Button>
+	</div>
+	<div class="tool-split">
+		<TextArea id="input" label="HTML" rows={18} value={sample} paste clear />
+		<TextArea id="output" label="Markdown" rows={18} readonly copy />
+	</div>
+	<div class="tool-row">
+		<Button id="swap" icon="arrow-left-right" size="sm" variant="ghost">
+			Use output as input
+		</Button>
+		<Button id="save" icon="download" size="sm" variant="ghost">
+			Download
+		</Button>
+	</div>
+	<Notice />
+	<p class="text-xs text-muted">
+		“Paste rich text” reads formatted text you copied from a web page, Google Docs or Word, so headings, links
+		and tables come through.
+	</p>
+</div>
+
+<script>
+	import { $, attempt, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { htmlToMarkdown, markdownToHtml, type MarkdownOptions } from './logic';
+
+	const labels = () => {
+		const toMd = val('direction') === 'to-md';
+		document.querySelector('label[for=input]')!.textContent = toMd ? 'HTML' : 'Markdown';
+		document.querySelector('label[for=output]')!.textContent = toMd ? 'Markdown' : 'HTML';
+		$('md-options').hidden = !toMd;
+	};
+
+	persist('html-markdown', ['direction', 'headingStyle', 'bulletListMarker', 'linkStyle']);
+	live(
+		['input', 'direction', 'headingStyle', 'bulletListMarker', 'linkStyle'],
+		() => {
+			labels();
+			const toMd = val('direction') === 'to-md';
+			const options: MarkdownOptions = {
+				headingStyle: val('headingStyle') as MarkdownOptions['headingStyle'],
+				bulletListMarker: val('bulletListMarker') as MarkdownOptions['bulletListMarker'],
+				codeBlockStyle: 'fenced',
+				linkStyle: val('linkStyle') as MarkdownOptions['linkStyle'],
+			};
+			setVal(
+				'output',
+				attempt(() => (toMd ? htmlToMarkdown(val('input'), options) : markdownToHtml(val('input')))) ?? '',
+			);
+		},
+		{ debounce: 150 },
+	);
+
+	on('swap', 'click', () => {
+		setVal('input', val('output'));
+		setVal('direction', val('direction') === 'to-md' ? 'to-html' : 'to-md');
+		$('direction').dispatchEvent(new Event('change'));
+	});
+	on('save', 'click', () => {
+		const toMd = val('direction') === 'to-md';
+		if (val('output'))
+			download(toMd ? 'converted.md' : 'converted.html', val('output'), toMd ? 'text/markdown' : 'text/html');
+	});
+	on('paste-rich', 'click', async () => {
+		try {
+			const items = await navigator.clipboard.read();
+			for (const item of items) {
+				if (item.types.includes('text/html')) {
+					const html = await (await item.getType('text/html')).text();
+					setVal('direction', 'to-md');
+					setVal('input', html);
+					$('direction').dispatchEvent(new Event('change'));
+					return;
+				}
+			}
+			showError('The clipboard has no formatted text. Copy part of a web page or document first.');
+		} catch {
+			showError('Your browser blocked reading the clipboard. Paste into the box instead.');
+		}
+	});
+	// Pasting formatted text straight into the box keeps its HTML when converting to Markdown.
+	$('input').addEventListener('paste', (event) => {
+		const html = (event as ClipboardEvent).clipboardData?.getData('text/html');
+		if (html && val('direction') === 'to-md') {
+			event.preventDefault();
+			setVal('input', html);
+			$('input').dispatchEvent(new Event('input'));
+		}
+	});
+</script>

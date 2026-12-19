@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Find API keys, passwords, private keys and tokens in .env files, configs, code and logs before you commit, share or paste them.',
 	icon: 'scan-search',
-	category: 'crypto',
+	category: 'security',
 	accepts: [
 		'text/*',
 		'.env',

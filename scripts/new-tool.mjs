@@ -8,18 +8,18 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CATEGORIES = [
-	'encoding',
-	'data',
-	'text',
-	'crypto',
-	'generators',
-	'web',
-	'time',
-	'files',
 	'pdf',
+	'images',
 	'media',
+	'documents',
+	'productivity',
+	'data',
+	'encoding',
+	'web',
+	'security',
+	'generators',
 ];
-const [slug, titleArg, category = 'text'] = process.argv.slice(2);
+const [slug, titleArg, category = 'documents'] = process.argv.slice(2);
 
 if (!slug || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) {
 	console.error('Usage: npm run new-tool -- <kebab-case-slug> ["Title"] [category]');

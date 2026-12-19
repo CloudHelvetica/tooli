@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Cut out the subject of a photo and remove the background, on your device with AI — then save a transparent PNG or put it on a new colour.',
 	icon: 'eraser',
-	category: 'files',
+	category: 'images',
 	keywords: [
 		'remove background',
 		'background eraser',

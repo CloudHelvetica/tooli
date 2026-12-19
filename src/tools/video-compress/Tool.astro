@@ -1,0 +1,265 @@
+---
+import NextTools from '~/components/NextTools.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { VIDEO_ACCEPTS } from '~/lib/media-info';
+import { PRESETS } from './logic';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		samples={['sample.mp4']}
+		id="drop"
+		accept={VIDEO_ACCEPTS.join(',')}
+		label="Choose a video"
+		hint="or drop MP4, MOV, WebM or MKV anywhere on this page"
+	>
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+	<p id="loading" class="text-sm text-muted" role="status" hidden>
+		Reading the video…
+	</p>
+
+	<section id="editor" class="card flex flex-col gap-4 p-4" hidden>
+		<div class="tool-row">
+			<Select
+				id="preset"
+				label="Make it smaller than"
+				value="25"
+				options={PRESETS.map((p) => ({ value: p.id, label: p.label }))}
+				class="w-full sm:w-64"
+			/>
+			<Input id="custom" label="Size (MB)" type="number" min="0.5" step="0.5" value="20" class="w-32" />
+			<Select
+				id="max"
+				label="Largest size"
+				value="0"
+				options={[
+					{ value: '0', label: 'Automatic' },
+					{ value: '1080', label: '1080p' },
+					{ value: '720', label: '720p' },
+					{ value: '480', label: '480p' },
+					{ value: '360', label: '360p' },
+				]}
+				class="w-40"
+			/>
+			<Toggle id="audio" label="Keep sound" checked />
+		</div>
+		<ul id="plan" class="flex flex-col gap-1 text-sm"></ul>
+		<ul id="notes" class="flex list-disc flex-col gap-1 pl-5 text-sm text-muted"></ul>
+		<Notice id="plan-error" />
+		<div class="tool-row items-center">
+			<Button id="start" variant="primary" icon="minimize-2">
+				Compress
+			</Button>
+			<Button id="cancel" icon="x" hidden>
+				Cancel
+			</Button>
+			<span id="status" class="text-sm text-muted tabular-nums" role="status"></span>
+		</div>
+		<progress id="progress" class="h-1.5 w-full accent-(--accent)" max="1" value="0" hidden></progress>
+	</section>
+
+	<section id="result" class="card flex flex-col gap-3 p-4" aria-live="polite" hidden>
+		<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+			<p id="result-size" class="text-2xl font-semibold tabular-nums"></p>
+			<p id="result-change" class="text-sm font-medium"></p>
+		</div>
+		<video id="result-video" controls playsinline class="max-h-80 w-full rounded-lg bg-black"></video>
+		<div class="tool-row">
+			<Button id="download" variant="primary" icon="download">
+				Download
+			</Button>
+		</div>
+		<NextTools />
+	</section>
+
+	<Notice
+		id="privacy-note"
+		variant="info"
+		text="The video is re-encoded by this browser's own encoder: it is never uploaded. A long video takes a while, roughly as long as it plays or less."
+	/>
+</div>
+
+<script>
+	import { $, checked, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, sizeChange } from '~/lib/file-utils';
+	import { nextFrame, onFiles } from '~/lib/files';
+	import { describeVideo, describeAudio } from '~/lib/media-info';
+	import type { OpenedMedia } from '~/lib/media-input';
+	import { formatLength } from '~/lib/media-time';
+	import { hideNext, offerNext } from '~/lib/offer-next';
+	import type { Capabilities, ExportPlan } from '../media-trim/logic';
+	import { compressedName, planCompression, targetBytes } from './logic';
+
+	type MediaInput = typeof import('~/lib/media-input');
+	type Converter = typeof import('../media-trim/convert');
+	let library: Promise<[MediaInput, Converter]> | undefined;
+	const load = () =>
+		(library ??= Promise.all([import('~/lib/media-input'), import('../media-trim/convert')]));
+
+	let media: OpenedMedia | null = null;
+	let caps: Capabilities = { video: [], audio: [] };
+	let plan: ExportPlan | null = null;
+	let job: { cancel(): void } | null = null;
+	let output: { blob: Blob; name: string } | null = null;
+	let resultUrl = '';
+
+	function stale(): void {
+		output = null;
+		$('result').hidden = true;
+		if (resultUrl) URL.revokeObjectURL(resultUrl);
+		resultUrl = '';
+		$<HTMLVideoElement>('result-video').removeAttribute('src');
+		hideNext();
+	}
+
+	function li(text: string, className = ''): HTMLLIElement {
+		const el = document.createElement('li');
+		el.textContent = text;
+		el.className = className;
+		return el;
+	}
+
+	function refresh(): void {
+		stale();
+		$('custom').parentElement!.hidden = val('preset') !== 'custom';
+		$('audio').closest('label')!.hidden = !media?.info.audio;
+		if (!media) return;
+		const planList = $('plan');
+		const notes = $('notes');
+		planList.replaceChildren();
+		notes.replaceChildren();
+		try {
+			const info = media.info;
+			plan = planCompression(
+				info,
+				{
+					targetBytes: targetBytes(val('preset'), info.size, Number(val('custom'))),
+					keepAudio: checked('audio'),
+					maxShortSide: Number(val('max')) || 0,
+				},
+				caps,
+			);
+			clearError('plan-error');
+			const v = plan.video as { codec: string; bitrate: number; width: number; height: number };
+			planList.append(
+				li(
+					`Video: ${v.codec === 'avc' ? 'H.264' : v.codec.toUpperCase()}, ${v.width} × ${v.height}, ${Math.round(v.bitrate / 1000)} kbps`,
+				),
+				li(
+					plan.audio && plan.audio.action === 'encode'
+						? `Sound: ${plan.audio.codec.toUpperCase()}, ${Math.round(plan.audio.bitrate / 1000)} kbps`
+						: 'No sound',
+				),
+				li(
+					`About ${formatBytes(plan.estimatedBytes)} as .${plan.extension} (now ${formatBytes(info.size)})`,
+					'font-medium',
+				),
+			);
+			for (const note of plan.notes) notes.append(li(note));
+		} catch (err) {
+			plan = null;
+			showError((err as Error).message, 'plan-error');
+		}
+		$<HTMLButtonElement>('start').disabled = !plan;
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const file = files[0];
+		if (!file || job) return;
+		clearError();
+		$('loading').hidden = false;
+		try {
+			const [input] = await load();
+			const opened = await input.openMedia(file);
+			caps = await input.encodableCodecs();
+			media?.input.dispose();
+			media = opened;
+			const info = opened.info;
+			const parts = [file.name, formatLength(info.duration), formatBytes(file.size)];
+			if (info.video) parts.push(describeVideo(info.video));
+			if (info.audio) parts.push(describeAudio(info.audio));
+			setVal('file-info', parts.join(' · '));
+			$('file-info').hidden = false;
+			$('editor').hidden = false;
+			if (files.length > 1) showError('One video at a time: using the first one.');
+			refresh();
+		} catch (err) {
+			showError(`${file.name}: ${(err as Error).message}`);
+		} finally {
+			$('loading').hidden = true;
+		}
+	}
+
+	function busy(on: boolean): void {
+		$('start').hidden = on;
+		$('cancel').hidden = !on;
+		$('progress').hidden = !on;
+		for (const id of ['preset', 'custom', 'max', 'audio', 'drop-input'])
+			$<HTMLInputElement>(id).disabled = on;
+	}
+
+	on('start', 'click', async () => {
+		const current = media;
+		const currentPlan = plan;
+		if (!current || !currentPlan || job) return;
+		stale();
+		busy(true);
+		const progress = $<HTMLProgressElement>('progress');
+		progress.value = 0;
+		const started = performance.now();
+		setVal('status', 'Starting…');
+		await nextFrame();
+		try {
+			const [, converter] = await load();
+			const running = converter.runExport(current, currentPlan, (fraction) => {
+				progress.value = fraction;
+				const elapsed = (performance.now() - started) / 1000;
+				const left = fraction > 0.05 ? (elapsed / fraction) * (1 - fraction) : NaN;
+				setVal(
+					'status',
+					`${Math.round(fraction * 100)}%${Number.isFinite(left) ? ` · about ${formatLength(Math.max(1, Math.round(left)))} left` : ''}`,
+				);
+			});
+			job = running;
+			const blob = await running.result;
+			if (media !== current) return;
+			setVal('status', '');
+			const name = compressedName(current.file.name, currentPlan.extension);
+			output = { blob, name };
+			setVal('result-size', formatBytes(blob.size));
+			const change = $('result-change');
+			change.textContent = `${sizeChange(current.file.size, blob.size)} (from ${formatBytes(current.file.size)})`;
+			change.className = `text-sm font-medium ${blob.size < current.file.size ? 'text-success' : 'text-muted'}`;
+			resultUrl = URL.createObjectURL(blob);
+			$<HTMLVideoElement>('result-video').src = resultUrl;
+			$('result').hidden = false;
+			offerNext([new File([blob], name, { type: blob.type })]);
+		} catch (err) {
+			setVal('status', (err as Error).name === 'CancelledError' ? 'Cancelled.' : '');
+			if ((err as Error).name !== 'CancelledError') showError((err as Error).message, 'plan-error');
+		} finally {
+			job = null;
+			busy(false);
+		}
+	});
+
+	on('cancel', 'click', () => {
+		job?.cancel();
+		setVal('status', 'Cancelling…');
+	});
+	on('download', 'click', () => {
+		if (output) download(output.name, output.blob);
+	});
+	for (const id of ['preset', 'custom', 'max', 'audio']) on(id, 'input', refresh);
+
+	persist('video-compress', ['preset', 'custom', 'max', 'audio']);
+	refresh();
+	onFiles('drop', (files) => void open(files));
+</script>

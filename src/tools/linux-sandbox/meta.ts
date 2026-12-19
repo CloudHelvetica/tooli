@@ -5,7 +5,8 @@ export default defineTool({
 	description:
 		'Boot Alpine Linux in a PC emulated inside this tab: try commands, move files in and out, and run 32-bit container images, all without a network.',
 	icon: 'square-terminal',
-	category: 'labs',
+	category: 'data',
+	labs: true,
 	keywords: [
 		'linux',
 		'alpine',

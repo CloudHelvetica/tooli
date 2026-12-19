@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Shrink SVG files with SVGO: strip editor data, metadata and comments, round numbers and compare the before and after side by side.',
 	icon: 'file-code-2',
-	category: 'files',
+	category: 'images',
 	accepts: ['image/svg+xml', '.svg'],
 	multiple: true,
 	keywords: [

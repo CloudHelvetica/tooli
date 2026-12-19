@@ -166,6 +166,55 @@ export function outputName(name: string, format: OutputFormat): string {
 	return withExtension(withSuffix(name || 'image', '-redacted'), FORMATS[format].ext);
 }
 
+/** Turning or mirroring the whole image. */
+export type Orientation = 'left' | 'right' | 'flip-h' | 'flip-v';
+
+/** Where a rectangle of an image of `size` ends up after the image is turned or mirrored. */
+export function orientRect(r: Rect, size: Size, op: Orientation): Rect {
+	switch (op) {
+		case 'right':
+			return { x: size.height - r.y - r.h, y: r.x, w: r.h, h: r.w };
+		case 'left':
+			return { x: r.y, y: size.width - r.x - r.w, w: r.h, h: r.w };
+		case 'flip-h':
+			return { ...r, x: size.width - r.x - r.w };
+		case 'flip-v':
+			return { ...r, y: size.height - r.y - r.h };
+	}
+}
+
+export function orientSize(size: Size, op: Orientation): Size {
+	return op === 'left' || op === 'right' ? { width: size.height, height: size.width } : size;
+}
+
+/** An edit state with every area moved along with the image. */
+export function orientState(state: EditState, size: Size, op: Orientation): EditState {
+	return {
+		crop: state.crop && orientRect(state.crop, size, op),
+		regions: state.regions.map((region) => ({ ...region, rect: orientRect(region.rect, size, op) })),
+	};
+}
+
+/**
+ * The canvas transform that draws an image of `size` turned or mirrored, onto a canvas of
+ * `orientSize(size, op)`: [a, b, c, d, e, f] for setTransform.
+ */
+export function orientTransform(
+	size: Size,
+	op: Orientation,
+): [number, number, number, number, number, number] {
+	switch (op) {
+		case 'right':
+			return [0, 1, -1, 0, size.height, 0];
+		case 'left':
+			return [0, -1, 1, 0, 0, size.width];
+		case 'flip-h':
+			return [-1, 0, 0, 1, size.width, 0];
+		case 'flip-v':
+			return [1, 0, 0, -1, 0, size.height];
+	}
+}
+
 /** Undo/redo over immutable snapshots. */
 export class History<T> {
 	private past: T[] = [];
@@ -193,6 +242,13 @@ export class History<T> {
 		this.past.push(this.current);
 		this.current = next;
 		return next;
+	}
+
+	/** Change every snapshot, past and future too (when the image they refer to changes). */
+	map(fn: (state: T) => T): void {
+		this.past = this.past.map(fn);
+		this.future = this.future.map(fn);
+		this.current = fn(this.current);
 	}
 
 	get canUndo(): boolean {

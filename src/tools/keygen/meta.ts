@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Generate SSH keys (Ed25519 or RSA, with an optional passphrase) and X.509 certificates: self-signed certificates and signing requests (CSRs) with alternative names and key usages.',
 	icon: 'key-square',
-	category: 'crypto',
+	category: 'security',
 	keywords: [
 		'ssh-keygen',
 		'ssh',

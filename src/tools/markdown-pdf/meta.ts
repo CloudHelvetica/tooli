@@ -5,7 +5,8 @@ export default defineTool({
 	description:
 		'Turn Markdown into a clean, printable PDF with headings, tables, code and page numbers — choose the paper size and style, then save.',
 	icon: 'file-down',
-	category: 'pdf',
+	category: 'documents',
+	also: ['pdf'],
 	keywords: ['markdown', 'md', 'pdf', 'convert', 'export', 'print', 'readme', 'document', 'md to pdf'],
 	accepts: ['.md', '.markdown', 'text/markdown'],
 	credits: [

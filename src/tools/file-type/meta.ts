@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Find out what a file really is from its contents, not its name — and spot programs disguised as documents.',
 	icon: 'file-search',
-	category: 'files',
+	category: 'productivity',
 	accepts: ['*/*'],
 	multiple: true,
 	keywords: [

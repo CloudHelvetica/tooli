@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Look inside ZIP files (and DOCX, JAR, APK, EPUB…), preview files and extract just the ones you need — and spot unsafe paths and zip bombs.',
 	icon: 'file-archive',
-	category: 'files',
+	category: 'productivity',
 	accepts: [
 		'application/zip',
 		'application/x-zip-compressed',

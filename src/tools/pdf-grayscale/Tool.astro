@@ -1,0 +1,175 @@
+---
+import NextTools from '~/components/NextTools.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop samples={['sample.pdf']} id="drop" accept=".pdf,application/pdf" label="Choose a PDF">
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+
+	<section id="options" class="card flex flex-col gap-4 p-4" hidden>
+		<div class="tool-row">
+			<Select
+				id="mode"
+				label="Convert"
+				value="vector"
+				options={[
+					{ value: 'vector', label: 'Greyscale, keep text and vectors' },
+					{ value: 'images', label: 'Greyscale, as images' },
+					{ value: 'bw', label: 'Black and white only, as images' },
+				]}
+				class="w-full sm:w-80"
+			/>
+			<Select
+				id="dpi"
+				label="Image resolution"
+				value="150"
+				options={[
+					{ value: '100', label: '100 dpi (smaller)' },
+					{ value: '150', label: '150 dpi' },
+					{ value: '200', label: '200 dpi' },
+					{ value: '300', label: '300 dpi (print)' },
+				]}
+				class="w-44"
+			/>
+		</div>
+		<p id="mode-help" class="text-sm text-muted"></p>
+		<div class="tool-row items-center">
+			<Button id="convert" variant="primary" icon="contrast">
+				Convert
+			</Button>
+			<span id="status" class="text-sm text-muted tabular-nums" role="status"></span>
+		</div>
+	</section>
+
+	<section id="result" class="card flex flex-col gap-3 p-4" hidden>
+		<ul id="report" class="flex flex-col gap-1 text-sm"></ul>
+		<div class="flex justify-center rounded-lg bg-surface-2 p-3">
+			<canvas id="preview" class="max-h-[60vh] max-w-full rounded-sm shadow"></canvas>
+		</div>
+		<div class="tool-row">
+			<Button id="download" variant="primary" icon="download">
+				Download
+			</Button>
+		</div>
+		<NextTools />
+	</section>
+</div>
+
+<script>
+	import { $, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, sizeChange, withSuffix } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
+
+	const HELP: Record<string, string> = {
+		vector:
+			'Text, lines and shapes stay sharp and selectable, and the file usually gets smaller. A few things, like gradients, may keep their colour.',
+		images:
+			'Every page becomes a grey picture: guaranteed no colour left, but text can no longer be selected or searched.',
+		bw: 'Pure black and white, like a fax or photocopy: the smallest files for text, but photos lose detail.',
+	};
+
+	let source: { name: string; bytes: Uint8Array } | null = null;
+	let output: Uint8Array | null = null;
+	let busy = false;
+
+	function syncMode(): void {
+		setVal('mode-help', HELP[val('mode')] ?? '');
+		$('dpi').parentElement!.hidden = val('mode') === 'vector';
+		$('result').hidden = true;
+		hideNext();
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const file = files[0];
+		if (!file || busy) return;
+		clearError();
+		source = { name: file.name, bytes: await readBytes(file) };
+		setVal('file-info', `${file.name} · ${formatBytes(file.size)}`);
+		$('file-info').hidden = false;
+		$('options').hidden = false;
+		syncMode();
+		if (files.length > 1) showError('One PDF at a time: using the first one.');
+	}
+
+	async function preview(bytes: Uint8Array): Promise<void> {
+		const { openPdf, renderPage, closePdf } = await import('~/lib/pdf-render');
+		const doc = await openPdf(bytes.slice());
+		try {
+			await renderPage(doc, 0, { scale: 1.25, canvas: $<HTMLCanvasElement>('preview') });
+		} finally {
+			await closePdf(doc);
+		}
+	}
+
+	on('convert', 'click', async () => {
+		if (!source || busy) return;
+		busy = true;
+		$<HTMLButtonElement>('convert').disabled = true;
+		clearError();
+		setVal('status', 'Working…');
+		await nextFrame();
+		const report = $('report');
+		report.replaceChildren();
+		const line = (text: string, className = '') => {
+			const li = document.createElement('li');
+			li.textContent = text;
+			li.className = className;
+			report.append(li);
+		};
+		try {
+			const mode = val('mode');
+			if (mode === 'vector') {
+				const [{ grayPdf, describeReport }, { canvasGrayCodec }] = await Promise.all([
+					import('./logic'),
+					import('./browser'),
+				]);
+				const result = await grayPdf(source.bytes, canvasGrayCodec);
+				output = result.bytes;
+				for (const l of describeReport(result.report)) line(l);
+			} else {
+				const { rasterGray } = await import('./browser');
+				output = await rasterGray(
+					source.bytes.slice(),
+					Number(val('dpi')),
+					mode === 'bw' ? 160 : null,
+					(done, total) => setVal('status', `Page ${Math.min(done + 1, total)} of ${total}…`),
+				);
+				line(mode === 'bw' ? 'Every page is now black and white.' : 'Every page is now grey.');
+			}
+			line(
+				`${formatBytes(output.length)} · ${sizeChange(source.bytes.length, output.length)}`,
+				'font-medium',
+			);
+			await preview(output);
+			$('result').hidden = false;
+			setVal('status', '');
+			const name = withSuffix(source.name, mode === 'bw' ? '-bw' : '-grey');
+			offerNext([{ name, data: output, type: 'application/pdf' }]);
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		} finally {
+			busy = false;
+			$<HTMLButtonElement>('convert').disabled = false;
+		}
+	});
+
+	on('download', 'click', () => {
+		if (!output || !source) return;
+		download(
+			withSuffix(source.name, val('mode') === 'bw' ? '-bw' : '-grey'),
+			toBlob(output, 'application/pdf'),
+		);
+	});
+	for (const id of ['mode', 'dpi']) on(id, 'change', syncMode);
+	persist('pdf-grayscale', ['mode', 'dpi']);
+	syncMode();
+	onFiles('drop', (files) => void open(files));
+</script>

@@ -60,7 +60,7 @@ await context.route(
 const slugs = readdirSync(toolsDir).filter((d) => existsSync(join(toolsDir, d, 'meta.ts')));
 const failures = [];
 
-const pages = ['', 'open', ...slugs];
+const pages = ['', 'dev', 'open', ...slugs];
 for (const slug of pages) {
 	const page = await context.newPage();
 	const errors = [];

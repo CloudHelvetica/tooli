@@ -1,0 +1,175 @@
+---
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import { PRESETS, WHAT, WHO } from './logic';
+---
+
+<div class="tool-stack">
+	<div class="tool-row">
+		<Input
+			id="input"
+			label="Permissions"
+			value="755"
+			placeholder="755, rwxr-xr-x or u+x,go-w"
+			class="grow basis-64"
+			mono
+		/>
+		<Input id="path" label="File (for the command)" value="file" class="basis-48" mono />
+	</div>
+	<div class="flex flex-wrap gap-2" aria-label="Common permissions">
+		{PRESETS.map((p) => (
+			<button type="button" class="btn btn-sm btn-ghost" data-preset={p.mode}>
+				{p.label}
+			</button>
+		))}
+	</div>
+	<Notice />
+	<div class="tool-split">
+		<Panel title="Permissions">
+			<div class="overflow-x-auto">
+				<table class="w-full text-sm">
+					<thead class="text-xs text-muted">
+						<tr>
+							<th class="py-1 text-left font-semibold"></th>
+							{WHAT.map((w) => (
+								<th class="py-1 font-semibold capitalize">{w}</th>
+							))}
+						</tr>
+					</thead>
+					<tbody>
+						{WHO.map((who) => (
+							<tr>
+								<th class="py-1.5 text-left font-medium capitalize">{who === 'user' ? 'Owner' : who}</th>
+								{WHAT.map((what) => (
+									<td class="text-center">
+										<input
+											type="checkbox"
+											class="size-4 cursor-pointer accent-(--accent)"
+											data-who={who}
+											data-what={what}
+											aria-label={`${who} ${what}`}
+										/>
+									</td>
+								))}
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+			<div class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+				<label class="inline-flex items-center gap-2">
+					<input type="checkbox" id="setuid" class="size-4 accent-(--accent)" /> Setuid
+				</label>
+				<label class="inline-flex items-center gap-2">
+					<input type="checkbox" id="setgid" class="size-4 accent-(--accent)" /> Setgid
+				</label>
+				<label class="inline-flex items-center gap-2">
+					<input type="checkbox" id="sticky" class="size-4 accent-(--accent)" /> Sticky
+				</label>
+			</div>
+		</Panel>
+		<Panel title="Result">
+			<dl class="kv">
+				<dt>Octal</dt>
+				<dd id="octal"></dd>
+				<dt>Symbolic</dt>
+				<dd id="symbolic"></dd>
+				<dt>chmod</dt>
+				<dd>
+					<span id="command"></span>{' '}
+					<button type="button" class="btn btn-ghost btn-sm -my-1" id="copy-command">
+						Copy
+					</button>
+				</dd>
+				<dt>chmod (symbolic)</dt>
+				<dd id="command-symbolic"></dd>
+			</dl>
+			<ul id="describe" class="list-disc space-y-1 pl-5 text-sm"></ul>
+		</Panel>
+	</div>
+</div>
+
+<script>
+	import { $, attempt, copyText, live, on, setVal, val } from '~/lib/dom';
+	import {
+		bit,
+		describeMode,
+		isRelative,
+		parseAny,
+		SETGID,
+		SETUID,
+		STICKY,
+		toChmodSymbolic,
+		toOctal,
+		toSymbolic,
+		type What,
+		type Who,
+	} from './logic';
+
+	const boxes = [...document.querySelectorAll<HTMLInputElement>('input[data-who]')];
+	const specials: [string, number][] = [
+		['setuid', SETUID],
+		['setgid', SETGID],
+		['sticky', STICKY],
+	];
+	let mode = 0o755;
+
+	function quote(path: string): string {
+		return /^[\w./-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`;
+	}
+
+	function render(): void {
+		for (const box of boxes) box.checked = !!(mode & bit(box.dataset.who as Who, box.dataset.what as What));
+		for (const [id, b] of specials) $<HTMLInputElement>(id).checked = !!(mode & b);
+		const path = quote(val('path').trim() || 'file');
+		setVal('octal', toOctal(mode));
+		setVal('symbolic', toSymbolic(mode));
+		setVal('command', `chmod ${toOctal(mode)} ${path}`);
+		setVal('command-symbolic', `chmod ${toChmodSymbolic(mode)} ${path}`);
+		$('describe').replaceChildren(
+			...describeMode(mode).map((line) => {
+				const li = document.createElement('li');
+				li.textContent = line;
+				if (line.startsWith('Warning')) li.className = 'text-danger';
+				return li;
+			}),
+		);
+	}
+
+	// The typed text is applied to the last good mode, so "u+x" keeps adding to what is shown.
+	let base = mode;
+	live(['input', 'path'], () => {
+		const parsed = attempt(() => parseAny(val('input'), base));
+		if (parsed !== undefined) {
+			mode = parsed;
+			// Absolute notations (755, rwxr-xr-x) become the base that u+x and the like change.
+			if (!isRelative(val('input'))) base = parsed;
+		}
+		render();
+	});
+	$('input').addEventListener('change', () => {
+		base = mode;
+	});
+
+	function fromBoxes(): void {
+		let m = 0;
+		for (const box of boxes) if (box.checked) m |= bit(box.dataset.who as Who, box.dataset.what as What);
+		for (const [id, b] of specials) if ($<HTMLInputElement>(id).checked) m |= b;
+		mode = base = m;
+		setVal('input', toOctal(m));
+		$('error').hidden = true;
+		render();
+	}
+	for (const box of boxes) box.addEventListener('change', fromBoxes);
+	for (const [id] of specials) on(id, 'change', fromBoxes);
+
+	for (const button of document.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
+		button.addEventListener('click', () => {
+			setVal('input', button.dataset.preset!);
+			$('input').dispatchEvent(new Event('input'));
+			base = mode;
+		});
+	}
+	on('copy-command', 'click', () => copyText($('command').textContent ?? ''));
+</script>

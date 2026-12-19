@@ -1,0 +1,160 @@
+---
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import { QUANTITIES } from './logic';
+---
+
+<div class="tool-split">
+	<Panel title="Convert units">
+		<Select
+			id="quantity"
+			label="Measure"
+			value="length"
+			options={QUANTITIES.map((q) => ({ value: q.id, label: q.label }))}
+		/>
+		<div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
+			<div class="flex flex-col gap-2">
+				<Input id="from-value" label="From" value="1" inputmode="decimal" mono />
+				<Select id="from-unit" label="Unit" options={[]} />
+			</div>
+			<button type="button" id="swap" class="btn btn-ghost btn-sm mb-1" aria-label="Swap units" title="Swap">
+				⇄
+			</button>
+			<div class="flex flex-col gap-2">
+				<Input id="to-value" label="To" inputmode="decimal" mono />
+				<Select id="to-unit" label="Unit" options={[]} />
+			</div>
+		</div>
+		<Notice id="unit-error" />
+		<dl id="all" class="kv text-sm"></dl>
+	</Panel>
+
+	<Panel title="Percentages">
+		<Select
+			id="pmode"
+			label="Calculate"
+			value="of"
+			options={[
+				{ value: 'of', label: 'What is X% of Y?' },
+				{ value: 'is-what', label: 'X is what % of Y?' },
+				{ value: 'change', label: 'Percentage change from X to Y' },
+				{ value: 'increase', label: 'X increased by Y%' },
+				{ value: 'decrease', label: 'X decreased by Y% (discount)' },
+			]}
+		/>
+		<div class="tool-row">
+			<Input id="pa" label="X" value="15" inputmode="decimal" class="grow basis-24" mono />
+			<Input id="pb" label="Y" value="80" inputmode="decimal" class="grow basis-24" mono />
+		</div>
+		<Notice id="percent-error" />
+		<p id="presult" class="text-2xl font-semibold tabular-nums"></p>
+		<p id="psentence" class="text-sm text-muted"></p>
+	</Panel>
+</div>
+
+<script>
+	import { $, attempt, live, on, persist, setVal, val } from '~/lib/dom';
+	import { convert, formatNumber, parseNumber, percent, quantity, type PercentMode } from './logic';
+
+	const DEFAULTS: Record<string, [string, string]> = {
+		length: ['cm', 'in'],
+		mass: ['kg', 'lb'],
+		temperature: ['c', 'f'],
+		volume: ['l', 'gal'],
+		area: ['m2', 'ft2'],
+		speed: ['kph', 'mph'],
+		data: ['GB', 'GiB'],
+		time: ['h', 'min'],
+		energy: ['kcal', 'kj'],
+		pressure: ['bar', 'psi'],
+		fuel: ['l100', 'mpg'],
+	};
+
+	function fillUnits(): void {
+		const q = quantity(val('quantity'));
+		const [from, to] = DEFAULTS[q.id];
+		for (const [id, chosen] of [
+			['from-unit', from],
+			['to-unit', to],
+		] as const) {
+			const select = $<HTMLSelectElement>(id);
+			select.replaceChildren(
+				...q.units.map((unit) => {
+					const o = document.createElement('option');
+					o.value = unit.id;
+					o.textContent = unit.label;
+					return o;
+				}),
+			);
+			select.value = chosen;
+		}
+	}
+
+	/** Which side was typed in last: the other one follows. */
+	let source: 'from' | 'to' = 'from';
+
+	function update(): void {
+		const q = val('quantity');
+		const [src, dst] = source === 'from' ? ['from', 'to'] : ['to', 'from'];
+		const n = attempt(() => parseNumber(val(`${src}-value`)), 'unit-error');
+		const dl = $('all');
+		dl.replaceChildren();
+		if (n === undefined) {
+			setVal(`${dst}-value`, '');
+			return;
+		}
+		setVal(
+			`${dst}-value`,
+			formatNumber(convert(n, q, val(`${src}-unit`), val(`${dst}-unit`))).replace(/,/g, ''),
+		);
+		// Every other unit at a glance.
+		const from = val('from-unit');
+		const fromValue = source === 'from' ? n : convert(n, q, val('to-unit'), from);
+		for (const unit of quantity(q).units) {
+			if (unit.id === from) continue;
+			const dt = document.createElement('dt');
+			dt.textContent = unit.label;
+			const dd = document.createElement('dd');
+			dd.textContent = formatNumber(convert(fromValue, q, from, unit.id));
+			dl.append(dt, dd);
+		}
+	}
+
+	on('quantity', 'change', () => {
+		fillUnits();
+		source = 'from';
+		update();
+	});
+	on('from-value', 'input', () => {
+		source = 'from';
+		update();
+	});
+	on('to-value', 'input', () => {
+		source = 'to';
+		update();
+	});
+	for (const id of ['from-unit', 'to-unit']) on(id, 'change', update);
+	on('swap', 'click', () => {
+		const f = val('from-unit');
+		setVal('from-unit', val('to-unit'));
+		setVal('to-unit', f);
+		source = 'from';
+		update();
+	});
+
+	persist('unit-convert', ['quantity', 'pmode']);
+	fillUnits();
+	update();
+
+	live(['pmode', 'pa', 'pb'], () => {
+		const r = attempt(
+			() => percent(val('pmode') as PercentMode, parseNumber(val('pa')), parseNumber(val('pb'))),
+			'percent-error',
+		);
+		const pct = val('pmode') === 'is-what' || val('pmode') === 'change';
+		setVal('presult', r ? `${formatNumber(r.value)}${pct ? '%' : ''}` : '');
+		setVal('psentence', r?.sentence ?? '');
+	});
+</script>

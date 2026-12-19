@@ -5,7 +5,8 @@ export default defineTool({
 	description:
 		'Encrypt and decrypt files of any size with a passphrase or public keys, in the open age format — on your device.',
 	icon: 'file-lock',
-	category: 'crypto',
+	category: 'productivity',
+	also: ['security'],
 	accepts: ['*/*'],
 	multiple: true,
 	keywords: [

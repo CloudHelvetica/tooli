@@ -1,0 +1,66 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import { TARGETS } from './logic';
+
+const sample = `curl 'https://api.example.com/v1/items' \\
+  -H 'Authorization: Bearer YOUR_TOKEN' \\
+  -H 'Content-Type: application/json' \\
+  --data-raw '{"name":"Widget","price":9.5}'`;
+---
+
+<div class="tool-stack">
+	<div class="tool-split">
+		<TextArea id="input" label="curl command" rows={12} value={sample} paste clear />
+		<div class="tool-stack">
+			<TextArea id="output" label="Code" rows={12} readonly copy />
+		</div>
+	</div>
+	<div class="tool-row items-end">
+		<Select
+			id="target"
+			label="Language"
+			value="fetch"
+			options={Object.entries(TARGETS).map(([value, t]) => ({ value, label: t.label }))}
+			class="w-56"
+		/>
+		<Button id="save" icon="download">
+			Download
+		</Button>
+	</div>
+	<Notice />
+	<ul id="notes" class="list-disc space-y-1 pl-5 text-sm text-muted"></ul>
+	<p class="text-xs text-muted">
+		Tip: in your browser's developer tools, right-click a request in the Network tab and choose Copy → Copy as
+		cURL (bash). Tokens you paste stay on this page and aren't saved.
+	</p>
+</div>
+
+<script>
+	import { $, attempt, download, live, on, persist, setVal, val } from '~/lib/dom';
+	import { parseCurl, TARGETS, type Target } from './logic';
+
+	persist('curl-convert', ['target']);
+	live(
+		['input', 'target'],
+		() => {
+			const target = TARGETS[val('target') as Target];
+			const req = attempt(() => parseCurl(val('input')));
+			setVal('output', req ? target.render(req) : '');
+			$('notes').replaceChildren(
+				...(req?.notes ?? []).map((n) => {
+					const li = document.createElement('li');
+					li.textContent = n;
+					return li;
+				}),
+			);
+		},
+		{ debounce: 100 },
+	);
+	on('save', 'click', () => {
+		const t = TARGETS[val('target') as Target];
+		if (val('output')) download(`request.${t.ext}`, val('output'));
+	});
+</script>

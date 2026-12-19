@@ -20,7 +20,10 @@ const { tool } = Astro.props;
 		<Icon name={tool.icon} class="size-5" />
 	</span>
 	<span class="min-w-0">
-		<span class="block font-semibold leading-tight">{tool.title}</span>
+		<span class="block font-semibold leading-tight">
+			{tool.title}
+			{tool.labs && <span class="chip ml-1 px-1.5! py-0! align-middle text-[0.65rem]">Labs</span>}
+		</span>
 		<span class="mt-1 block text-sm text-muted line-clamp-2">{tool.description}</span>
 	</span>
 </a>

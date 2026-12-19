@@ -16,6 +16,8 @@ import { SAMPLE } from './logic';
 			options={[
 				{ value: 'schema', label: 'JSON Schema' },
 				{ value: 'typescript', label: 'TypeScript' },
+				{ value: 'zod', label: 'Zod' },
+				{ value: 'go', label: 'Go structs' },
 			]}
 		/>
 		<Input id="root-name" label="Root name" value="Root" placeholder="Root" maxlength={60} class="w-40" />
@@ -64,16 +66,22 @@ import { SAMPLE } from './logic';
 	import { $, attempt, checked, download, live, on, persist, setVal, val } from '~/lib/dom';
 	import { inferFromText, type Inferred } from './logic';
 
-	const typescript = () => val('output-kind') === 'typescript';
+	type Kind = 'schema' | 'typescript' | 'zod' | 'go';
+	const KINDS: Record<Kind, { label: string; file: string; mime: string }> = {
+		schema: { label: 'JSON Schema', file: 'schema.json', mime: 'application/schema+json' },
+		typescript: { label: 'TypeScript', file: 'types.ts', mime: 'text/plain' },
+		zod: { label: 'Zod', file: 'schema.ts', mime: 'text/plain' },
+		go: { label: 'Go', file: 'types.go', mime: 'text/plain' },
+	};
+	const kind = (): Kind => (val('output-kind') in KINDS ? (val('output-kind') as Kind) : 'schema');
+	const typescript = () => kind() === 'typescript';
 	let result: Inferred | undefined;
 
 	function syncKind() {
 		$<HTMLSelectElement>('declaration').disabled = !typescript();
-		$<HTMLInputElement>('readonly').disabled = !typescript();
+		$<HTMLInputElement>('readonly').disabled = kind() !== 'typescript' && kind() !== 'zod';
 		$<HTMLInputElement>('formats').disabled = typescript();
-		$<HTMLTextAreaElement>('output').labels?.[0]?.replaceChildren(
-			typescript() ? 'TypeScript' : 'JSON Schema',
-		);
+		$<HTMLTextAreaElement>('output').labels?.[0]?.replaceChildren(KINDS[kind()].label);
 	}
 
 	persist('json-schema', ['output-kind', 'declaration', 'inline', 'readonly', 'enums', 'formats']);
@@ -81,8 +89,8 @@ import { SAMPLE } from './logic';
 	on('output-kind', 'change', syncKind);
 	on('save', 'click', () => {
 		if (!result) return;
-		if (typescript()) download('types.ts', result.typescript, 'text/plain');
-		else download('schema.json', result.schema, 'application/schema+json');
+		const k = KINDS[kind()];
+		download(k.file, result[kind()], k.mime);
 	});
 	live(
 		['input', 'output-kind', 'root-name', 'declaration', 'inline', 'readonly', 'enums', 'formats'],
@@ -97,11 +105,11 @@ import { SAMPLE } from './logic';
 					formats: checked('formats'),
 				}),
 			);
-			setVal('output', result ? (typescript() ? result.typescript : result.schema) : '');
+			setVal('output', result ? result[kind()] : '');
 			const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 			const parts = result ? [plural(result.samples, 'sample')] : [];
 			if (result && typescript()) parts.push(plural(result.types, 'type'));
-			if (result?.definitions && !typescript())
+			if (result?.definitions && kind() === 'schema')
 				parts.push(`${plural(result.definitions, 'definition')} in $defs`);
 			setVal('summary', parts.join(' · '));
 		},

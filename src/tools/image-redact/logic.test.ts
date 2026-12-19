@@ -8,11 +8,16 @@ import {
 	History,
 	moveRect,
 	nudge,
+	orientRect,
+	orientSize,
+	orientState,
+	orientTransform,
 	outputArea,
 	outputName,
 	pixelBlock,
 	rectFromPoints,
 	resizeRect,
+	type EditState,
 } from './logic';
 
 const bounds = { width: 200, height: 100 };
@@ -131,5 +136,39 @@ describe('History', () => {
 		expect(h.canRedo).toBe(false);
 		expect(h.current).toBe(5);
 		expect(h.undo()).toBe(1);
+	});
+});
+
+describe('orientation', () => {
+	const size = { width: 100, height: 50 };
+	const r = { x: 10, y: 5, w: 20, h: 8 };
+	const apply = (t: number[], x: number, y: number) => [
+		t[0]! * x + t[2]! * y + t[4]!,
+		t[1]! * x + t[3]! * y + t[5]!,
+	];
+	for (const op of ['left', 'right', 'flip-h', 'flip-v'] as const) {
+		it(`moves rectangles with the pixels (${op})`, () => {
+			const moved = orientRect(r, size, op);
+			const t = orientTransform(size, op);
+			// The rectangle's corners, transformed like the pixels, span the moved rectangle.
+			const corners = [apply(t, r.x, r.y), apply(t, r.x + r.w, r.y + r.h)];
+			expect(Math.min(corners[0]![0]!, corners[1]![0]!)).toBe(moved.x);
+			expect(Math.min(corners[0]![1]!, corners[1]![1]!)).toBe(moved.y);
+			expect(Math.abs(corners[0]![0]! - corners[1]![0]!)).toBe(moved.w);
+			expect(Math.abs(corners[0]![1]! - corners[1]![1]!)).toBe(moved.h);
+			const out = orientSize(size, op);
+			expect(moved.x + moved.w).toBeLessThanOrEqual(out.width);
+			expect(moved.y + moved.h).toBeLessThanOrEqual(out.height);
+		});
+	}
+	it('undoes a turn with the opposite turn, and maps history', () => {
+		const right = orientRect(r, size, 'right');
+		expect(orientRect(right, orientSize(size, 'right'), 'left')).toEqual(r);
+		const h = new History<EditState>({ crop: r, regions: [] });
+		h.push({ crop: null, regions: [{ id: 1, effect: 'box', rect: r, color: '#000' }] });
+		h.map((s) => orientState(s, size, 'flip-h'));
+		expect(h.current.regions[0]!.rect.x).toBe(70);
+		h.undo();
+		expect(h.current.crop!.x).toBe(70);
 	});
 });

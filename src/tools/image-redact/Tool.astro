@@ -45,6 +45,40 @@ const pressed =
 					<option value="#808080">Grey</option>
 				</select>
 			</label>
+			<div class="flex gap-1" role="group" aria-label="Turn or mirror the image">
+				<Button
+					data-orient="left"
+					variant="ghost"
+					icon="rotate-ccw-square"
+					class="btn-icon"
+					title="Rotate left"
+					aria-label="Rotate left"
+				/>
+				<Button
+					data-orient="right"
+					variant="ghost"
+					icon="rotate-cw-square"
+					class="btn-icon"
+					title="Rotate right"
+					aria-label="Rotate right"
+				/>
+				<Button
+					data-orient="flip-h"
+					variant="ghost"
+					icon="flip-horizontal-2"
+					class="btn-icon"
+					title="Flip horizontally"
+					aria-label="Flip horizontally"
+				/>
+				<Button
+					data-orient="flip-v"
+					variant="ghost"
+					icon="flip-vertical-2"
+					class="btn-icon"
+					title="Flip vertically"
+					aria-label="Flip vertically"
+				/>
+			</div>
 			<span class="flex-1"></span>
 			<Button id="add" variant="ghost" icon="plus" title="Add an area in the middle (keyboard: Enter)">
 				Add area
@@ -178,6 +212,9 @@ const pressed =
 		hitHandle,
 		moveRect,
 		nudge,
+		orientSize,
+		orientState,
+		orientTransform,
 		outputArea,
 		outputName,
 		pixelBlock,
@@ -186,6 +223,7 @@ const pressed =
 		type EditState,
 		type Effect,
 		type Handle,
+		type Orientation,
 		type Point,
 		type Rect,
 		type Region,
@@ -813,6 +851,33 @@ const pressed =
 		sync();
 		canvas.focus({ preventScroll: true });
 	}
+
+	/** Turn or mirror the image itself; areas already drawn (and in undo history) move with it. */
+	async function orient(op: Orientation): Promise<void> {
+		if (!image) return;
+		if (live) commit(live);
+		drag = null;
+		const size = orientSize(image.size, op);
+		const turned = document.createElement('canvas');
+		turned.width = size.width;
+		turned.height = size.height;
+		const c = turned.getContext('2d')!;
+		c.setTransform(...orientTransform(image.size, op));
+		c.drawImage(image.bitmap, 0, 0);
+		const bitmap = await createImageBitmap(turned);
+		const before = image.size;
+		history.map((s) => orientState(s, before, op));
+		image.bitmap.close();
+		image = { ...image, bitmap, size };
+		working.width = size.width;
+		working.height = size.height;
+		workingKey = '';
+		hideNext();
+		layout();
+		sync();
+	}
+	for (const button of document.querySelectorAll<HTMLButtonElement>('[data-orient]'))
+		button.addEventListener('click', () => void orient(button.dataset.orient as Orientation));
 
 	persist('image-redact', ['format', 'quality', 'color']);
 	onFiles('drop', (files) => void load(files));

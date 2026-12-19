@@ -5,6 +5,6 @@ export default defineTool({
 	description:
 		'Count characters, words, sentences, paragraphs, lines and bytes, with an estimated reading time.',
 	icon: 'letter-text',
-	category: 'text',
+	category: 'documents',
 	keywords: ['word count', 'character count', 'counter', 'length', 'reading time', 'bytes', 'wc'],
 });
