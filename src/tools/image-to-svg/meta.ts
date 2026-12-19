@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Trace a logo, icon, sketch or drawing into a scalable SVG vector, in colour or black and white, on your device.',
 	icon: 'pen-tool',
-	category: 'files',
+	category: 'images',
 	accepts: [
 		'image/png',
 		'image/jpeg',

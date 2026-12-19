@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Read QR codes and barcodes with your camera or from a screenshot or photo, and see what they hold — links, Wi-Fi logins, contacts — before you open them.',
 	icon: 'scan-line',
-	category: 'files',
+	category: 'productivity',
 	keywords: [
 		'qr',
 		'qr code',

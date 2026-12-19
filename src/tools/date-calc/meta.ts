@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Count the days, weeks, months and working days between two dates, or add and subtract days, working days, months and years.',
 	icon: 'calendar-range',
-	category: 'time',
+	category: 'productivity',
 	keywords: [
 		'days between',
 		'date difference',

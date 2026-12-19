@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Combine photos and screenshots side by side, stacked or in a grid, with spacing, rounded corners and a background colour — then save one image.',
 	icon: 'layout-grid',
-	category: 'files',
+	category: 'images',
 	keywords: [
 		'collage',
 		'combine images',

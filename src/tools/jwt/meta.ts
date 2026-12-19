@@ -5,7 +5,8 @@ export default defineTool({
 	description:
 		'Decode a JSON Web Token to inspect its header, claims and expiry, and verify its signature with a secret, public key, certificate or JWKS.',
 	icon: 'key-round',
-	category: 'crypto',
+	category: 'encoding',
+	also: ['security'],
 	keywords: [
 		'json web token',
 		'jws',

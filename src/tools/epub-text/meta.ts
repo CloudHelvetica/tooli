@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Turn an e-book (EPUB) into clean Markdown or plain text, chapter by chapter, with its title and author — to read, search, quote or print.',
 	icon: 'book-open-text',
-	category: 'text',
+	category: 'documents',
 	accepts: ['application/epub+zip', '.epub'],
 	keywords: [
 		'epub',

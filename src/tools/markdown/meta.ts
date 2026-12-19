@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Write Markdown and see the rendered result live, with GitHub-flavoured tables and task lists.',
 	icon: 'file-text',
-	category: 'text',
+	category: 'documents',
 	keywords: ['md', 'gfm', 'render', 'html', 'readme', 'preview', 'commonmark'],
 	credits: [
 		{ name: 'marked', url: 'https://github.com/markedjs/marked' },

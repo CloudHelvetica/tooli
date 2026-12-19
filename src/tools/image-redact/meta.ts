@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Crop, rotate and flip screenshots and photos, and black out names, emails or faces before you share them — the saved image keeps no metadata.',
 	icon: 'square-dashed-mouse-pointer',
-	category: 'files',
+	category: 'images',
 	accepts: ['image/*', '.heic', '.heif'],
 	keywords: [
 		'redact',

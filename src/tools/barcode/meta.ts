@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Make EAN-13, UPC-A, EAN-8, Code 128 and Code 39 barcodes for products, labels and stock, with check digits worked out for you. Download as SVG or PNG.',
 	icon: 'barcode',
-	category: 'generators',
+	category: 'productivity',
 	keywords: [
 		'barcode',
 		'ean',

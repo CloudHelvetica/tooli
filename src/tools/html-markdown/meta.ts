@@ -6,6 +6,7 @@ export default defineTool({
 		'Convert HTML, or rich text copied from a web page or document, to clean Markdown, and Markdown back to HTML.',
 	icon: 'file-code',
 	category: 'data',
+	also: ['documents'],
 	keywords: [
 		'html to markdown',
 		'markdown to html',

@@ -5,7 +5,8 @@ export default defineTool({
 	description:
 		'Read the text in scans, photos and screenshots, and make scanned PDFs searchable — with text recognition that runs on your device.',
 	icon: 'scan-text',
-	category: 'pdf',
+	category: 'documents',
+	also: ['pdf'],
 	accepts: ['image/*', '.heic', '.heif', 'application/pdf', '.pdf'],
 	multiple: true,
 	keywords: [

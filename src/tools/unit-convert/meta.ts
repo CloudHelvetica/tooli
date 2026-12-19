@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Convert length, weight, temperature, volume, area, speed, data and more, and work out percentages, changes and discounts.',
 	icon: 'ruler',
-	category: 'data',
+	category: 'productivity',
 	keywords: [
 		'unit converter',
 		'convert units',

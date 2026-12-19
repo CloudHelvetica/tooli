@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Enlarge a photo or picture 2× or 4× with AI that adds sharp detail instead of blur — on your device, without uploading it.',
 	icon: 'scaling',
-	category: 'files',
+	category: 'images',
 	accepts: ['image/*', '.heic', '.heif'],
 	keywords: [
 		'upscale',

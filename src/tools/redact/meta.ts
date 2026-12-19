@@ -5,7 +5,8 @@ export default defineTool({
 	description:
 		'Swap API keys, passwords, emails, phone numbers and other private details for placeholders before you paste into an AI chat, then put them back into the reply.',
 	icon: 'venetian-mask',
-	category: 'crypto',
+	category: 'security',
+	also: ['documents'],
 	keywords: [
 		'redact',
 		'anonymize',

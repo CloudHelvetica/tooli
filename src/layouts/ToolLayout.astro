@@ -1,8 +1,8 @@
 ---
 import Icon from '~/components/Icon.astro';
 import Base from '~/layouts/Base.astro';
-import { toolsByCategory } from '~/lib/registry';
-import { CATEGORIES, type Tool } from '~/lib/tool';
+import { sectionOf, sections, toolsByCategory } from '~/lib/registry';
+import { CATEGORIES, SECTIONS, type Tool } from '~/lib/tool';
 import { url } from '~/lib/url';
 
 interface Props {
@@ -13,6 +13,7 @@ const { tool } = Astro.props;
 const related = toolsByCategory
 	.find((c) => c.id === tool.category)!
 	.tools.filter((t) => t.slug !== tool.slug);
+const section = SECTIONS[sectionOf(tool)];
 ---
 
 <Base title={tool.title} description={tool.description}>
@@ -22,23 +23,31 @@ const related = toolsByCategory
 			aria-label="All tools"
 			class="hidden lg:block w-56 shrink-0 sticky top-14 h-[calc(100dvh-3.5rem)] overflow-y-auto py-6 pr-2 text-sm"
 		>
-			{toolsByCategory.map((category) => (
-				<div class="mb-5">
-					<p class="label mb-1.5 px-2 uppercase">{category.label}</p>
-					<ul>
-						{category.tools.map((t) => (
-							<li>
-								<a
-									href={url(t.slug)}
-									aria-current={t.slug === tool.slug ? 'page' : undefined}
-									class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-muted hover:bg-surface-2 hover:text-fg aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent aria-[current=page]:font-semibold"
-								>
-									<Icon name={t.icon} class="size-4 shrink-0" />
-									<span class="truncate">{t.title}</span>
-								</a>
-							</li>
-						))}
-					</ul>
+			{sections.map((s) => (
+				<div class="mb-6">
+					<p class="mb-3 flex items-center gap-1.5 border-b border-line px-2 pb-1.5 font-semibold">
+						<Icon name={s.icon} class="size-4 text-accent" />
+						{s.label}
+					</p>
+					{s.categories.map((category) => (
+						<div class="mb-5">
+							<p class="label mb-1.5 px-2 uppercase">{category.label}</p>
+							<ul>
+								{category.own.map((t) => (
+									<li>
+										<a
+											href={url(t.slug)}
+											aria-current={t.slug === tool.slug ? 'page' : undefined}
+											class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-muted hover:bg-surface-2 hover:text-fg aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent aria-[current=page]:font-semibold"
+										>
+											<Icon name={t.icon} class="size-4 shrink-0" />
+											<span class="truncate">{t.title}</span>
+										</a>
+									</li>
+								))}
+							</ul>
+						</div>
+					))}
 				</div>
 			))}
 		</nav>
@@ -54,11 +63,18 @@ const related = toolsByCategory
 							Tools
 						</a>{' '}
 						/{' '}
-						<a href={`${url('/')}#${tool.category}`} class="hover:text-fg">
+						<a href={url(section.path)} class="hover:text-fg">
+							{section.label}
+						</a>{' '}
+						/{' '}
+						<a href={`${url(section.path)}#${tool.category}`} class="hover:text-fg">
 							{CATEGORIES[tool.category].label}
 						</a>
 					</p>
-					<h1 class="text-2xl font-bold tracking-tight">{tool.title}</h1>
+					<h1 class="text-2xl font-bold tracking-tight">
+						{tool.title}
+						{tool.labs && <span class="chip ml-2 align-middle text-xs">Labs</span>}
+					</h1>
 					<p class="mt-1 text-muted">{tool.description}</p>
 				</div>
 				<button
@@ -106,8 +122,11 @@ const related = toolsByCategory
 							</li>
 						))}
 					</ul>
-					<a href={url('/')} class="mt-4 inline-block text-sm text-accent underline underline-offset-4">
-						All tools
+					<a
+						href={url(section.path)}
+						class="mt-4 inline-block text-sm text-accent underline underline-offset-4"
+					>
+						All {section.label.toLowerCase()} tools
 					</a>
 				</section>
 			)}

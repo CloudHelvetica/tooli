@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Put a screenshot on a gradient background with padding, rounded corners, a shadow and an optional window frame — ready for slides, docs or social posts.',
 	icon: 'frame',
-	category: 'files',
+	category: 'images',
 	accepts: [
 		'image/png',
 		'image/jpeg',
