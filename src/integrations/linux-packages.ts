@@ -318,7 +318,13 @@ async function build(root: string, log: (message: string) => void): Promise<Linu
 	}
 
 	const size = Object.values(files).reduce((sum, file) => sum + file.size, 0);
-	log(`${Object.keys(files).length} Alpine packages for the Linux sandbox (${Math.round(size / 1e6)} MB)`);
+	const largest = packages
+		.toSorted((a, b) => b.size - a.size)
+		.slice(0, 12)
+		.map((entry) => `${entry.name} ${Math.round(entry.size / 1e6)} MB`);
+	log(
+		`${Object.keys(files).length} Alpine packages for the Linux sandbox (${Math.round(size / 1e6)} MB); largest: ${largest.join(', ')}`,
+	);
 	return {
 		path: `vendor/linux-packages/${id}/`,
 		available: PACKAGES.filter((name) => !missing.includes(name)),
