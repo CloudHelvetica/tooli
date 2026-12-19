@@ -4,8 +4,9 @@
 #   FILE  size mode path    write a file (mode is octal, e.g. 644)
 #   UNTAR size -    folder  replace a folder with the contents of a tar
 #   SIZE  0    -    COLSxROWS   the browser terminal was resized
+#   TIME  0    -    SECONDS     set the clock (after the page resumes a saved machine)
 # Each FILE and UNTAR gets a reply line, "OK path" or "ERR path: reason". `download` sends
-# files the other way. Writers hold /run/tooli/channel.lock so messages never interleave.
+# files the other way, and `get` asks the page for things (see /usr/lib/tooli/get). Writers hold /run/tooli/channel.lock so messages never interleave.
 exec 3<>/dev/hvc1 || exit 1
 stty raw -echo <&3
 
@@ -61,6 +62,9 @@ while IFS=' ' read -r op size mode path <&3; do
 	SIZE)
 		echo "$path" > /run/tooli/size
 		stty -F /dev/ttyS0 cols "${path%x*}" rows "${path#*x}" 2>/dev/null
+		;;
+	TIME)
+		case $path in '' | *[!0-9]*) ;; *) date -s "@$path" > /dev/null 2>&1 ;; esac
 		;;
 	*)
 		take "$size" > /dev/null

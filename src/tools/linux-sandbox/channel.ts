@@ -2,14 +2,15 @@
  * The page's side of the file channel to the sandbox (the guest side is guest/agent): a byte
  * stream over the emulator's second virtio console. Messages to the guest are one line,
  * "OP SIZE MODE PATH", followed by SIZE bytes; the guest answers "OK path" or "ERR path: why".
- * Downloads come the other way as "SEND SIZE - NAME" and SIZE bytes. Pure: the emulator glue
+ * Downloads come the other way as "SEND SIZE - NAME" and SIZE bytes, and the guest asks the page
+ * to fetch things with "GET TOKEN KIND ARG" (see guest/get). Pure: the emulator glue
  * calls `pull()` when the guest has room and `receive()` with what it sends.
  */
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export type Operation = 'FILE' | 'UNTAR' | 'SIZE';
+export type Operation = 'FILE' | 'UNTAR' | 'SIZE' | 'TIME';
 
 export function header(op: Operation, size: number, mode: string, path: string): Uint8Array {
 	if (/[\r\n]/.test(path)) throw new Error('A path cannot contain line breaks.');
@@ -42,6 +43,11 @@ export interface ChannelEvents {
 	download?: (name: string, data: Uint8Array) => void;
 	/** Progress of an incoming download. */
 	downloadProgress?: (name: string, received: number, total: number) => void;
+	/**
+	 * The guest asked for something (`apk` packages, a URL). The page answers by writing files,
+	 * then `answer(token, error?)`.
+	 */
+	get?: (token: string, kind: string, arg: string) => void;
 }
 
 export class Channel {
@@ -76,6 +82,31 @@ export class Channel {
 		const size = data.reduce((sum, part) => sum + part.length, 0);
 		this.queue([header(op, size, mode, path), ...data], onProgress);
 		return new Promise((resolve, reject) => this.pending.push({ path, resolve, reject }));
+	}
+
+	/** True when nothing is on its way in either direction, so the machine can be saved. */
+	get idle(): boolean {
+		return !this.busy && this.pending.length === 0 && !this.incoming && this.line.length === 0;
+	}
+
+	/** For a machine resumed from a saved state, whose agent said READY before it was saved. */
+	markReady(): void {
+		this.readyResolve();
+	}
+
+	/** Sets the guest's clock (seconds since 1970), e.g. after resuming a saved machine. */
+	setTime(seconds: number): void {
+		this.queue([header('TIME', 0, '-', String(Math.floor(seconds)))]);
+	}
+
+	/**
+	 * Tells the guest a GET is finished: guest/get waits for this file. Queued after the files
+	 * that answer it, and the agent handles messages in order, so they are written first.
+	 */
+	answer(token: string, error?: string): Promise<void> {
+		if (!/^[\w.-]+$/.test(token)) return Promise.reject(new Error(`Bad token ${token}`));
+		const body = error ? `ERR ${error.replace(/[\r\n]+/g, ' ')}\n` : 'OK\n';
+		return this.request('FILE', '644', `/run/tooli/get/${token}`, [encoder.encode(body)]);
 	}
 
 	/** Tells the guest the terminal's size. */
@@ -145,6 +176,11 @@ export class Channel {
 				received: 0,
 			};
 			if (this.incoming.total === 0) this.finishDownload();
+			return;
+		}
+		const get = /^GET (\S+) (\S+) ?(.*)$/.exec(text);
+		if (get) {
+			this.events.get?.(get[1]!, get[2]!, get[3]!);
 			return;
 		}
 		if (text === 'READY') {

@@ -1,0 +1,33 @@
+#!/bin/sh
+# fetch URL [FILE]: downloads a URL through your browser and saves it here.
+if [ $# -eq 0 ] || [ $# -gt 2 ]; then
+	echo "Usage: fetch URL [FILE]" >&2
+	echo "Downloads URL through your browser, which can only read sites that allow it (CORS)," >&2
+	echo "such as raw.githubusercontent.com. The sandbox itself has no network." >&2
+	exit 2
+fi
+url=$1
+case $url in
+http://* | https://*) ;;
+*) url=https://$url ;;
+esac
+case $url in *[[:space:]]*)
+	echo "fetch: the URL can't contain spaces; write them as %20." >&2
+	exit 2
+	;;
+esac
+name=${url%%[?#]*}
+name=${name#*://}
+case $name in */*) name=${name##*/} ;; *) name= ;; esac
+[ -n "$name" ] || name=index.html
+file=${2:-$name}
+[ -d "$file" ] && file=${file%/}/$name
+case $file in /*) ;; *) file=$PWD/$file ;; esac
+case $file in *'
+'*)
+	echo "fetch: the file name can't contain line breaks." >&2
+	exit 2
+	;;
+esac
+/usr/lib/tooli/get url "$url" "$file" || exit 1
+echo "Saved $file ($(stat -c %s "$file") bytes)."

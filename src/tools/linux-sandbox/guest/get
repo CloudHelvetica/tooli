@@ -1,0 +1,21 @@
+#!/bin/sh
+# get KIND ARG...: asks the page to fetch something and waits until it has. The sandbox has no
+# network, so the page fetches with the browser and writes the result in with FILE messages,
+# then writes /run/tooli/get/TOKEN, "OK" or "ERR reason" (Channel.answer in channel.ts).
+#   apk-index        Alpine's package indexes, into /var/lib/tooli/repo/*/x86
+#   apk FILE.apk     one package, into its repository's folder there
+#   url URL PATH     anything the browser may read, saved as PATH
+mkdir -p /run/tooli/get
+token=$$-$(date +%s)-${RANDOM:-0}
+answer=/run/tooli/get/$token
+trap 'rm -f "$answer"; exit 130' INT TERM
+{
+	flock 9
+	printf 'GET %s %s\n' "$token" "$*" > /dev/hvc1
+} 9>/run/tooli/channel.lock
+while [ ! -e "$answer" ]; do sleep 0.1; done
+read -r status reason < "$answer"
+rm -f "$answer"
+[ "$status" = OK ] && exit 0
+echo "${reason:-The page couldn't fetch it.}" >&2
+exit 1
