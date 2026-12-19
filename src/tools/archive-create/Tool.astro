@@ -1,0 +1,186 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import NextTools from '~/components/NextTools.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop id="drop" multiple label="Choose files" hint="or drop files and folders anywhere on this page" />
+
+	<section id="chosen" class="card flex flex-col gap-2 p-4" hidden>
+		<div class="flex items-center justify-between gap-2">
+			<p id="chosen-summary" class="text-sm font-semibold"></p>
+			<Button id="clear" size="sm" variant="ghost" icon="x">
+				Clear
+			</Button>
+		</div>
+		<ul id="chosen-list" class="max-h-48 overflow-auto text-sm text-muted"></ul>
+	</section>
+
+	<div class="tool-row items-end">
+		<Select
+			id="format"
+			label="Format"
+			options={[
+				{ value: '7z', label: '7z (AES-256, smallest)' },
+				{ value: 'zip', label: 'ZIP (AES-256)' },
+			]}
+		/>
+		<Select
+			id="level"
+			label="Compression"
+			value="5"
+			options={[
+				{ value: '0', label: 'None (store)' },
+				{ value: '1', label: 'Fastest' },
+				{ value: '5', label: 'Normal' },
+				{ value: '9', label: 'Ultra (slow)' },
+			]}
+		/>
+		<Input id="name" label="Archive name" value="archive" class="min-w-40" />
+	</div>
+
+	<div class="tool-row items-end">
+		<Input
+			id="password"
+			type="password"
+			label="Password"
+			autocomplete="new-password"
+			class="min-w-56 flex-1"
+		/>
+		<Input
+			id="confirm"
+			type="password"
+			label="Confirm password"
+			autocomplete="new-password"
+			class="min-w-56 flex-1"
+		/>
+	</div>
+	<div class="tool-row">
+		<Toggle id="show" label="Show password" />
+		<Toggle id="names" label="Also hide file names (7z only)" checked />
+	</div>
+	<p id="hint" class="text-sm text-muted"></p>
+
+	<div class="tool-row items-center">
+		<Button id="create" variant="primary" icon="archive">
+			Create archive
+		</Button>
+		<span id="summary" class="text-sm text-muted" aria-live="polite"></span>
+	</div>
+	<Notice />
+	<NextTools />
+
+	<p class="text-xs text-muted">
+		7-Zip (1.7 MB) loads from this site the first time you create an archive. AES-256 is only as strong as the
+		password: use a long one and share it separately from the file. ZIP encryption always leaves file names
+		visible; Windows' built-in ZIP folders can't open AES-encrypted ZIPs, but 7-Zip, macOS Archive Utility
+		(for 7z: Keka or The Unarchiver) and most other tools can.
+	</p>
+</div>
+
+<script>
+	import { $, checked, clearError, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { nextFrame, onFiles } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
+	import { createArchive } from '~/lib/sevenzip/client';
+
+	let files: { path: string; file: File }[] = [];
+	let busy = false;
+
+	const pathOf = (file: File) => file.webkitRelativePath || file.name;
+
+	function showChosen() {
+		$('chosen').hidden = files.length === 0;
+		const total = files.reduce((sum, f) => sum + f.file.size, 0);
+		setVal('chosen-summary', `${files.length} file${files.length === 1 ? '' : 's'} · ${formatBytes(total)}`);
+		$('chosen-list').replaceChildren(
+			...files.slice(0, 200).map(({ path, file }) => {
+				const li = document.createElement('li');
+				li.className = 'truncate';
+				li.textContent = `${path} (${formatBytes(file.size)})`;
+				return li;
+			}),
+		);
+		update();
+	}
+
+	onFiles('drop', (picked) => {
+		hideNext();
+		const known = new Set(files.map((f) => f.path));
+		for (const file of picked) {
+			let path = pathOf(file);
+			for (let n = 2; known.has(path); n++) path = pathOf(file).replace(/(\.[^./]*)?$/, ` (${n})$1`);
+			known.add(path);
+			files.push({ path, file });
+		}
+		showChosen();
+	});
+
+	on('clear', 'click', () => {
+		files = [];
+		hideNext();
+		showChosen();
+	});
+
+	function update() {
+		const password = val('password');
+		const is7z = val('format') === '7z';
+		$<HTMLInputElement>('names').disabled = !is7z;
+		for (const id of ['password', 'confirm'])
+			$<HTMLInputElement>(id).type = checked('show') ? 'text' : 'password';
+		let hint = '';
+		if (!password) hint = 'Without a password the archive is compressed but not encrypted.';
+		else if (password !== val('confirm')) hint = 'The passwords don’t match yet.';
+		else if (password.length < 12) hint = 'Short passwords can be guessed. 12 characters or more is better.';
+		else
+			hint =
+				is7z && checked('names')
+					? 'Contents and file names will be encrypted with AES-256.'
+					: 'Contents will be encrypted with AES-256.';
+		setVal('hint', hint);
+		$<HTMLButtonElement>('create').disabled =
+			busy || files.length === 0 || (password !== '' && password !== val('confirm'));
+	}
+
+	on('create', 'click', async () => {
+		if (busy || !files.length) return;
+		const password = val('password');
+		if (password && password !== val('confirm')) return showError('The passwords don’t match.');
+		busy = true;
+		update();
+		clearError();
+		setVal('summary', 'Packing…');
+		await nextFrame();
+		try {
+			const format = val('format') as '7z' | 'zip';
+			const archive = await createArchive(files, {
+				format,
+				password,
+				encryptNames: checked('names'),
+				level: Number(val('level')),
+			});
+			const name = `${(val('name').trim() || 'archive').replace(/[\\/:*?"<>|]+/g, '-').replace(/\.(7z|zip)$/i, '')}.${format}`;
+			const type = format === '7z' ? 'application/x-7z-compressed' : 'application/zip';
+			const file = new File([archive as Uint8Array<ArrayBuffer>], name, { type });
+			download(name, file, type);
+			const before = files.reduce((sum, f) => sum + f.file.size, 0);
+			setVal('summary', `${name} · ${formatBytes(file.size)} (from ${formatBytes(before)})`);
+			offerNext([file]);
+		} catch (error) {
+			setVal('summary', '');
+			showError(error instanceof Error ? error.message : String(error));
+		} finally {
+			busy = false;
+			update();
+		}
+	});
+
+	persist('archive-create', ['format', 'level', 'names']);
+	live(['password', 'confirm', 'format', 'names', 'show'], update);
+</script>

@@ -1,0 +1,673 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import { CAPTURE_TYPES } from './logic';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept={CAPTURE_TYPES.join(',')}
+		samples={['sample.pcap']}
+		label="Choose a capture"
+		hint="pcap, pcapng and other Wireshark formats: drop it anywhere on this page"
+	/>
+
+	<div id="progress-box" class="card flex flex-col gap-2 p-4" hidden>
+		<p id="status" class="text-sm" aria-live="polite"></p>
+		<progress id="progress" class="h-2 w-full accent-[var(--color-accent)]" max="1"></progress>
+	</div>
+	<Notice />
+
+	<section id="capture" class="flex flex-col gap-3" hidden>
+		<p id="summary" class="text-sm text-muted"></p>
+
+		<form id="filter-form" class="flex flex-wrap items-end gap-2">
+			<div class="flex min-w-64 flex-1 flex-col gap-1.5">
+				<label class="label" for="filter">
+					Display filter
+				</label>
+				<input
+					id="filter"
+					class="input mono"
+					placeholder="e.g. http.request, dns, tcp.port == 443, ip.addr == 10.0.0.1"
+					autocomplete="off"
+					spellcheck="false"
+				/>
+			</div>
+			<Button type="submit" variant="primary" icon="filter">
+				Apply
+			</Button>
+			<Button id="clear-filter" variant="ghost" icon="x">
+				Clear
+			</Button>
+		</form>
+		<p id="filter-hint" class="text-xs text-muted" aria-live="polite"></p>
+
+		<div class="flex gap-1 border-b border-line text-sm" role="tablist">
+			<button
+				type="button"
+				role="tab"
+				data-tab="packets"
+				class="tab border-b-2 px-3 py-1.5"
+				aria-selected="true"
+			>
+				Packets
+			</button>
+			<button
+				type="button"
+				role="tab"
+				data-tab="conversations"
+				class="tab border-b-2 px-3 py-1.5"
+				aria-selected="false"
+			>
+				Conversations
+			</button>
+			<button
+				type="button"
+				role="tab"
+				data-tab="objects"
+				class="tab border-b-2 px-3 py-1.5"
+				aria-selected="false"
+			>
+				Files
+			</button>
+		</div>
+
+		<div data-panel="packets" class="flex flex-col gap-3">
+			<div class="card max-h-[26rem] overflow-auto">
+				<table class="w-max min-w-full border-separate border-spacing-0 text-xs">
+					<thead id="packet-head" class="sticky top-0 bg-surface-2 text-left"></thead>
+					<tbody id="packet-body" class="mono"></tbody>
+				</table>
+			</div>
+			<div class="tool-row items-center text-sm">
+				<Button id="prev" size="sm" variant="ghost" icon="chevron-left">
+					Previous
+				</Button>
+				<span id="page-info" class="text-muted"></span>
+				<Button id="next" size="sm" variant="ghost" icon="chevron-right">
+					Next
+				</Button>
+			</div>
+
+			<section id="detail" class="grid gap-3 lg:grid-cols-2" hidden>
+				<div class="card flex max-h-[28rem] flex-col gap-2 overflow-auto p-3">
+					<div class="flex flex-wrap items-center gap-2">
+						<h2 id="detail-title" class="text-sm font-semibold"></h2>
+						<span id="follow-buttons" class="flex flex-wrap gap-1"></span>
+					</div>
+					<ul id="tree" class="mono text-xs"></ul>
+				</div>
+				<div class="card flex max-h-[28rem] flex-col gap-2 overflow-auto p-3">
+					<select id="source" class="input h-8 self-start text-xs" aria-label="Bytes shown" hidden></select>
+					<pre id="hex" class="mono text-xs leading-5"></pre>
+				</div>
+			</section>
+
+			<section id="follow" class="card flex flex-col gap-2 p-3" hidden>
+				<div class="flex flex-wrap items-center gap-2">
+					<h2 id="follow-title" class="flex-1 text-sm font-semibold"></h2>
+					<Button id="follow-save" size="sm" icon="download">
+						Save
+					</Button>
+					<Button id="follow-close" size="sm" variant="ghost" icon="x" aria-label="Close stream" />
+				</div>
+				<p id="follow-stats" class="text-xs text-muted"></p>
+				<pre
+					id="follow-text"
+					class="mono max-h-[28rem] overflow-auto text-xs whitespace-pre-wrap break-all"
+				></pre>
+			</section>
+		</div>
+
+		<div data-panel="conversations" class="card overflow-x-auto" hidden>
+			<table class="w-full text-left text-sm">
+				<thead class="border-b border-line bg-surface-2 text-xs text-muted">
+					<tr>
+						<th class="px-3 py-2">Protocol</th>
+						<th class="px-3 py-2">Address A</th>
+						<th class="px-3 py-2">Address B</th>
+						<th class="px-3 py-2 text-right">Packets</th>
+						<th class="px-3 py-2 text-right">Bytes</th>
+						<th class="px-3 py-2 text-right">Duration</th>
+						<th class="px-3 py-2"></th>
+					</tr>
+				</thead>
+				<tbody id="conversation-body" class="mono text-xs"></tbody>
+			</table>
+			<p id="conversation-note" class="px-3 py-2 text-sm text-muted" hidden>
+				No TCP or UDP conversations.
+			</p>
+		</div>
+
+		<div data-panel="objects" class="card overflow-x-auto" hidden>
+			<table class="w-full text-left text-sm">
+				<thead class="border-b border-line bg-surface-2 text-xs text-muted">
+					<tr>
+						<th class="px-3 py-2">Protocol</th>
+						<th class="px-3 py-2">Packet</th>
+						<th class="px-3 py-2">Host</th>
+						<th class="px-3 py-2">File</th>
+						<th class="px-3 py-2">Type</th>
+						<th class="px-3 py-2 text-right">Size</th>
+						<th class="px-3 py-2"></th>
+					</tr>
+				</thead>
+				<tbody id="object-body" class="text-xs"></tbody>
+			</table>
+			<p id="object-note" class="px-3 py-2 text-sm text-muted" hidden>
+				No files found. Files sent over unencrypted HTTP, SMB, FTP, TFTP, email (IMF) and DICOM can be
+				extracted.
+			</p>
+		</div>
+	</section>
+
+	<p class="text-xs text-muted">
+		Wireshark's dissectors (21.5 MB) load from this site the first time you open a capture, then work offline.
+		The capture is read in this tab and never uploaded. Encrypted traffic (TLS, QUIC) shows its handshake but
+		not its contents.
+	</p>
+</div>
+
+<style>
+	.tab {
+		border-color: transparent;
+		color: var(--color-muted);
+	}
+	.tab[aria-selected='true'] {
+		border-color: var(--color-accent);
+		color: var(--color-fg);
+		font-weight: 600;
+	}
+	:global(#hex .hl) {
+		background: var(--color-accent-soft);
+		color: var(--color-accent);
+	}
+	:global(#packet-body tr.selected td) {
+		outline: 2px solid var(--color-accent);
+		outline-offset: -2px;
+	}
+</style>
+
+<script>
+	import { $, clearError, download, on, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes } from '~/lib/files';
+	import { url } from '~/lib/url';
+	import {
+		andFilter,
+		cssColor,
+		formatDuration,
+		fromBase64,
+		hexLines,
+		payloadText,
+		type TreeNode,
+	} from './logic';
+	import type { Conversation, ExportObject, FrameDetail, FrameRow, Message, Request } from './worker';
+
+	const PAGE = 500;
+	let worker: Worker | null = null;
+	let ready: Promise<void> | null = null;
+	let nextId = 1;
+	const pending = new Map<
+		number,
+		{
+			resolve: (v: unknown) => void;
+			reject: (e: Error) => void;
+			progress?: (p: { loaded: number; total: number }) => void;
+		}
+	>();
+
+	type Body = Request extends infer R ? (R extends Request ? Omit<R, 'id'> : never) : never;
+
+	function call<T>(body: Body, progress?: (p: { loaded: number; total: number }) => void): Promise<T> {
+		worker ??= start();
+		const id = nextId++;
+		return new Promise<T>((resolve, reject) => {
+			pending.set(id, { resolve: resolve as (v: unknown) => void, reject, progress });
+			worker!.postMessage({ ...body, id });
+		});
+	}
+
+	function start(): Worker {
+		const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+		w.addEventListener('message', (event: MessageEvent<Message>) => {
+			const message = event.data;
+			const waiting = pending.get(message.id);
+			if (!waiting) return;
+			if ('progress' in message) return waiting.progress?.(message.progress);
+			pending.delete(message.id);
+			if (message.ok) waiting.resolve(message.result);
+			else waiting.reject(new Error(message.error));
+		});
+		w.addEventListener('error', (event) => {
+			event.preventDefault();
+			for (const waiting of pending.values())
+				waiting.reject(
+					new Error('The dissector stopped: the capture may be too large for this browser tab.'),
+				);
+			pending.clear();
+			worker?.terminate();
+			worker = null;
+			ready = null;
+		});
+		return w;
+	}
+
+	function progress(text: string, value?: number) {
+		$('progress-box').hidden = !text;
+		setVal('status', text);
+		const bar = $<HTMLProgressElement>('progress');
+		if (value === undefined) bar.removeAttribute('value');
+		else bar.value = value;
+	}
+
+	function load(): Promise<void> {
+		ready ??= call<void>({ type: 'init', base: url('/vendor/wiregasm') }, ({ loaded, total }) =>
+			progress(
+				`Downloading Wireshark’s dissectors: ${formatBytes(loaded)}${total ? ` of ${formatBytes(total)}` : ''} (first time only)`,
+				total ? loaded / total : undefined,
+			),
+		).catch((error) => {
+			ready = null;
+			throw error;
+		});
+		return ready;
+	}
+
+	// ---- State
+	let columns: string[] = [];
+	let filter = '';
+	let skip = 0;
+	let matched = 0;
+	let fileName = 'capture';
+	let selected: number | null = null;
+	let detail: FrameDetail | null = null;
+	let followText = '';
+	let busy = false;
+
+	async function guard(task: () => Promise<void>) {
+		if (busy) return;
+		busy = true;
+		clearError();
+		try {
+			await task();
+		} catch (error) {
+			showError(error instanceof Error ? error.message : String(error));
+		} finally {
+			busy = false;
+			progress('');
+		}
+	}
+
+	onFiles('drop', ([file]) =>
+		guard(async () => {
+			progress('Loading Wireshark’s dissectors…');
+			await load();
+			progress(`Reading ${file.name}…`);
+			await nextFrame();
+			const result = await call<{
+				summary: { file_type: string; packet_count: number; elapsed_time: number; file_encap_type: string };
+				columns: string[];
+			}>({
+				type: 'load',
+				name: file.name,
+				data: await readBytes(file),
+			});
+			fileName = file.name.replace(/\.[^.]+$/, '');
+			columns = result.columns;
+			const s = result.summary;
+			setVal(
+				'summary',
+				`${file.name} · ${s.packet_count.toLocaleString()} packets · ${formatDuration(s.elapsed_time)} · ${s.file_type}${s.file_encap_type ? ` (${s.file_encap_type})` : ''} · ${formatBytes(file.size)}`,
+			);
+			$('capture').hidden = false;
+			setVal('filter', '');
+			filter = '';
+			skip = 0;
+			closeDetail();
+			showTab('packets');
+			await renderFrames();
+		}),
+	);
+
+	// ---- Packet list
+	async function renderFrames() {
+		const result = await call<{ matched: number; rows: FrameRow[] }>({
+			type: 'frames',
+			filter,
+			skip,
+			limit: PAGE,
+		});
+		matched = result.matched;
+		const head = document.createElement('tr');
+		for (const name of columns) {
+			const th = document.createElement('th');
+			th.className = 'border-b border-line px-2 py-1.5 font-semibold whitespace-nowrap';
+			th.textContent = name;
+			head.append(th);
+		}
+		$('packet-head').replaceChildren(head);
+		$('packet-body').replaceChildren(
+			...result.rows.map((row) => {
+				const tr = document.createElement('tr');
+				tr.className = 'cursor-pointer';
+				tr.dataset.number = String(row.number);
+				tr.tabIndex = 0;
+				tr.style.background = cssColor(row.bg);
+				tr.style.color = cssColor(row.fg);
+				if (row.number === selected) tr.classList.add('selected');
+				row.columns.forEach((text, i) => {
+					const td = document.createElement('td');
+					td.className = `px-2 py-0.5 whitespace-nowrap ${i === row.columns.length - 1 ? 'max-w-[40rem] truncate' : ''}`;
+					td.textContent = text;
+					tr.append(td);
+				});
+				return tr;
+			}),
+		);
+		const first = matched ? skip + 1 : 0;
+		setVal(
+			'page-info',
+			`${first.toLocaleString()}–${Math.min(skip + PAGE, matched).toLocaleString()} of ${matched.toLocaleString()}${filter ? ' matching' : ''}`,
+		);
+		$<HTMLButtonElement>('prev').disabled = skip === 0;
+		$<HTMLButtonElement>('next').disabled = skip + PAGE >= matched;
+	}
+
+	function selectRow(tr: HTMLElement | null) {
+		if (!tr?.dataset.number) return;
+		for (const row of $('packet-body').querySelectorAll('tr.selected')) row.classList.remove('selected');
+		tr.classList.add('selected');
+		void guard(() => showFrame(Number(tr.dataset.number)));
+	}
+
+	on('packet-body', 'click', (event) => selectRow((event.target as HTMLElement).closest('tr')));
+	on('packet-body', 'keydown', (event) => {
+		const tr = (event.target as HTMLElement).closest('tr');
+		if (!tr) return;
+		if (event.key === 'Enter') selectRow(tr);
+		const to =
+			event.key === 'ArrowDown'
+				? tr.nextElementSibling
+				: event.key === 'ArrowUp'
+					? tr.previousElementSibling
+					: null;
+		if (to instanceof HTMLElement) {
+			event.preventDefault();
+			to.focus();
+			selectRow(to);
+		}
+	});
+	on('prev', 'click', () => guard(async () => ((skip = Math.max(0, skip - PAGE)), await renderFrames())));
+	on('next', 'click', () => guard(async () => ((skip += PAGE), await renderFrames())));
+
+	// ---- Filter
+	on('filter-form', 'submit', (event) => {
+		event.preventDefault();
+		void applyFilter(val('filter'));
+	});
+	on('clear-filter', 'click', () => {
+		setVal('filter', '');
+		void applyFilter('');
+	});
+
+	function applyFilter(text: string) {
+		return guard(async () => {
+			const check = await call<{ ok: boolean; error: string }>({ type: 'check', filter: text.trim() });
+			if (text.trim() && !check.ok) {
+				setVal('filter-hint', `Invalid filter: ${check.error}`);
+				$('filter-hint').classList.add('text-danger');
+				return;
+			}
+			$('filter-hint').classList.remove('text-danger');
+			setVal('filter-hint', '');
+			filter = text.trim();
+			skip = 0;
+			showTab('packets');
+			await renderFrames();
+		});
+	}
+
+	// ---- Packet detail
+	function closeDetail() {
+		selected = null;
+		detail = null;
+		$('detail').hidden = true;
+		$('follow').hidden = true;
+	}
+
+	async function showFrame(number: number) {
+		selected = number;
+		detail = await call<FrameDetail>({ type: 'frame', number });
+		$('detail').hidden = false;
+		setVal('detail-title', `Packet ${number}`);
+		$('tree').replaceChildren(...detail.tree.map(treeItem));
+		const source = $<HTMLSelectElement>('source');
+		source.replaceChildren(
+			...detail.sources.map((s, i) => {
+				const option = document.createElement('option');
+				option.value = String(i);
+				option.textContent = s.name;
+				return option;
+			}),
+		);
+		source.hidden = detail.sources.length < 2;
+		renderHex(0);
+		$('follow-buttons').replaceChildren(
+			...detail.follow.map(([proto, streamFilter]) => {
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.className = 'btn btn-sm';
+				button.textContent = `Follow ${proto} stream`;
+				button.addEventListener('click', () => void guard(() => follow(proto, streamFilter)));
+				return button;
+			}),
+		);
+	}
+
+	function treeItem(node: TreeNode): HTMLLIElement {
+		const li = document.createElement('li');
+		const label = document.createElement('span');
+		label.className = 'cursor-pointer rounded px-0.5 hover:bg-surface-2';
+		label.textContent = node.label;
+		label.title = node.filter ? `${node.filter} (double-click to filter)` : '';
+		label.addEventListener('click', (event) => {
+			event.preventDefault();
+			highlight(node);
+		});
+		label.addEventListener('dblclick', () => {
+			if (!node.filter) return;
+			const next = andFilter(filter, node.filter);
+			setVal('filter', next);
+			void applyFilter(next);
+		});
+		if (!node.children.length) {
+			li.className = 'pl-4';
+			li.append(label);
+			return li;
+		}
+		const details = document.createElement('details');
+		const summary = document.createElement('summary');
+		summary.append(label);
+		const ul = document.createElement('ul');
+		ul.className = 'pl-4';
+		ul.append(...node.children.map(treeItem));
+		details.append(summary, ul);
+		li.append(details);
+		return li;
+	}
+
+	function renderHex(index: number, range?: { start: number; length: number }) {
+		if (!detail?.sources[index]) return void $('hex').replaceChildren();
+		$<HTMLSelectElement>('source').value = String(index);
+		const bytes = fromBase64(detail.sources[index].data);
+		const lines = hexLines(bytes);
+		const inRange = (i: number) => !!range && i >= range.start && i < range.start + range.length;
+		const nodes: (string | HTMLElement)[] = [];
+		for (const line of lines) {
+			nodes.push(`${line.offset}  `);
+			line.bytes.forEach((b, i) => {
+				const span = document.createElement('span');
+				span.textContent = b.hex;
+				if (inRange(b.index)) span.className = 'hl';
+				nodes.push(span, i === 7 ? '  ' : ' ');
+			});
+			nodes.push(' '.repeat((16 - line.bytes.length) * 3 + (line.bytes.length <= 8 ? 1 : 0)), ' ');
+			for (const b of line.bytes) {
+				const span = document.createElement('span');
+				span.textContent = b.char;
+				if (inRange(b.index)) span.className = 'hl';
+				nodes.push(span);
+			}
+			nodes.push('\n');
+		}
+		$('hex').replaceChildren(...nodes);
+		$('hex').querySelector('.hl')?.scrollIntoView({ block: 'nearest' });
+	}
+
+	function highlight(node: TreeNode) {
+		if (node.length > 0) renderHex(node.source, node);
+	}
+	on('source', 'change', () => renderHex(Number(val('source'))));
+
+	// ---- Follow stream
+	async function follow(proto: string, streamFilter: string) {
+		const result = await call<{
+			client: string;
+			server: string;
+			clientBytes: number;
+			serverBytes: number;
+			payloads: { number: number; fromServer: boolean; data: string }[];
+		}>({
+			type: 'follow',
+			proto,
+			filter: streamFilter,
+		});
+		$('follow').hidden = false;
+		setVal('follow-title', `${proto} stream: ${result.client} ⇄ ${result.server}`);
+		setVal(
+			'follow-stats',
+			`Client sent ${formatBytes(result.clientBytes)} (red), server sent ${formatBytes(result.serverBytes)} (blue). Filter: ${streamFilter}`,
+		);
+		const parts: HTMLElement[] = [];
+		followText = '';
+		for (const payload of result.payloads) {
+			const text = payloadText(fromBase64(payload.data));
+			followText += text;
+			const span = document.createElement('span');
+			span.className = payload.fromServer
+				? 'text-[#1f5fbf] dark:text-[#7fb0ff]'
+				: 'text-[#b3261e] dark:text-[#ff8a80]';
+			span.textContent = text;
+			parts.push(span);
+		}
+		$('follow-text').replaceChildren(...parts);
+		$('follow').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+	}
+	on('follow-close', 'click', () => ($('follow').hidden = true));
+	on('follow-save', 'click', () => download(`${fileName}-stream.txt`, followText));
+
+	// ---- Tabs
+	function showTab(name: string) {
+		for (const tab of document.querySelectorAll<HTMLElement>('[data-tab]'))
+			tab.setAttribute('aria-selected', String(tab.dataset.tab === name));
+		for (const panel of document.querySelectorAll<HTMLElement>('[data-panel]'))
+			panel.hidden = panel.dataset.panel !== name;
+	}
+
+	for (const tab of document.querySelectorAll<HTMLElement>('[data-tab]')) {
+		tab.addEventListener('click', () =>
+			guard(async () => {
+				showTab(tab.dataset.tab!);
+				if (tab.dataset.tab === 'conversations') await renderConversations();
+				if (tab.dataset.tab === 'objects') await renderObjects();
+			}),
+		);
+	}
+
+	function cell(text: string, className = '') {
+		const td = document.createElement('td');
+		td.className = `px-3 py-1.5 ${className}`;
+		td.textContent = text;
+		return td;
+	}
+
+	async function renderConversations() {
+		progress('Counting conversations…');
+		const list = await call<Conversation[]>({ type: 'conversations' });
+		$('conversation-note').hidden = list.length > 0;
+		$('conversation-body').replaceChildren(
+			...list.map((c) => {
+				const tr = document.createElement('tr');
+				tr.className = 'border-b border-line last:border-0';
+				const action = document.createElement('td');
+				action.className = 'px-3 py-1.5 text-right';
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.className = 'btn btn-ghost btn-sm';
+				button.textContent = 'Filter';
+				button.addEventListener('click', () => {
+					setVal('filter', c.filter);
+					void applyFilter(c.filter);
+				});
+				action.append(button);
+				tr.append(
+					cell(c.proto),
+					cell(c.a),
+					cell(c.b),
+					cell(c.frames.toLocaleString(), 'text-right'),
+					cell(formatBytes(c.bytes), 'text-right'),
+					cell(formatDuration(c.duration), 'text-right'),
+					action,
+				);
+				return tr;
+			}),
+		);
+	}
+
+	async function renderObjects() {
+		progress('Looking for files…');
+		const list = await call<ExportObject[]>({ type: 'objects' });
+		$('object-note').hidden = list.length > 0;
+		$('object-body').replaceChildren(
+			...list.map((o) => {
+				const tr = document.createElement('tr');
+				tr.className = 'border-b border-line last:border-0';
+				const action = document.createElement('td');
+				action.className = 'px-3 py-1.5 text-right';
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.className = 'btn btn-ghost btn-sm';
+				button.textContent = 'Save';
+				button.addEventListener('click', () =>
+					guard(async () => {
+						const file = await call<{ file: string; mime: string; data: string }>({
+							type: 'download',
+							token: o.token,
+						});
+						const bytes = fromBase64(file.data);
+						download(
+							file.file || o.name || 'object.bin',
+							new Blob([bytes as Uint8Array<ArrayBuffer>], { type: file.mime }),
+							file.mime || 'application/octet-stream',
+						);
+					}),
+				);
+				action.append(button);
+				tr.append(
+					cell(o.proto),
+					cell(String(o.packet)),
+					cell(o.host),
+					cell(o.name || '(unnamed)', 'break-all'),
+					cell(o.type),
+					cell(formatBytes(o.size), 'text-right'),
+					action,
+				);
+				return tr;
+			}),
+		);
+	}
+</script>

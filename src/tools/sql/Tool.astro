@@ -1,0 +1,347 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import NextTools from '~/components/NextTools.astro';
+import Notice from '~/components/ui/Notice.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		multiple
+		samples={['sample-sales.csv']}
+		label="Add data files"
+		hint="CSV, TSV, JSON, Parquet, Excel or SQLite: drop several to join them"
+	/>
+
+	<div id="progress-box" class="card flex flex-col gap-2 p-4" hidden>
+		<p id="status" class="text-sm" aria-live="polite"></p>
+		<progress id="progress" class="h-2 w-full accent-[var(--color-accent)]" max="1"></progress>
+	</div>
+
+	<div class="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+		<aside class="card flex max-h-[32rem] flex-col gap-2 overflow-auto p-3" aria-labelledby="tables-title">
+			<h2 id="tables-title" class="text-sm font-semibold">
+				Tables
+			</h2>
+			<p id="no-tables" class="text-sm text-muted">
+				Add files and each becomes a table you can query.
+			</p>
+			<ul id="tables" class="flex flex-col gap-2 text-sm"></ul>
+		</aside>
+
+		<div class="flex min-w-0 flex-col gap-3">
+			<TextArea id="sql" label="SQL" rows={8} placeholder="SELECT * FROM my_table LIMIT 100;" />
+			<div class="tool-row items-center">
+				<Button id="run" variant="primary" icon="play">
+					Run
+				</Button>
+				<span class="text-xs text-muted">Ctrl + Enter</span>
+				<span id="summary" class="text-sm text-muted" aria-live="polite"></span>
+			</div>
+		</div>
+	</div>
+
+	<Notice />
+
+	<section id="results" class="flex flex-col gap-3" hidden>
+		<div class="tool-row items-center">
+			<Button id="export-csv" size="sm" icon="download">
+				CSV
+			</Button>
+			<Button id="export-json" size="sm" icon="download">
+				JSON
+			</Button>
+			<Button id="copy-tsv" size="sm" variant="ghost" icon="copy">
+				Copy for spreadsheets
+			</Button>
+		</div>
+		<div class="card max-h-[36rem] overflow-auto">
+			<table class="w-max min-w-full border-separate border-spacing-0 text-sm">
+				<thead id="result-head" class="sticky top-0 bg-surface-2 text-left text-xs"></thead>
+				<tbody id="result-body" class="mono"></tbody>
+			</table>
+		</div>
+		<p id="result-note" class="text-sm text-muted" hidden></p>
+		<NextTools />
+	</section>
+
+	<details class="text-sm">
+		<summary class="cursor-pointer font-medium">Query ideas</summary>
+		<ul class="mt-2 flex list-disc flex-col gap-1 pl-5 text-muted">
+			<li>
+				<span class="mono">SUMMARIZE my_table;</span> profiles every column: min, max, nulls, distinct values.
+			</li>
+			<li>
+				<span class="mono">
+					SELECT region, sum(quantity * unit_price) AS revenue FROM sample_sales GROUP BY ALL ORDER BY 2 DESC;
+				</span>
+			</li>
+			<li>
+				<span class="mono">PIVOT sample_sales ON region USING sum(quantity) GROUP BY product;</span>
+			</li>
+			<li>
+				Join files: <span class="mono">SELECT * FROM orders o JOIN customers c USING (customer_id);</span>
+			</li>
+		</ul>
+	</details>
+
+	<p class="text-xs text-muted">
+		DuckDB (36 MB) loads from this site the first time you add a file, then works offline. Files are read on
+		your device and never uploaded; DuckDB's online extensions are switched off. CSV files are read by DuckDB
+		directly; JSON, Parquet, Excel and SQLite files are read into memory first, so very large ones may not
+		fit.
+	</p>
+</div>
+
+<script>
+	import { $, clearError, copyText, download, on, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { nextFrame, onFiles } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
+	import { describeTables, loadEngine, loadFile, type TableInfo } from './engine';
+	import {
+		convertValue,
+		displayValue,
+		jsonValue,
+		lastStatement,
+		quoteIdent,
+		starterQuery,
+		type ColumnKind,
+	} from './logic';
+
+	/** Rows shown in the results table; exports include them all. */
+	const SHOWN = 1000;
+	const taken = new Set<string>();
+	let busy = false;
+	let lastResult: { columns: string[]; rows: Record<string, unknown>[]; sql: string } | null = null;
+
+	function progress(text: string, value?: number) {
+		$('progress-box').hidden = !text;
+		setVal('status', text);
+		const bar = $<HTMLProgressElement>('progress');
+		if (value === undefined) bar.removeAttribute('value');
+		else bar.value = value;
+	}
+
+	async function guard(task: () => Promise<void>) {
+		if (busy) return;
+		busy = true;
+		$<HTMLButtonElement>('run').disabled = true;
+		clearError();
+		try {
+			await task();
+		} catch (error) {
+			showError(error instanceof Error ? error.message : String(error));
+		} finally {
+			busy = false;
+			$<HTMLButtonElement>('run').disabled = false;
+			progress('');
+		}
+	}
+
+	async function start() {
+		progress('Loading DuckDB…');
+		await loadEngine((fraction) => progress('Downloading DuckDB (first time only)…', fraction));
+	}
+
+	onFiles('drop', (files) =>
+		guard(async () => {
+			await start();
+			const added: string[] = [];
+			const failed: string[] = [];
+			for (const file of files) {
+				progress(`Loading ${file.name} (${formatBytes(file.size)})…`);
+				await nextFrame();
+				try {
+					added.push(...(await loadFile(file, taken, (text) => progress(text))));
+				} catch (error) {
+					failed.push(error instanceof Error ? error.message : String(error));
+				}
+			}
+			await renderTables();
+			if (added.length && !val('sql').trim()) setVal('sql', starterQuery(added[0]));
+			if (added.length && !lastResult) await runQuery();
+			if (failed.length) showError(failed.join(' '));
+		}),
+	);
+
+	async function renderTables() {
+		const tables = await describeTables();
+		$('no-tables').hidden = tables.length > 0;
+		$('tables').replaceChildren(...tables.map(tableItem));
+	}
+
+	function tableItem(info: TableInfo): HTMLLIElement {
+		const li = document.createElement('li');
+		const details = document.createElement('details');
+		const summary = document.createElement('summary');
+		summary.className = 'cursor-pointer';
+		const name = document.createElement('button');
+		name.type = 'button';
+		name.className = 'mono font-semibold text-accent hover:underline';
+		name.textContent = info.name;
+		name.title = 'Query this table';
+		name.addEventListener('click', (event) => {
+			event.preventDefault();
+			setVal('sql', starterQuery(info.name));
+			void guard(runQuery);
+		});
+		const count = document.createElement('span');
+		count.className = 'ml-1 text-xs text-muted';
+		count.textContent = `${info.rows.toLocaleString()} rows`;
+		summary.append(name, count);
+		const columns = document.createElement('ul');
+		columns.className = 'mt-1 flex flex-col gap-0.5 pl-3 text-xs';
+		for (const column of info.columns) {
+			const item = document.createElement('li');
+			const insert = document.createElement('button');
+			insert.type = 'button';
+			insert.className = 'mono hover:text-accent';
+			insert.textContent = column.name;
+			insert.title = 'Insert into the query';
+			insert.addEventListener('click', () =>
+				insertText(/^[a-z_][a-z0-9_]*$/.test(column.name) ? column.name : quoteIdent(column.name)),
+			);
+			const type = document.createElement('span');
+			type.className = 'ml-1 text-muted';
+			type.textContent = column.type.toLowerCase();
+			item.append(insert, type);
+			columns.append(item);
+		}
+		details.append(summary, columns);
+		li.append(details);
+		return li;
+	}
+
+	function insertText(text: string) {
+		const area = $<HTMLTextAreaElement>('sql');
+		const { selectionStart: s, selectionEnd: e, value } = area;
+		area.value = value.slice(0, s) + text + value.slice(e);
+		area.selectionStart = area.selectionEnd = s + text.length;
+		area.focus();
+	}
+
+	async function runQuery() {
+		const sql = val('sql').trim();
+		if (!sql) return;
+		await start();
+		progress('Running…');
+		await nextFrame();
+		const { conn } = await loadEngine();
+		const started = performance.now();
+		const table = await conn.query(sql);
+		const ms = Math.round(performance.now() - started);
+		const { DataType } = await import('apache-arrow');
+		const fields = table.schema.fields.map((f) => {
+			const kind: ColumnKind = DataType.isTimestamp(f.type)
+				? 'timestamp'
+				: DataType.isDate(f.type)
+					? 'date'
+					: DataType.isDecimal(f.type)
+						? 'decimal'
+						: 'plain';
+			return { name: f.name, kind, scale: DataType.isDecimal(f.type) ? f.type.scale : 0 };
+		});
+		const columns = fields.map((f) => f.name);
+		const rows = table.toArray().map((row) => {
+			const json = row.toJSON() as Record<string, unknown>;
+			for (const f of fields)
+				if (f.kind !== 'plain') json[f.name] = convertValue(json[f.name], f.kind, f.scale);
+			return json;
+		});
+		lastResult = { columns, rows, sql };
+		setVal(
+			'summary',
+			`${rows.length.toLocaleString()} row${rows.length === 1 ? '' : 's'} in ${ms.toLocaleString()} ms`,
+		);
+		renderResult(columns, rows);
+		// A statement that changed tables (CREATE, INSERT…) shows in the list.
+		if (
+			!/^\s*(select|with|from|summarize|describe|pivot|unpivot|values|show|explain)\b/i.test(
+				lastStatement(sql),
+			)
+		)
+			await renderTables();
+	}
+
+	function renderResult(columns: string[], rows: Record<string, unknown>[]) {
+		hideNext();
+		$('results').hidden = false;
+		const head = document.createElement('tr');
+		for (const column of columns) {
+			const th = document.createElement('th');
+			th.className = 'border-b border-line px-3 py-2 font-semibold whitespace-nowrap';
+			th.textContent = column;
+			head.append(th);
+		}
+		$('result-head').replaceChildren(head);
+		$('result-body').replaceChildren(
+			...rows.slice(0, SHOWN).map((row) => {
+				const tr = document.createElement('tr');
+				for (const column of columns) {
+					const td = document.createElement('td');
+					const value = row[column];
+					td.className = `border-b border-line px-3 py-1 whitespace-nowrap ${value === null || value === undefined ? 'text-muted' : ''} ${typeof value === 'number' || typeof value === 'bigint' ? 'text-right' : ''}`;
+					const text = displayValue(value);
+					td.textContent = text.length > 200 ? `${text.slice(0, 200)}…` : text;
+					if (text.length > 200) td.title = text.slice(0, 2000);
+					tr.append(td);
+				}
+				return tr;
+			}),
+		);
+		const note = $('result-note');
+		note.hidden = rows.length <= SHOWN && columns.length > 0;
+		note.textContent = !columns.length
+			? 'Done. The statement returned no rows.'
+			: `Showing the first ${SHOWN.toLocaleString()} of ${rows.length.toLocaleString()} rows. Exports include them all.`;
+		for (const id of ['export-csv', 'export-json', 'copy-tsv'])
+			$<HTMLButtonElement>(id).disabled = !columns.length;
+	}
+
+	on('run', 'click', () => guard(runQuery));
+	on('sql', 'keydown', (event) => {
+		if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+			event.preventDefault();
+			void guard(runQuery);
+		}
+	});
+
+	const csvCell = (value: unknown, sep: string) => {
+		if (value === null || value === undefined) return '';
+		const text = displayValue(value);
+		return text.includes(sep) || /["\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+	};
+
+	function delimited(sep: string) {
+		const { columns, rows } = lastResult!;
+		return [
+			columns.map((c) => csvCell(c, sep)).join(sep),
+			...rows.map((row) => columns.map((c) => csvCell(row[c], sep)).join(sep)),
+		].join('\r\n');
+	}
+
+	on('export-csv', 'click', () => {
+		if (!lastResult) return;
+		const file = new File([delimited(',')], 'query-result.csv', { type: 'text/csv' });
+		download(file.name, file, file.type);
+		offerNext([file]);
+	});
+
+	on('export-json', 'click', () => {
+		if (!lastResult) return;
+		const { columns, rows } = lastResult;
+		const json = JSON.stringify(
+			rows.map((row) => Object.fromEntries(columns.map((c) => [c, jsonValue(row[c])]))),
+			null,
+			2,
+		);
+		const file = new File([json], 'query-result.json', { type: 'application/json' });
+		download(file.name, file, file.type);
+		offerNext([file]);
+	});
+
+	on('copy-tsv', 'click', () => lastResult && copyText(delimited('\t'), 'Copied: paste into a spreadsheet'));
+</script>

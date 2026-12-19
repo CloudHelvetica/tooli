@@ -1,0 +1,362 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Icon from '~/components/Icon.astro';
+import Notice from '~/components/ui/Notice.astro';
+---
+
+<div class="tool-stack">
+	<div class="tool-row items-center">
+		<Button id="run-all" variant="primary" icon="play">
+			Run all
+		</Button>
+		<Button id="add" icon="plus">
+			Add cell
+		</Button>
+		<Button id="restart" variant="ghost" icon="rotate-ccw">
+			Restart Python
+		</Button>
+		<Button id="save-notebook" variant="ghost" icon="download">
+			Save .ipynb
+		</Button>
+		<span id="kernel" class="text-sm text-muted" aria-live="polite">
+			Python loads when you run a cell.
+		</span>
+	</div>
+
+	<div id="progress-box" class="card flex flex-col gap-2 p-4" hidden>
+		<p id="status" class="text-sm" aria-live="polite"></p>
+		<progress id="progress" class="h-2 w-full accent-[var(--color-accent)]" max="1"></progress>
+	</div>
+	<Notice />
+
+	<ol id="cells" class="flex flex-col gap-4"></ol>
+
+	<section class="card flex flex-col gap-3 p-4" aria-labelledby="files-title">
+		<h2 id="files-title" class="text-sm font-semibold">
+			Files
+		</h2>
+		<FileDrop
+			id="drop"
+			multiple
+			samples={['sample-sales.csv']}
+			label="Add files"
+			hint="CSV, Excel, JSON… open them by name, e.g. pd.read_csv('data.csv'). A .ipynb opens as the notebook."
+		/>
+		<ul id="files" class="flex flex-col gap-1 text-sm"></ul>
+		<p id="no-files" class="text-sm text-muted">
+			Files you add, and files your code writes, appear here.
+		</p>
+	</section>
+
+	<p class="text-xs text-muted">
+		Python (13 MB) loads from this site when you first run a cell; pandas, NumPy and Matplotlib (about 25 MB
+		more) load on the first import. Your code and files stay in this tab. Shift + Enter runs a cell. A
+		long-running cell can be stopped with Restart Python, which clears variables.
+	</p>
+</div>
+
+<template id="cell-template">
+	<li class="card flex flex-col gap-0 overflow-hidden">
+		<div class="flex items-start gap-2 p-2">
+			<button type="button" data-run class="btn btn-ghost btn-sm mt-1 w-9 px-0" aria-label="Run cell">
+				<Icon name="play" class="size-4" />
+			</button>
+			<textarea
+				data-code
+				rows="4"
+				spellcheck="false"
+				autocapitalize="off"
+				autocomplete="off"
+				class="input mono min-h-20 flex-1 resize-y text-sm"
+				aria-label="Python code"
+			></textarea>
+			<button type="button" data-remove class="btn btn-ghost btn-sm mt-1 w-8 px-0" aria-label="Delete cell">
+				<Icon name="trash-2" class="size-3.5" />
+			</button>
+		</div>
+		<div data-output class="flex flex-col gap-2 border-t border-line bg-surface-2 p-3 text-sm" hidden></div>
+	</li>
+</template>
+
+<style>
+	:global(#cells .py-html table) {
+		border-collapse: collapse;
+		font-size: 0.8125rem;
+	}
+	:global(#cells .py-html th),
+	:global(#cells .py-html td) {
+		border: 1px solid var(--color-line);
+		padding: 0.15rem 0.5rem;
+		text-align: right;
+	}
+</style>
+
+<script>
+	import DOMPurify from 'dompurify';
+	import { $, clearError, download, on, setVal, showError } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles, readBytes } from '~/lib/files';
+	import { url } from '~/lib/url';
+	import { fromIpynb, STARTER, toIpynb } from './logic';
+	import type { FileInfo, Message, Request, RunResult } from './worker';
+
+	type Body = Request extends infer R ? (R extends Request ? Omit<R, 'id'> : never) : never;
+	interface Waiting {
+		resolve: (value: unknown) => void;
+		reject: (error: Error) => void;
+		onStream?: (stream: 'stdout' | 'stderr', text: string) => void;
+	}
+
+	let worker: Worker | null = null;
+	let ready: Promise<unknown> | null = null;
+	let nextId = 1;
+	let running = false;
+	const pending = new Map<number, Waiting>();
+
+	function progress(text: string) {
+		$('progress-box').hidden = !text;
+		setVal('status', text);
+	}
+
+	function start(): Worker {
+		const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+		w.addEventListener('message', (event: MessageEvent<Message>) => {
+			const message = event.data;
+			const waiting = pending.get(message.id);
+			if ('status' in message) return progress(message.status);
+			if ('stream' in message) return waiting?.onStream?.(message.stream, message.text);
+			pending.delete(message.id);
+			if (message.ok) waiting?.resolve(message.result);
+			else waiting?.reject(new Error(message.error));
+		});
+		w.addEventListener('error', (event) => {
+			event.preventDefault();
+			stop('Python stopped: it may have run out of memory. Restarted.');
+		});
+		return w;
+	}
+
+	function call<T>(body: Body, onStream?: Waiting['onStream'], transfer: Transferable[] = []): Promise<T> {
+		worker ??= start();
+		const id = nextId++;
+		return new Promise<T>((resolve, reject) => {
+			pending.set(id, { resolve: resolve as (v: unknown) => void, reject, onStream });
+			worker!.postMessage({ ...body, id }, transfer);
+		});
+	}
+
+	function load() {
+		ready ??= call({ type: 'init', base: url('/vendor/pyodide') })
+			.then(() => setVal('kernel', 'Python 3.14 ready.'))
+			.catch((error) => {
+				ready = null;
+				throw error;
+			});
+		return ready;
+	}
+
+	function stop(message: string) {
+		for (const waiting of pending.values()) waiting.reject(new Error(message));
+		pending.clear();
+		worker?.terminate();
+		worker = null;
+		ready = null;
+		running = false;
+		progress('');
+		setVal('kernel', 'Python loads when you run a cell.');
+	}
+
+	// ---- Cells
+	const cells = $('cells');
+
+	function addCell(source = '', after?: HTMLElement): HTMLLIElement {
+		const template = $<HTMLTemplateElement>('cell-template');
+		const cell = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+		const code = cell.querySelector<HTMLTextAreaElement>('[data-code]')!;
+		code.value = source;
+		fit(code);
+		code.addEventListener('input', () => fit(code));
+		code.addEventListener('keydown', (event) => {
+			if (event.key === 'Enter' && (event.shiftKey || event.ctrlKey || event.metaKey)) {
+				event.preventDefault();
+				void runCell(cell).then(() => {
+					if (!event.shiftKey) return;
+					const next = (cell.nextElementSibling as HTMLLIElement | null) ?? addCell('', cell);
+					next.querySelector<HTMLTextAreaElement>('[data-code]')!.focus();
+				});
+			} else if (event.key === 'Tab' && !event.shiftKey) {
+				event.preventDefault();
+				const { selectionStart: s, selectionEnd: e } = code;
+				code.setRangeText('    ', s, e, 'end');
+			}
+		});
+		cell.querySelector('[data-run]')!.addEventListener('click', () => void runCell(cell));
+		cell.querySelector('[data-remove]')!.addEventListener('click', () => {
+			cell.remove();
+			if (!cells.children.length) addCell();
+		});
+		if (after) after.after(cell);
+		else cells.append(cell);
+		return cell;
+	}
+
+	function fit(area: HTMLTextAreaElement) {
+		area.rows = Math.min(30, Math.max(3, area.value.split('\n').length));
+	}
+
+	function outputOf(cell: HTMLElement) {
+		return cell.querySelector<HTMLElement>('[data-output]')!;
+	}
+
+	function addText(output: HTMLElement, text: string, error = false) {
+		output.hidden = false;
+		const last = output.lastElementChild;
+		if (last instanceof HTMLPreElement && last.dataset.error === String(error)) {
+			last.textContent += `${text}\n`;
+			return;
+		}
+		const pre = document.createElement('pre');
+		pre.dataset.error = String(error);
+		pre.className = `mono text-xs whitespace-pre-wrap break-words ${error ? 'text-danger' : ''}`;
+		pre.textContent = `${text}\n`;
+		output.append(pre);
+	}
+
+	async function runCell(cell: HTMLElement): Promise<boolean> {
+		if (running) return false;
+		running = true;
+		clearError();
+		const output = outputOf(cell);
+		output.replaceChildren();
+		output.hidden = true;
+		cell.classList.add('ring-2', 'ring-[var(--color-accent)]');
+		try {
+			progress('Starting Python…');
+			await load();
+			progress('Running…');
+			const code = cell.querySelector<HTMLTextAreaElement>('[data-code]')!.value;
+			const result = await call<RunResult>({ type: 'run', code }, (stream, text) =>
+				addText(output, text, stream === 'stderr'),
+			);
+			if (result.value?.html) {
+				output.hidden = false;
+				const div = document.createElement('div');
+				div.className = 'py-html overflow-x-auto';
+				div.innerHTML = DOMPurify.sanitize(result.value.html);
+				output.append(div);
+			} else if (result.value?.text !== undefined) {
+				addText(output, result.value.text);
+			}
+			for (const png of result.figures) {
+				output.hidden = false;
+				const img = document.createElement('img');
+				img.src = `data:image/png;base64,${png}`;
+				img.alt = 'Chart';
+				img.className = 'max-w-full self-start rounded bg-white';
+				output.append(img);
+			}
+			if (result.error) addText(output, result.error, true);
+			await refreshFiles();
+			return !result.error;
+		} catch (error) {
+			showError(error instanceof Error ? error.message : String(error));
+			return false;
+		} finally {
+			cell.classList.remove('ring-2', 'ring-[var(--color-accent)]');
+			running = false;
+			progress('');
+		}
+	}
+
+	on('add', 'click', () => addCell().querySelector<HTMLTextAreaElement>('[data-code]')!.focus());
+	on('run-all', 'click', async () => {
+		for (const cell of [...cells.children] as HTMLElement[]) {
+			if (!(await runCell(cell))) break;
+		}
+	});
+	on('restart', 'click', () => {
+		stop('Python was restarted.');
+		for (const cell of cells.children) outputOf(cell as HTMLElement).hidden = true;
+		renderFiles([]);
+		for (const file of added) void addFile(file);
+	});
+
+	// ---- Notebook files
+	on('save-notebook', 'click', () => {
+		const sources = [...cells.querySelectorAll<HTMLTextAreaElement>('[data-code]')].map((c) => ({
+			source: c.value,
+		}));
+		download('notebook.ipynb', toIpynb(sources), 'application/x-ipynb+json');
+	});
+
+	// ---- Data files
+	const added: File[] = [];
+
+	async function addFile(file: File) {
+		await load();
+		await call({ type: 'write', name: file.name, data: await readBytes(file) });
+	}
+
+	onFiles('drop', async (files) => {
+		clearError();
+		try {
+			for (const file of files) {
+				if (/\.ipynb$/i.test(file.name)) {
+					const loaded = fromIpynb(await file.text());
+					cells.replaceChildren();
+					for (const cell of loaded) addCell(cell.source);
+					continue;
+				}
+				progress(`Adding ${file.name}…`);
+				await addFile(file);
+				added.push(file);
+			}
+			await refreshFiles();
+		} catch (error) {
+			showError(error instanceof Error ? error.message : String(error));
+		} finally {
+			progress('');
+		}
+	});
+
+	async function refreshFiles() {
+		if (!worker) return;
+		renderFiles(await call<FileInfo[]>({ type: 'files' }));
+	}
+
+	function renderFiles(list: FileInfo[]) {
+		$('no-files').hidden = list.length > 0;
+		$('files').replaceChildren(
+			...list.map((info) => {
+				const li = document.createElement('li');
+				li.className = 'flex items-center gap-2';
+				const name = document.createElement('span');
+				name.className = 'mono min-w-0 flex-1 truncate';
+				name.textContent = info.name;
+				const size = document.createElement('span');
+				size.className = 'text-xs text-muted';
+				size.textContent = formatBytes(info.size);
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.className = 'btn btn-ghost btn-sm';
+				button.textContent = 'Download';
+				button.addEventListener('click', async () => {
+					const data = await call<Uint8Array>({ type: 'read', name: info.name });
+					download(
+						info.name.split('/').pop()!,
+						new Blob([data as Uint8Array<ArrayBuffer>]),
+						'application/octet-stream',
+					);
+				});
+				li.append(name, size, button);
+				return li;
+			}),
+		);
+	}
+
+	addCell(STARTER);
+	addCell(
+		"df = pd.read_csv('sample-sales.csv')  # add the sample file below first\ndf.groupby('region')['quantity'].sum()",
+	);
+</script>

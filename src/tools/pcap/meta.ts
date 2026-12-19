@@ -1,0 +1,45 @@
+import { defineTool } from '~/lib/tool';
+
+export default defineTool({
+	title: 'Packet Capture Viewer',
+	description:
+		'Open .pcap and .pcapng captures with Wireshark’s dissectors running in your browser: filter packets, inspect protocol trees and bytes, follow streams and extract transferred files.',
+	icon: 'network',
+	category: 'web',
+	accepts: [
+		'.pcap',
+		'.pcapng',
+		'.cap',
+		'.dmp',
+		'.erf',
+		'.snoop',
+		'.trc',
+		'.ntar',
+		'application/vnd.tcpdump.pcap',
+		'application/x-pcapng',
+	],
+	keywords: [
+		'pcap',
+		'pcapng',
+		'wireshark',
+		'tcpdump',
+		'tshark',
+		'packet',
+		'packet capture',
+		'network capture',
+		'sniffer',
+		'dissector',
+		'protocol analyzer',
+		'display filter',
+		'follow tcp stream',
+		'http',
+		'dns',
+		'tls',
+		'export objects',
+		'forensics',
+	],
+	credits: [
+		{ name: 'Wireshark', url: 'https://www.wireshark.org/' },
+		{ name: 'Wiregasm', url: 'https://github.com/good-tools/wiregasm' },
+	],
+});
