@@ -27,6 +27,8 @@ describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 	let emulator: InstanceType<typeof V86>;
 	let pump: ReturnType<typeof setInterval>;
 	let screen = '';
+	/** The VGA modes the guest set: [width, height, bpp]. */
+	const sizes: number[][] = [];
 	const downloads: [string, Uint8Array][] = [];
 	const fetched: string[] = [];
 	/** Answers the guest's `get` as Machine.get does, from files on disk and fake URLs. */
@@ -103,6 +105,7 @@ describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 			(bytes) => channel.receive(bytes),
 		);
 		emulator.add_listener('serial0-output-byte', (byte) => (screen += String.fromCharCode(byte)));
+		emulator.add_listener('screen-set-size', (size: number[]) => sizes.push(size));
 	}
 
 	beforeAll(async () => {
@@ -249,7 +252,23 @@ describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 				const log = await run('tail -n 40 /var/log/desktop.log*; echo log""-end', /log-end/);
 				expect.fail(`${shown.slice(-1500)}\n--- logs ---\n${log}`);
 			}
-			await run('pidof Xorg jwm xterm | wc -w', /\r\n3\r\n/);
+			// The window manager and xterm start after X, slowly on this PC.
+			let up = '';
+			for (let i = 0; i < 36 && !/all-up/.test(up); i++) {
+				up = await run(
+					'pidof Xorg > /dev/null && pidof jwm > /dev/null && pidof xterm > /dev/null && echo all""-up || echo not""-yet',
+					/all-up|not-yet/,
+				);
+				if (!/all-up/.test(up)) await new Promise((resolve) => setTimeout(resolve, 5000));
+			}
+			if (!/all-up/.test(up)) {
+				const log = await run(
+					'ps; tail -n 30 /var/log/desktop.log /var/log/Xorg.0.log; echo log""-end',
+					/log-end/,
+				);
+				expect.fail(`Xorg, jwm and xterm aren't all running:\n${log}`);
+			}
+			expect(sizes.some(([width, height]) => width === 1024 && height === 768)).toBe(true);
 		},
 		1_000_000,
 	);
