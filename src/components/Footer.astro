@@ -1,5 +1,6 @@
 ---
 import Icon from '~/components/Icon.astro';
+import { url } from '~/lib/url';
 import { SITE } from '~/site';
 ---
 
@@ -24,6 +25,10 @@ import { SITE } from '~/site';
 			·{' '}
 			<a class="underline underline-offset-4 hover:text-fg" href={`${SITE.repo}/issues/new`}>
 				Request a tool
+			</a>{' '}
+			·{' '}
+			<a class="underline underline-offset-4 hover:text-fg" href={url('/offline')}>
+				Use offline
 			</a>
 			<span id="install-app" hidden>
 				{' '}
@@ -37,24 +42,11 @@ import { SITE } from '~/site';
 </footer>
 
 <script>
-	// Chrome, Edge and Android offer installation through this event; other browsers use their own menus.
-	interface InstallPrompt extends Event {
-		prompt(): Promise<void>;
-	}
+	import { canPrompt, isInstalled, onInstallChange, promptInstall } from '~/lib/install';
+
+	// Chrome, Edge and Android offer installation from the page; other browsers use their own menus.
 	const install = document.getElementById('install-app')!;
-	let prompt: InstallPrompt | null = null;
-	window.addEventListener('beforeinstallprompt', (event) => {
-		event.preventDefault();
-		prompt = event as InstallPrompt;
-		install.hidden = false;
-	});
-	window.addEventListener('appinstalled', () => {
-		prompt = null;
-		install.hidden = true;
-	});
-	install.querySelector('button')!.addEventListener('click', async () => {
-		await prompt?.prompt();
-		prompt = null;
-		install.hidden = true;
-	});
+	const update = () => (install.hidden = !canPrompt() || isInstalled());
+	onInstallChange(update);
+	install.querySelector('button')!.addEventListener('click', () => promptInstall());
 </script>

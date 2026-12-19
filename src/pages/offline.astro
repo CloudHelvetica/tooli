@@ -1,0 +1,437 @@
+---
+import Icon from '~/components/Icon.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Base from '~/layouts/Base.astro';
+import { tools } from '~/lib/registry';
+
+// Tools that need the internet whatever is saved, e.g. DNS lookups. The AI PII Redactor only needs
+// it for its model, which this page can download.
+const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact').map((tool) => tool.title);
+---
+
+<Base
+	title="Use offline and install the app"
+	description="Download every Tooli tool for offline use and install Tooli as an app on your computer or phone."
+>
+	<main class="mx-auto max-w-3xl px-4 py-10">
+		<h1 class="text-3xl font-bold tracking-tight">Use Tooli offline</h1>
+		<p class="mt-2 text-muted">
+			Every tool runs on your device. Pages and small files are saved the first time you visit, but tools with
+			big engines, like OCR, Python or the Document Converter, fetch them the first time you use them.
+			Download them all now and every tool works with no connection. Install Tooli as an app to open it from
+			your dock, start menu or home screen.
+		</p>
+
+		<section class="card mt-8 p-5">
+			<h2 class="flex items-center gap-2 text-lg font-semibold">
+				<Icon name="cloud-download" class="size-5 text-accent" /> Download everything
+			</h2>
+			<p id="core" class="mt-3 flex items-center gap-2 text-sm text-muted">
+				<Icon name="loader-circle" class="size-4 animate-spin" /> Checking what is saved…
+			</p>
+
+			<ul
+				id="packs"
+				class="mt-4 flex flex-col divide-y divide-line rounded-lg border border-line"
+				hidden
+			></ul>
+
+			<div class="mt-4 flex flex-wrap items-center gap-2">
+				<button id="download" type="button" class="btn btn-primary" disabled>
+					<Icon name="download" class="size-4" /> <span id="download-label">Download</span>
+				</button>
+				<button id="cancel" type="button" class="btn" hidden>
+					Cancel
+				</button>
+				<button id="remove" type="button" class="btn btn-ghost ml-auto" hidden>
+					Remove downloads
+				</button>
+			</div>
+			<div id="progress-wrap" class="mt-4" hidden>
+				<progress id="progress" class="h-2 w-full accent-[var(--color-accent)]" max="1" value="0"></progress>
+				<p id="progress-text" class="mt-1 text-xs text-muted" aria-live="polite"></p>
+			</div>
+			<div class="mt-3 flex flex-col gap-2">
+				<Notice />
+				<Notice id="done" variant="success" />
+			</div>
+			<p id="storage" class="mt-4 text-xs text-muted"></p>
+			{online.length > 0 && (
+				<p class="mt-2 text-xs text-muted">
+					These tools look things up on the internet, so they still need a connection: {online.join(', ')}.
+				</p>
+			)}
+		</section>
+
+		<section class="card mt-6 p-5">
+			<h2 class="flex items-center gap-2 text-lg font-semibold">
+				<Icon name="monitor-down" class="size-5 text-accent" /> Install as an app
+			</h2>
+			<p class="mt-2 text-sm text-muted">
+				Tooli opens in its own window, starts without a browser tab, and shows up in <em>Open with</em> for
+				the files its tools take (and in the share sheet on Android). It uses the same offline files as this
+				page.
+			</p>
+			<div class="mt-4 flex flex-wrap items-center gap-3">
+				<button id="install" type="button" class="btn btn-primary">
+					<Icon name="monitor-down" class="size-4" /> Install Tooli
+				</button>
+				<p id="install-status" class="text-sm text-muted" aria-live="polite"></p>
+			</div>
+		</section>
+	</main>
+</Base>
+
+<template id="pack-row">
+	<li class="flex items-start gap-3 px-3 py-2.5">
+		<input type="checkbox" class="mt-1 size-4 accent-[var(--color-accent)]" />
+		<label class="min-w-0 flex-1 cursor-pointer">
+			<span data-label class="font-medium"></span>
+			<span data-detail class="block text-xs text-muted"></span>
+		</label>
+		<span class="shrink-0 text-right text-sm">
+			<span data-size class="block tabular-nums"></span>
+			<span data-state class="block text-xs text-muted"></span>
+		</span>
+	</li>
+</template>
+
+<script>
+	import { $, clearError, showError } from '~/lib/dom';
+	import { canPrompt, installHelp, isInstalled, onInstallChange, promptInstall } from '~/lib/install';
+	import { megabytes, packStatus, startsSelected, type PackStatus } from '~/lib/offline';
+	import {
+		ASSET_CACHE,
+		assetKey,
+		DOWNLOAD_HEADER,
+		type OfflineManifest,
+		type Pack,
+		type PackFile,
+	} from '~/lib/offline-packs';
+	import { url } from '~/lib/url';
+	import type { Message, Request as WorkerRequest } from '~/tools/pii-redact/worker';
+
+	const BASE = url('/');
+	const TRANSFORMERS_CACHE = 'transformers-cache';
+	/** The AI PII Redactor's model comes from Hugging Face, so its size is only known roughly. */
+	const PII_BYTES = 800 * 1024 * 1024;
+
+	interface Row {
+		pack: Pack;
+		status: PackStatus;
+		box: HTMLInputElement;
+		el: HTMLElement;
+	}
+
+	let rows: Row[] = [];
+	let pii: { box: HTMLInputElement; el: HTMLElement; saved: boolean } | undefined;
+	let abort: AbortController | undefined;
+
+	const coreLine = $('core');
+	const setCore = (icon: 'ok' | 'wait' | 'off', text: string) => {
+		const marks = { ok: '✓', wait: '…', off: '!' };
+		coreLine.textContent = `${marks[icon]} ${text}`;
+		coreLine.classList.toggle('text-success', icon === 'ok');
+	};
+
+	function renderRow(el: HTMLElement, size: string, state: string, done: boolean) {
+		el.querySelector('[data-size]')!.textContent = size;
+		const stateEl = el.querySelector<HTMLElement>('[data-state]')!;
+		stateEl.textContent = state;
+		stateEl.classList.toggle('text-success', done);
+	}
+
+	function makeRow(id: string, label: string, detail: string): { el: HTMLElement; box: HTMLInputElement } {
+		const el = $<HTMLTemplateElement>('pack-row').content.firstElementChild!.cloneNode(true) as HTMLElement;
+		const box = el.querySelector('input')!;
+		box.id = `pack-${id}`;
+		el.querySelector('label')!.htmlFor = box.id;
+		el.querySelector('[data-label]')!.textContent = label;
+		el.querySelector('[data-detail]')!.textContent = detail;
+		box.addEventListener('change', updateButton);
+		return { el, box };
+	}
+
+	function updateRow(row: Row) {
+		const { pack, status } = row;
+		const done = status.missing.length === 0;
+		renderRow(
+			row.el,
+			megabytes(pack.bytes),
+			done ? 'Saved' : status.savedBytes ? `${megabytes(status.savedBytes)} saved` : 'Not saved',
+			done,
+		);
+		row.box.disabled = done;
+		if (done) row.box.checked = true;
+	}
+
+	function updatePii() {
+		if (!pii) return;
+		renderRow(pii.el, `about ${megabytes(PII_BYTES)}`, pii.saved ? 'Saved' : 'Not saved', pii.saved);
+		pii.box.disabled = pii.saved;
+		if (pii.saved) pii.box.checked = true;
+	}
+
+	/** Bytes still to fetch for what is ticked. */
+	function selectedBytes(): number {
+		let bytes = 0;
+		for (const row of rows) {
+			if (row.box.checked) for (const [, size] of row.status.missing) bytes += size;
+		}
+		if (pii?.box.checked && !pii.saved) bytes += PII_BYTES;
+		return bytes;
+	}
+
+	function updateButton() {
+		const bytes = selectedBytes();
+		const button = $<HTMLButtonElement>('download');
+		const allSaved = rows.every((row) => !row.status.missing.length) && (!pii || pii.saved);
+		$('download-label').textContent = allSaved
+			? 'Everything is saved'
+			: bytes
+				? `Download ${megabytes(bytes)}`
+				: 'Tick something to download';
+		button.disabled = bytes === 0 || abort !== undefined;
+		$('remove').hidden = !rows.some((row) => row.status.savedBytes > 0) && !pii?.saved;
+	}
+
+	async function cachedUrls(): Promise<Set<string>> {
+		const cache = await caches.open(ASSET_CACHE);
+		return new Set((await cache.keys()).map((request) => request.url));
+	}
+
+	async function piiSaved(): Promise<boolean> {
+		if (!(await caches.has(TRANSFORMERS_CACHE))) return false;
+		const keys = await (await caches.open(TRANSFORMERS_CACHE)).keys();
+		return keys.some((request) => request.url.includes('privacy-filter') && request.url.includes('.onnx'));
+	}
+
+	async function refresh(manifest: OfflineManifest) {
+		const cached = await cachedUrls();
+		for (const row of rows) {
+			row.status = packStatus(row.pack, cached, location.origin, BASE);
+			updateRow(row);
+		}
+		if (pii) {
+			pii.saved = await piiSaved();
+			updatePii();
+		}
+		updateButton();
+		const total = manifest.core.bytes + rows.reduce((sum, row) => sum + row.status.savedBytes, 0);
+		const estimate = await navigator.storage?.estimate?.();
+		const persisted = await navigator.storage?.persisted?.();
+		$('storage').textContent = [
+			`Tooli's own files take ${megabytes(total)} on this device${estimate?.usage ? ` (${megabytes(estimate.usage)} in all, with models and caches)` : ''}.`,
+			persisted
+				? 'Your browser keeps them until you remove them or clear this site’s data.'
+				: 'A browser low on space may clear them; installing the app makes that less likely.',
+		].join(' ');
+	}
+
+	/** Fetches one file into the asset cache, reporting bytes as they arrive. */
+	async function save(
+		cache: Cache,
+		[path, , hash]: PackFile,
+		signal: AbortSignal,
+		onBytes: (n: number) => void,
+	) {
+		const response = await fetch(BASE + path, {
+			headers: { [DOWNLOAD_HEADER]: '1' },
+			signal,
+			cache: 'no-cache',
+		});
+		if (!response.ok || !response.body)
+			throw new Error(`Couldn't download ${path} (HTTP ${response.status}).`);
+		const [counted, stored] = response.body.tee();
+		const reader = counted.getReader();
+		const store = cache.put(assetKey(BASE, path, hash), new Response(stored, { headers: response.headers }));
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			onBytes(value.byteLength);
+		}
+		await store;
+	}
+
+	/** Runs the AI PII Redactor once on a word, which makes Transformers.js download and cache its model. */
+	function savePiiModel(signal: AbortSignal, onFraction: (fraction: number, text: string) => void) {
+		return new Promise<void>((resolve, reject) => {
+			const worker = new Worker(new URL('../tools/pii-redact/worker.ts', import.meta.url), {
+				type: 'module',
+			});
+			const stop = () => {
+				worker.terminate();
+				reject(new DOMException('Cancelled', 'AbortError'));
+			};
+			signal.addEventListener('abort', stop, { once: true });
+			worker.onmessage = ({ data }: MessageEvent<Message>) => {
+				if ('status' in data) {
+					onFraction(data.fraction ?? 0, data.status);
+					return;
+				}
+				signal.removeEventListener('abort', stop);
+				worker.terminate();
+				if (data.ok) resolve();
+				else reject(new Error(`The AI PII Redactor model didn't download: ${data.error}`));
+			};
+			worker.onerror = () => {
+				signal.removeEventListener('abort', stop);
+				worker.terminate();
+				reject(new Error("The AI PII Redactor model didn't download."));
+			};
+			worker.postMessage({
+				id: 1,
+				type: 'detect',
+				base: url('/vendor/ort'),
+				text: 'Hello',
+			} satisfies WorkerRequest);
+		});
+	}
+
+	async function download(manifest: OfflineManifest) {
+		clearError();
+		clearError('done');
+		abort = new AbortController();
+		const { signal } = abort;
+		const files = rows.filter((row) => row.box.checked).flatMap((row) => row.status.missing);
+		const total = files.reduce((sum, [, size]) => sum + size, 0);
+		const withPii = pii?.box.checked && !pii.saved;
+		let loaded = 0;
+		const progress = $<HTMLProgressElement>('progress');
+		const text = $('progress-text');
+		$('progress-wrap').hidden = false;
+		$('cancel').hidden = false;
+		updateButton();
+		// Ask the browser not to clear these files when space runs low.
+		await navigator.storage?.persist?.().catch(() => false);
+		try {
+			const cache = await caches.open(ASSET_CACHE);
+			// A few files at a time: faster than one by one, without flooding the connection.
+			const queue = [...files];
+			const worker = async () => {
+				for (let file = queue.shift(); file; file = queue.shift()) {
+					await save(cache, file, signal, (n) => {
+						loaded += n;
+						progress.value = total ? loaded / total : 0;
+						text.textContent = `Downloading… ${megabytes(loaded)} of ${megabytes(total)}`;
+					});
+				}
+			};
+			await Promise.all([worker(), worker(), worker()]);
+			if (withPii) {
+				await savePiiModel(signal, (fraction, status) => {
+					progress.value = fraction;
+					text.textContent = status;
+				});
+			}
+			$('progress-wrap').hidden = true;
+			const done = $('done');
+			done.querySelector('[data-notice-body]')!.textContent =
+				'Done. Everything you ticked works offline now, in this browser and in the installed app.';
+			done.hidden = false;
+		} catch (error) {
+			$('progress-wrap').hidden = true;
+			if (!(error instanceof DOMException && error.name === 'AbortError')) {
+				const quota = error instanceof DOMException && error.name === 'QuotaExceededError';
+				showError(
+					quota
+						? 'Your device ran out of space for this site. Untick the biggest items and try again.'
+						: navigator.onLine
+							? error instanceof Error
+								? error.message
+								: String(error)
+							: "You're offline. Connect to the internet to download, then try again.",
+				);
+			}
+		} finally {
+			abort = undefined;
+			$('cancel').hidden = true;
+			await refresh(manifest);
+		}
+	}
+
+	async function remove(manifest: OfflineManifest) {
+		await caches.delete(ASSET_CACHE);
+		await caches.delete(TRANSFORMERS_CACHE);
+		clearError('done');
+		await refresh(manifest);
+	}
+
+	async function watchCore(manifest: OfflineManifest) {
+		const size = megabytes(manifest.core.bytes);
+		if (!('serviceWorker' in navigator)) {
+			setCore('off', "This browser can't save sites for offline use.");
+			return;
+		}
+		const registration = await navigator.serviceWorker.getRegistration(BASE);
+		if (registration?.active) {
+			setCore('ok', `Every page and the small files of all tools are saved (${size}).`);
+			return;
+		}
+		setCore('wait', `Saving every page and the small files of all tools (${size})…`);
+		await navigator.serviceWorker.ready;
+		setCore('ok', `Every page and the small files of all tools are saved (${size}).`);
+	}
+
+	async function start() {
+		let manifest: OfflineManifest;
+		try {
+			const response = await fetch(url('/offline.json'));
+			if (!response.ok) throw new Error();
+			manifest = await response.json();
+		} catch {
+			setCore('off', 'Offline downloads are only available on the built site, not in development.');
+			return;
+		}
+		if (!('caches' in window)) {
+			setCore('off', "This browser can't save files for offline use here (a private window, perhaps).");
+			return;
+		}
+		const list = $('packs');
+		rows = manifest.packs.map((pack) => {
+			const { el, box } = makeRow(pack.id, pack.label, pack.detail);
+			list.append(el);
+			return { pack, el, box, status: { savedBytes: 0, missing: pack.files } };
+		});
+		const piiRow = makeRow(
+			'pii-model',
+			'AI PII Redactor model',
+			'Downloaded from Hugging Face, not this site',
+		);
+		list.append(piiRow.el);
+		pii = { ...piiRow, saved: false };
+		list.hidden = false;
+		await refresh(manifest);
+		for (const row of rows) row.box.checked ||= startsSelected(row.pack, row.status);
+		updateButton();
+		$('download').addEventListener('click', () => download(manifest));
+		$('cancel').addEventListener('click', () => abort?.abort());
+		$('remove').addEventListener('click', () => remove(manifest));
+		await watchCore(manifest);
+	}
+
+	function updateInstall() {
+		const button = $<HTMLButtonElement>('install');
+		const status = $('install-status');
+		if (isInstalled()) {
+			button.hidden = true;
+			status.textContent = '✓ You are using the installed app.';
+		} else if (canPrompt()) {
+			button.hidden = false;
+			button.disabled = false;
+			status.textContent = '';
+		} else {
+			button.hidden = true;
+			status.textContent = installHelp();
+		}
+	}
+
+	$('install').addEventListener('click', async () => {
+		const installed = await promptInstall();
+		updateInstall();
+		if (installed) $('install-status').textContent = '✓ Installed. Open Tooli from your apps.';
+	});
+	onInstallChange(updateInstall);
+	updateInstall();
+	start();
+</script>
