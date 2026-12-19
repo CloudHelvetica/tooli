@@ -498,6 +498,7 @@ docker save alpine:3.20 -o alpine.tar</pre>
 				cols: term.cols,
 				rows: term.rows,
 				screen: $('vga-screen'),
+				onView: (next) => setView(next),
 				onLoad: (loaded, total) => {
 					progress.max = total;
 					progress.value = loaded;

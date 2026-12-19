@@ -228,6 +228,28 @@ describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 		},
 	);
 
+	it('loads the desktop drivers: keyboard, mouse and graphics card', async () => {
+		const shown = await run(
+			'for m in /lib/modules/tooli/desktop/*.ko; do insmod $m 2>/dev/null; done; ls /dev/dri; grep Handlers /proc/bus/input/devices; echo drivers""-done',
+			/drivers-done/,
+		);
+		expect(shown).toMatch(/card0/);
+		expect(shown).toMatch(/Handlers=.*kbd.*event\d/);
+		expect(shown).toMatch(/Handlers=.*mouse\d.*event\d|Handlers=.*event\d.*mouse\d/);
+	});
+
+	it.skipIf(packageBuilds.length !== 1)(
+		'starts the desktop',
+		async () => {
+			screen = '';
+			type('desktop; echo "status=$?"\n');
+			const shown = await waitFor(/status=\d/, 900_000);
+			expect(shown, shown.slice(-2000)).toMatch(/The desktop is running[\s\S]*status=0/);
+			await run('pidof Xorg jwm xterm | wc -w', /\r\n3\r\n/);
+		},
+		1_000_000,
+	);
+
 	it('sets the clock when the page asks', async () => {
 		channel.setTime(2_000_000_000);
 		await new Promise((resolve) => setTimeout(resolve, 500));

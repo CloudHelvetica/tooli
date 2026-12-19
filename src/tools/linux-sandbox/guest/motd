@@ -3,6 +3,7 @@ entirely in your browser. It has no network of its own; Save session on the
 page keeps your work for next time.
 
   apk add PACKAGE      install software, e.g. apk add python3 git vim
+  desktop              start a graphical desktop (shown under Screen)
   fetch URL [FILE]     download a URL through your browser
   download FILE        save a file from here to your computer
   images               list container images you imported

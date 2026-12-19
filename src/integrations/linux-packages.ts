@@ -69,6 +69,16 @@ export const PACKAGES = [
 	'lua5.4',
 	'perl',
 	'ruby',
+	// The desktop (guest/desktop)
+	'xorg-server',
+	'xf86-input-evdev',
+	'xf86-video-vesa',
+	'xinit',
+	'jwm',
+	'xterm',
+	'font-misc-misc',
+	'font-cursor-misc',
+	'font-dejavu',
 	// Data and files
 	'jq',
 	'sqlite',

@@ -21,6 +21,8 @@ export interface MachineOptions extends ChannelEvents {
 	packages: LinuxPackages | null;
 	/** What the page is fetching for the guest, e.g. "python3-3.12.9-r0.apk"; undefined when done. */
 	onFetch?: (label: string | undefined, received?: number, total?: number) => void;
+	/** The guest asked to show its screen or terminal (`desktop` started). */
+	onView?: (view: 'terminal' | 'screen') => void;
 	/** v86's screen structure, for the guest's graphical display (`desktop`). */
 	screen?: HTMLElement;
 	/** A machine saved with `save()`, to resume instead of booting. */
@@ -196,7 +198,9 @@ export class Machine {
 		const { packages, base, onFetch } = this.options;
 		let error: string | undefined;
 		try {
-			if (kind === 'url') {
+			if (kind === 'view') {
+				this.options.onView?.(arg === 'screen' ? 'screen' : 'terminal');
+			} else if (kind === 'url') {
 				const [, url, path] = /^(\S+) (\/.*)$/.exec(arg) ?? [];
 				if (!url || !path || !/^https?:\/\//.test(url)) throw new Error('fetch needs a URL and a file.');
 				let received = 0;

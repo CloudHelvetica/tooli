@@ -12,7 +12,9 @@ export async function download(url: string, expected: string, file: string, log:
 	if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
 	const data = new Uint8Array(await response.arrayBuffer());
 	const actual = sha256(data);
-	if (actual !== expected) throw new Error(`${url}: checksum ${actual} does not match ${expected}`);
+	// An empty checksum is only for adding a new download: the build logs the one to pin.
+	if (!expected) log(`${url} has SHA-256 ${actual}; pin it`);
+	else if (actual !== expected) throw new Error(`${url}: checksum ${actual} does not match ${expected}`);
 	mkdirSync(dirname(file), { recursive: true });
 	writeFileSync(file, data);
 }
