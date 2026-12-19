@@ -500,10 +500,8 @@ import { CAPTURE_TYPES } from './logic';
 		return li;
 	}
 
-	let shownSource = 0;
 	function renderHex(index: number, range?: { start: number; length: number }) {
 		if (!detail?.sources[index]) return void $('hex').replaceChildren();
-		shownSource = index;
 		$<HTMLSelectElement>('source').value = String(index);
 		const bytes = fromBase64(detail.sources[index].data);
 		const lines = hexLines(bytes);
