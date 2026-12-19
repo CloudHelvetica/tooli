@@ -4,8 +4,9 @@
  * running off the main thread. Wiregasm's own files are served unmodified from this site under
  * vendor/wiregasm (see astro.config.ts) and loaded at run time, not bundled: its wrapper as an
  * ES module, its Emscripten loader, and its WebAssembly and data files gzipped (21.5 MB instead
- * of 79 MB), which are inflated here.
+ * of 79 MB), which are inflated with ~/lib/fetch-gz.
  */
+import { fetchGz } from '~/lib/fetch-gz';
 import type { TreeNode } from './logic';
 
 export interface FrameRow {
@@ -97,43 +98,25 @@ const toTree = (nodes: Vector<RawTree>): TreeNode[] =>
 type Wiregasm = any;
 let wg: Wiregasm;
 
-async function fetchGz(url: string, onProgress: (loaded: number) => void): Promise<ArrayBuffer> {
-	const response = await fetch(url);
-	if (!response.ok) throw new Error('The packet dissector isn’t available in this copy of Tooli.');
-	const reader = response.body!.getReader();
-	const chunks: Uint8Array[] = [];
-	let loaded = 0;
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		chunks.push(value);
-		loaded += value.length;
-		onProgress(value.length);
-	}
-	const blob = new Blob(chunks as Uint8Array<ArrayBuffer>[]);
-	// A server may already have undone the gzip (Content-Encoding); only inflate real gzip data.
-	const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
-	if (head[0] !== 0x1f || head[1] !== 0x8b) return blob.arrayBuffer();
-	return new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-}
-
 async function init(id: number, base: string) {
 	if (wg) return;
-	const sizes = await Promise.all(
-		['wiregasm.wasm.gz', 'wiregasm.data.gz'].map(async (name) => {
-			const head = await fetch(`${base}/${name}`, { method: 'HEAD' }).catch(() => null);
-			return Number(head?.headers.get('content-length')) || 0;
-		}),
-	);
-	const total = sizes[0] + sizes[1];
-	let loaded = 0;
-	const tick = (bytes: number) => {
-		loaded += bytes;
-		self.postMessage({ id, progress: { loaded, total } } satisfies Message);
+	const progress = new Map<string, [number, number]>();
+	const tick = (name: string) => (loaded: number, total: number) => {
+		progress.set(name, [loaded, total]);
+		let sum = 0;
+		let size = 0;
+		for (const [l, t] of progress.values()) {
+			sum += l;
+			size += t;
+		}
+		self.postMessage({
+			id,
+			progress: { loaded: sum, total: progress.size === 2 ? size : 0 },
+		} satisfies Message);
 	};
 	const [wasmBinary, data, loaderSource, wrapper] = await Promise.all([
-		fetchGz(`${base}/wiregasm.wasm.gz`, tick),
-		fetchGz(`${base}/wiregasm.data.gz`, tick),
+		fetchGz(`${base}/wiregasm.wasm.gz`, tick('wasm')),
+		fetchGz(`${base}/wiregasm.data.gz`, tick('data')),
 		fetch(`${base}/wiregasm.js`).then((r) => r.text()),
 		import(/* @vite-ignore */ `${base}/module.js`),
 	]);

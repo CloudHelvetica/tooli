@@ -4,6 +4,7 @@ import { defineConfig } from 'astro/config';
 import { LINUX_IMAGE_DIR, linuxImage } from './src/integrations/linux-image';
 import { serviceWorker } from './src/integrations/service-worker';
 import { models, MODELS_DIR } from './src/integrations/models';
+import { PRECOMPRESSED_DIR, precompress } from './src/integrations/precompress';
 import { vendorAssets } from './src/integrations/vendor-assets';
 
 // `SITE_URL` / `BASE_PATH` let any host (GitHub Pages, Netlify, a subfolder…)
@@ -23,6 +24,12 @@ export default defineConfig({
 		linuxImage(),
 		// Models for tools that use machine learning, downloaded at build time; see the integration.
 		models(),
+		// Large WebAssembly files, gzipped ahead of time and inflated in the browser; see the integration.
+		precompress({
+			'pandoc.wasm.gz': 'node_modules/pandoc-wasm/src/pandoc.wasm',
+			'typst_ts_web_compiler_bg.wasm.gz':
+				'node_modules/@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm',
+		}),
 		// Files libraries fetch at run time, served from our own origin so they work offline.
 		vendorAssets({
 			// pdf.js's data, so PDFs render offline.
@@ -55,6 +62,21 @@ export default defineConfig({
 			'vendor/wiregasm/wiregasm.js': 'node_modules/@goodtools/wiregasm/dist/wiregasm.js',
 			'vendor/wiregasm/wiregasm.wasm.gz': 'node_modules/@goodtools/wiregasm/dist/wiregasm.wasm.gz',
 			'vendor/wiregasm/wiregasm.data.gz': 'node_modules/@goodtools/wiregasm/dist/wiregasm.data.gz',
+			// The document converter: pandoc (GPL-2.0-or-later, the official build, unmodified) and the
+			// Typst compiler with its fonts (Libertinus Serif and New Computer Modern: OFL; DejaVu: free licence).
+			'vendor/pandoc/pandoc.wasm.gz': `${PRECOMPRESSED_DIR}/pandoc.wasm.gz`,
+			'vendor/typst/typst_ts_web_compiler_bg.wasm.gz': `${PRECOMPRESSED_DIR}/typst_ts_web_compiler_bg.wasm.gz`,
+			...Object.fromEntries(
+				[
+					'LibertinusSerif-Regular.otf',
+					'LibertinusSerif-Bold.otf',
+					'LibertinusSerif-Italic.otf',
+					'LibertinusSerif-BoldItalic.otf',
+					'DejaVuSansMono.ttf',
+					'DejaVuSansMono-Bold.ttf',
+					'NewCMMath-Regular.otf',
+				].map((font) => [`vendor/typst/fonts/${font}`, `node_modules/@typst-wasm/fonts/dist/files/${font}`]),
+			),
 		}),
 		// Offline support and the installed app's file and share handling; see src/integrations/sw-template.js.
 		serviceWorker(),

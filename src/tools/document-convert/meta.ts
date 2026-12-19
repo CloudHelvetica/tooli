@@ -1,0 +1,52 @@
+import { defineTool } from '~/lib/tool';
+import { ACCEPT } from './logic';
+
+export default defineTool({
+	title: 'Document Converter',
+	description:
+		'Convert between Word, OpenDocument, Markdown, HTML, EPUB, LaTeX and 15 more formats, or typeset any of them as a PDF, with pandoc and Typst running in your browser.',
+	icon: 'file-cog',
+	category: 'text',
+	accepts: [
+		...ACCEPT,
+		'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+		'application/vnd.oasis.opendocument.text',
+		'application/epub+zip',
+		'text/markdown',
+		'text/html',
+		'application/rtf',
+		'application/x-tex',
+	],
+	keywords: [
+		'pandoc',
+		'typst',
+		'convert document',
+		'docx to pdf',
+		'word to pdf',
+		'docx to markdown',
+		'markdown to docx',
+		'markdown to word',
+		'html to docx',
+		'html to markdown',
+		'odt',
+		'epub',
+		'latex',
+		'tex to docx',
+		'rst',
+		'asciidoc',
+		'org mode',
+		'mediawiki',
+		'confluence',
+		'jira',
+		'rtf',
+		'pptx',
+		'markdown to slides',
+		'ebook',
+	],
+	credits: [
+		{ name: 'pandoc', url: 'https://pandoc.org/' },
+		{ name: 'pandoc-wasm', url: 'https://github.com/pandoc/pandoc-wasm' },
+		{ name: 'Typst', url: 'https://typst.app/' },
+		{ name: 'typst.ts', url: 'https://github.com/Myriad-Dreamin/typst.ts' },
+	],
+});
