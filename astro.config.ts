@@ -49,6 +49,12 @@ export default defineConfig({
 			'vendor/duckdb/duckdb-browser-eh.worker.js':
 				'node_modules/@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js',
 			'vendor/duckdb/duckdb-eh.wasm': 'node_modules/@duckdb/duckdb-wasm/dist/duckdb-eh.wasm',
+			// The packet viewer's Wireshark dissectors: wiregasm (GPL-2.0-or-later), served unmodified and
+			// loaded at run time rather than bundled. Only the gzipped WebAssembly and data are shipped.
+			'vendor/wiregasm/module.js': 'node_modules/@goodtools/wiregasm/dist/module.js',
+			'vendor/wiregasm/wiregasm.js': 'node_modules/@goodtools/wiregasm/dist/wiregasm.js',
+			'vendor/wiregasm/wiregasm.wasm.gz': 'node_modules/@goodtools/wiregasm/dist/wiregasm.wasm.gz',
+			'vendor/wiregasm/wiregasm.data.gz': 'node_modules/@goodtools/wiregasm/dist/wiregasm.data.gz',
 		}),
 		// Offline support and the installed app's file and share handling; see src/integrations/sw-template.js.
 		serviceWorker(),
