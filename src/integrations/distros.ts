@@ -39,7 +39,7 @@ export const DISTROS: DistroSource[] = [
 			`https://distro.ibiblio.org/tinycorelinux/${TINYCORE}/TinyCore-16.1.iso`,
 			`http://tinycorelinux.net/${TINYCORE}/TinyCore-16.1.iso`,
 		],
-		md5Url: `https://distro.ibiblio.org/tinycorelinux/${TINYCORE}/TinyCore-16.1.iso.md5.txt`,
+		sha256: 'f2f258c0c483f9c2f346c8de7673099fc15efac819a08dc3d36273ef2d2a4f68',
 		memoryMB: 256,
 		sources: 'http://tinycorelinux.net/16.x/x86/release/src/',
 	},

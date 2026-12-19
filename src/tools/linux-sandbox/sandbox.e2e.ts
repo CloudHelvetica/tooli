@@ -222,7 +222,7 @@ describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 		async () => {
 			await run('apk add jq 2>&1; echo "status=$?"', /status=0/);
 			expect(fetched.some((name) => name.startsWith('jq-'))).toBe(true);
-			await run('echo \'{"a":[1,2]}\' | jq -c .a', /\r\n\[1,2\]\r\n/);
+			await run('echo \'{"a":[1,2]}\' | jq -M -c .a', /\r\n\[1,2\]\r\n/);
 			const missing = await run('apk add this-is-no-package 2>&1; echo "status=$?"', /status=1/);
 			expect(missing).toMatch(/no such package|unable to select/i);
 		},
@@ -240,7 +240,9 @@ describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 		const state = await emulator.save_state();
 		await emulator.destroy();
 		screen = '';
+		const started = new Promise((resolve) => emulator.add_listener('emulator-started', resolve));
 		boot(state);
+		await started;
 		channel.setTime(Date.now() / 1000);
 		await run('cat /root/kept.txt', /\r\nkept\r\n/);
 		await channel.request('FILE', '644', '/root/after-resume', [new TextEncoder().encode('yes\n')]);
