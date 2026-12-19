@@ -38,6 +38,14 @@ const { hideSearch = false } = Astro.props;
 				⌘K
 			</kbd>
 		</button>
+		<a
+			href={url('/offline')}
+			class="btn btn-ghost btn-icon"
+			aria-label="Use offline and install the app"
+			title="Use offline and install the app"
+		>
+			<Icon name="cloud-download" class="size-4" />
+		</a>
 		<button type="button" class="btn btn-ghost btn-icon" data-theme-toggle aria-label="Toggle dark mode">
 			<Icon name="sun" class="size-4 hidden dark:block" />
 			<Icon name="moon" class="size-4 dark:hidden" />
