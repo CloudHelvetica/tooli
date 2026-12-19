@@ -1,0 +1,1189 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { ACCEPT } from './extract';
+import { DEFAULT_SYSTEM, formatSize } from './logic';
+import { CONTEXT_SIZES, MODELS } from './models';
+
+const modelOptions = MODELS.map((m) => ({
+	value: m.id,
+	label: m.gpuBytes ? `${m.label} (${formatSize(m.gpuBytes)})` : m.label,
+}));
+const contextOptions = CONTEXT_SIZES.map((n) => ({
+	value: String(n),
+	label: `${n >= 1024 ? `${n / 1024}K` : n} tokens (about ${Math.round((n * 0.75) / 1000)}k words)`,
+}));
+---
+
+<div class="tool-stack">
+	<Panel title="Model">
+		<div class="tool-row items-end">
+			<Select id="model" label="Model" options={modelOptions} value="qwen3.5-0.8b" class="min-w-56 flex-1" />
+			<Select
+				id="device"
+				label="Run on"
+				options={[
+					{ value: 'auto', label: 'GPU if available' },
+					{ value: 'webgpu', label: 'GPU (WebGPU)' },
+					{ value: 'wasm', label: 'CPU (slow)' },
+				]}
+			/>
+			<Button id="load" icon="download">
+				Load model
+			</Button>
+		</div>
+		<p id="model-detail" class="text-sm text-muted" aria-live="polite"></p>
+		<div id="progress-box" class="flex flex-col gap-1.5" hidden>
+			<p id="status" class="text-sm" aria-live="polite"></p>
+			<progress id="progress" class="h-2 w-full accent-[var(--color-accent)]" max="1"></progress>
+		</div>
+	</Panel>
+
+	<Panel title="Files">
+		<FileDrop
+			id="drop"
+			accept={ACCEPT}
+			multiple
+			label="Add files"
+			hint="PDF, Word, PowerPoint, Excel, EPUB, web pages, code, text or pictures — drop them anywhere"
+			samples={['sample-letter.txt']}
+		/>
+		<ul id="files" class="flex flex-col gap-1.5" aria-label="Attached files"></ul>
+		<div class="tool-row items-end">
+			<Select
+				id="reading"
+				label="Long files"
+				options={[
+					{ value: 'auto', label: 'Fast: use the passages that match each question' },
+					{ value: 'thorough', label: 'Thorough: read every part, then answer (slower)' },
+				]}
+				class="flex-1"
+			/>
+		</div>
+		<p id="files-summary" class="text-xs text-muted" aria-live="polite">
+			Files of any length work. Short files go to the model whole; long ones are searched for the passages
+			that answer each question, or read part by part in Thorough mode.
+		</p>
+	</Panel>
+
+	<section class="card flex flex-col" aria-label="Chat">
+		<header class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
+			<label class="sr-only" for="chats">
+				Saved chats
+			</label>
+			<select id="chats" class="input h-8 max-w-64 flex-1 py-0 text-sm"></select>
+			<Button id="new-chat" variant="ghost" size="sm" icon="plus">
+				New chat
+			</Button>
+			<Button id="export" variant="ghost" size="sm" icon="download">
+				Save .md
+			</Button>
+			<Button id="delete-chat" variant="ghost" size="sm" icon="trash-2">
+				Delete
+			</Button>
+		</header>
+		<div
+			id="transcript"
+			class="flex max-h-[70vh] min-h-64 flex-col gap-4 overflow-y-auto p-4"
+			aria-live="polite"
+		>
+			<p id="empty" class="m-auto max-w-md text-center text-sm text-muted">
+				Ask anything, or add files and ask about them. The model runs on your device: nothing you type or
+				attach is uploaded.
+			</p>
+		</div>
+		<form id="composer" class="flex flex-col gap-2 border-t border-line p-3">
+			<label class="sr-only" for="question">
+				Message
+			</label>
+			<textarea
+				id="question"
+				class="input min-h-20 resize-y"
+				rows="3"
+				placeholder="Ask about your files… (Enter to send, Shift+Enter for a new line)"
+			></textarea>
+			<div class="flex flex-wrap items-center gap-2">
+				<Button id="send" type="submit" variant="primary" icon="send">
+					Send
+				</Button>
+				<Button id="stop" icon="square" hidden>
+					Stop
+				</Button>
+				<span id="usage" class="ml-auto text-xs text-muted" aria-live="polite"></span>
+			</div>
+		</form>
+	</section>
+	<Notice />
+
+	<Panel title="Settings">
+		<div class="tool-row items-end">
+			<Select id="context" label="Context size" options={contextOptions} value="16384" />
+			<Select
+				id="max-new"
+				label="Longest answer"
+				options={['512', '1024', '2048', '4096', '8192'].map((n) => ({ value: n, label: `${n} tokens` }))}
+				value="2048"
+			/>
+			<Select
+				id="temperature"
+				label="Creativity"
+				options={[
+					{ value: '0', label: 'Precise (0)' },
+					{ value: '0.3', label: 'Focused (0.3)' },
+					{ value: '0.7', label: 'Balanced (0.7)' },
+					{ value: '1', label: 'Creative (1.0)' },
+				]}
+				value="0.7"
+			/>
+		</div>
+		<div class="flex flex-wrap gap-x-6 gap-y-1">
+			<Toggle id="thinking" label="Think before answering (better reasoning, slower)" />
+			<Toggle id="vision" label="Understand pictures (downloads the picture encoder)" />
+		</div>
+		<TextArea id="system" label="Instructions for the model" rows={3} value={DEFAULT_SYSTEM} mono={false} />
+		<p class="text-xs text-muted">
+			A bigger context lets the model read more of your files at once, but takes longer and needs more memory.
+			Chats are saved in this browser only.
+		</p>
+		<div class="tool-row">
+			<Button id="clear-models" variant="ghost" size="sm" icon="hard-drive">
+				Remove downloaded models
+			</Button>
+			<Button id="clear-chats" variant="ghost" size="sm" icon="trash-2">
+				Delete all chats
+			</Button>
+		</div>
+	</Panel>
+
+	<p class="text-xs text-muted">
+		AI answers can be wrong: check anything important against your files. Models: Qwen3.5 (Apache-2.0) run
+		with Transformers.js, downloaded once from Hugging Face and kept in your browser so chats work offline, or
+		Chrome’s built-in Gemini Nano.
+	</p>
+</div>
+
+<template id="file-row">
+	<li class="flex items-center gap-2 rounded-md border border-line px-3 py-1.5 text-sm">
+		<span data-icon class="text-muted"></span>
+		<span data-name class="min-w-0 flex-1 truncate"></span>
+		<span data-size class="text-xs text-muted"></span>
+		<button type="button" class="btn btn-ghost btn-sm" data-remove aria-label="Remove">
+			✕
+		</button>
+	</li>
+</template>
+
+<style>
+	:global(.msg) {
+		display: flex;
+		flex-direction: column;
+		gap: 0.375rem;
+		max-width: 100%;
+	}
+	:global(.msg-user) {
+		align-self: flex-end;
+		max-width: 85%;
+		border-radius: 0.75rem;
+		background: var(--accent-soft, color-mix(in oklab, var(--accent) 12%, transparent));
+		padding: 0.5rem 0.875rem;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	:global(.msg-ai .body) {
+		line-height: 1.6;
+		overflow-wrap: break-word;
+	}
+	:global(.msg-ai .body > :first-child) {
+		margin-top: 0;
+	}
+	:global(.msg-ai .body :is(p, ul, ol, pre, blockquote, table)) {
+		margin: 0 0 0.75em;
+	}
+	:global(.msg-ai .body :is(ul, ol)) {
+		padding-left: 1.4em;
+	}
+	:global(.msg-ai .body ul) {
+		list-style: disc;
+	}
+	:global(.msg-ai .body ol) {
+		list-style: decimal;
+	}
+	:global(.msg-ai .body :is(h1, h2, h3, h4)) {
+		margin: 1em 0 0.5em;
+		font-weight: 650;
+	}
+	:global(.msg-ai .body pre) {
+		overflow-x: auto;
+		border-radius: 0.5rem;
+		background: var(--surface-2);
+		padding: 0.75rem;
+		font-size: 0.85em;
+	}
+	:global(.msg-ai .body code) {
+		font-family: var(--font-mono, ui-monospace, monospace);
+		font-size: 0.9em;
+	}
+	:global(.msg-ai .body table) {
+		border-collapse: collapse;
+		font-size: 0.9em;
+	}
+	:global(.msg-ai .body :is(th, td)) {
+		border: 1px solid var(--line);
+		padding: 0.25rem 0.5rem;
+	}
+	:global(.msg-ai .body a) {
+		color: var(--accent);
+		text-decoration: underline;
+	}
+	:global(.msg-ai .cite) {
+		border-radius: 0.25rem;
+		background: var(--surface-2);
+		padding: 0 0.25rem;
+		font-size: 0.8em;
+		color: var(--accent);
+		cursor: pointer;
+	}
+	:global(.msg-ai details) {
+		font-size: 0.875rem;
+	}
+	:global(.msg-ai details summary) {
+		cursor: pointer;
+		color: var(--muted);
+	}
+	:global(.msg-ai .thinking) {
+		white-space: pre-wrap;
+		color: var(--muted);
+		border-left: 2px solid var(--line);
+		padding-left: 0.75rem;
+		margin-top: 0.25rem;
+	}
+	:global(.msg-ai .sources li) {
+		border-left: 2px solid var(--line);
+		padding: 0.25rem 0 0.25rem 0.75rem;
+		margin-top: 0.5rem;
+		white-space: pre-wrap;
+		max-height: 10rem;
+		overflow: auto;
+	}
+	:global(.msg-ai .sources li[data-cited]) {
+		border-color: var(--accent);
+	}
+	:global(.msg-ai .sources li.flash) {
+		background: color-mix(in oklab, var(--accent) 12%, transparent);
+	}
+	:global(.msg-ai .meta) {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		font-size: 0.75rem;
+		color: var(--muted);
+	}
+	:global(.msg-ai .cursor::after) {
+		content: '▍';
+		animation: blink 1s steps(2) infinite;
+	}
+	@keyframes blink {
+		to {
+			visibility: hidden;
+		}
+	}
+</style>
+
+<script>
+	import DOMPurify from 'dompurify';
+	import { $, clearError, copyText, download, persist, showError, toast, val, checked } from '~/lib/dom';
+	import { onFiles, readBytes } from '~/lib/files';
+	import { blobSource } from '~/lib/unzip';
+	import { url } from '~/lib/url';
+	import { renderMarkdown } from '../markdown/logic';
+	import { builtinAvailability, builtinGenerate, prepareBuiltin } from './builtin';
+	import { extractDoc, fileKind, joinPages } from './extract';
+	import {
+		batchNotes,
+		buildIndex,
+		chatMarkdown,
+		chatTitle,
+		chunkDocs,
+		chunkSource,
+		citations,
+		DEFAULT_SYSTEM,
+		estimateTokens,
+		filesInstruction,
+		fitHistory,
+		formatPassages,
+		formatSize,
+		isEmptyNote,
+		notesPrompt,
+		planParts,
+		selectContext,
+		splitThinking,
+		userTurn,
+		type ChatMessage,
+		type Chunk,
+		type Doc,
+		type SearchIndex,
+		type Turn,
+	} from './logic';
+	import { model as modelInfo, MODELS, type ModelId } from './models';
+	import { deleteAllChats, deleteChat, listChats, newChatId, saveChat, type Chat } from './store';
+	import type { Generated, Loaded, Message, Request, WorkerMessage } from './worker';
+
+	const SETTINGS = [
+		'model',
+		'device',
+		'reading',
+		'context',
+		'max-new',
+		'temperature',
+		'thinking',
+		'vision',
+		'system',
+	];
+	persist('ai-chat', SETTINGS);
+
+	// ---- State ----------------------------------------------------------------------------------
+
+	let chat: Chat = emptyChat();
+	let chunks: Chunk[] = [];
+	let index: SearchIndex = buildIndex([]);
+	let worker: Worker | undefined;
+	let workerDevice: string | undefined;
+	let nextId = 1;
+	/** What's loaded: a worker model, or Chrome's built-in one with its context size. */
+	let loaded: { model: ModelId; device: string; vision: boolean; contextWindow?: number } | undefined;
+	let abort: AbortController | undefined;
+	let busy = false;
+
+	function emptyChat(): Chat {
+		return { id: newChatId(), title: 'New chat', updated: Date.now(), turns: [], docs: [], images: [] };
+	}
+
+	// ---- Worker ---------------------------------------------------------------------------------
+
+	type Unsent = Request extends infer R ? (R extends Request ? Omit<R, 'id'> : never) : never;
+
+	function call<T>(request: Unsent, onDelta?: (delta: string) => void): Promise<T> {
+		const id = nextId++;
+		const target = worker!;
+		return new Promise((resolve, reject) => {
+			const listener = ({ data }: MessageEvent<Message>) => {
+				if (data.id !== id) return;
+				if ('status' in data) {
+					setStatus(data.status, data.fraction);
+					return;
+				}
+				if ('delta' in data) {
+					onDelta?.(data.delta);
+					return;
+				}
+				target.removeEventListener('message', listener);
+				if (data.ok) resolve(data.result as T);
+				else reject(new Error(data.error));
+			};
+			target.addEventListener('message', listener);
+			target.postMessage({ ...request, id } as Request);
+		});
+	}
+
+	function setStatus(text: string, fraction?: number): void {
+		$('progress-box').hidden = false;
+		$('status').textContent = text;
+		const progress = $<HTMLProgressElement>('progress');
+		if (fraction === undefined) progress.removeAttribute('value');
+		else progress.value = fraction;
+	}
+
+	function hideStatus(): void {
+		$('progress-box').hidden = true;
+	}
+
+	function explain(error: unknown): string {
+		const message = error instanceof Error ? error.message : String(error);
+		if (/failed to fetch|networkerror|load failed|could not locate file|unauthorized/i.test(message)) {
+			return `The model could not be downloaded from Hugging Face. Check your connection and try again. (${message})`;
+		}
+		if (/memory|allocat|out of range|device lost|createBuffer|mapAsync/i.test(message)) {
+			return `Your device ran out of memory for this model. Try a smaller model or context size, or close other tabs. (${message})`;
+		}
+		return message;
+	}
+
+	async function ensureModel(): Promise<NonNullable<typeof loaded>> {
+		const id = val('model') as ModelId;
+		const device = val('device');
+		const vision = checked('vision');
+		if (
+			loaded &&
+			loaded.model === id &&
+			(id === 'chrome' || (loaded.vision === vision && device === workerDevice))
+		) {
+			return loaded;
+		}
+		const info = modelInfo(id);
+		const button = $<HTMLButtonElement>('load');
+		button.disabled = true;
+		try {
+			if (id === 'chrome') {
+				setStatus('Starting Chrome’s built-in model…');
+				const contextWindow = await prepareBuiltin((fraction) =>
+					setStatus(`Chrome is downloading its built-in model… ${Math.round(fraction * 100)}%`, fraction),
+				);
+				loaded = { model: id, device: 'Chrome', vision: false, contextWindow };
+			} else {
+				// ONNX Runtime picks its WebAssembly build once per worker, so a new device needs a new worker.
+				if (worker && workerDevice !== device) {
+					worker.terminate();
+					worker = undefined;
+				}
+				worker ??= new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+				workerDevice = device;
+				const result = await call<Loaded>({
+					type: 'load',
+					model: id,
+					vision: vision && info.vision,
+					device: device as 'auto',
+					base: url('/vendor/ort'),
+				});
+				loaded = { model: id, device: result.device === 'webgpu' ? 'GPU' : 'CPU', vision: result.vision };
+			}
+			showModelDetail();
+			void markDownloaded();
+			return loaded;
+		} catch (error) {
+			loaded = undefined;
+			throw error;
+		} finally {
+			button.disabled = false;
+			hideStatus();
+		}
+	}
+
+	async function showModelDetail(): Promise<void> {
+		const info = modelInfo(val('model'));
+		const el = $('model-detail');
+		if (loaded && loaded.model === info.id) {
+			el.textContent = `${info.label} is ready${loaded.model === 'chrome' ? '' : ` on the ${loaded.device}`}. ${info.detail}`;
+			return;
+		}
+		if (info.id === 'chrome') {
+			const status = await builtinAvailability();
+			el.textContent =
+				status === undefined || status === 'unavailable'
+					? 'This browser has no built-in model. It needs Chrome 148 or later on a desktop computer that meets Google’s requirements.'
+					: `${info.detail}${status === 'available' ? ' Ready to use.' : ' Chrome downloads it the first time.'}`;
+			return;
+		}
+		const cpu = val('device') === 'wasm';
+		const bytes = (cpu ? info.cpuBytes : info.gpuBytes) ?? info.gpuBytes ?? 0;
+		const visionBytes = checked('vision') ? ((cpu ? info.cpuVisionBytes : info.gpuVisionBytes) ?? 0) : 0;
+		const saved = (await downloadedModels()).has(info.id);
+		el.textContent = `${info.detail} ${
+			saved
+				? 'Downloaded: works offline.'
+				: `Downloads ${formatSize(bytes + visionBytes)} once, then works offline.`
+		}${!info.cpu ? ' GPU only.' : ''}`;
+	}
+
+	// ---- Downloaded models (Transformers.js keeps them in Cache Storage) ------------------------
+
+	const MODEL_CACHE = 'transformers-cache';
+
+	async function downloadedModels(): Promise<Set<ModelId>> {
+		const found = new Set<ModelId>();
+		try {
+			if (!(await caches.has(MODEL_CACHE))) return found;
+			const keys = await (await caches.open(MODEL_CACHE)).keys();
+			for (const info of MODELS) {
+				if (
+					info.repo &&
+					keys.some((k) => k.url.includes(info.repo!) && k.url.includes('decoder_model_merged'))
+				) {
+					found.add(info.id);
+				}
+			}
+		} catch {
+			// Cache Storage unavailable (private mode in some browsers).
+		}
+		return found;
+	}
+
+	async function markDownloaded(): Promise<void> {
+		const saved = await downloadedModels();
+		for (const option of $<HTMLSelectElement>('model').options) {
+			const info = modelInfo(option.value);
+			const size = info.gpuBytes ? ` (${formatSize(info.gpuBytes)})` : '';
+			option.textContent = `${info.label}${saved.has(info.id) ? ' — downloaded' : size}`;
+		}
+	}
+
+	$('clear-models').addEventListener('click', async () => {
+		if (
+			!confirm(
+				'Remove the downloaded AI models from this browser? They download again when you next use them.',
+			)
+		)
+			return;
+		const cache = await caches.open(MODEL_CACHE);
+		for (const key of await cache.keys()) {
+			if (MODELS.some((m) => m.repo && key.url.includes(m.repo))) await cache.delete(key);
+		}
+		worker?.terminate();
+		worker = undefined;
+		loaded = undefined;
+		toast('Removed the downloaded models');
+		void markDownloaded();
+		void showModelDetail();
+	});
+
+	// ---- Files ----------------------------------------------------------------------------------
+
+	function refreshFiles(): void {
+		chunks = chunkDocs(chat.docs);
+		index = buildIndex(chunks);
+		const list = $('files');
+		const template = $<HTMLTemplateElement>('file-row');
+		const rows: HTMLElement[] = [];
+		chat.docs.forEach((doc, i) => {
+			const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+			row.querySelector('[data-icon]')!.textContent = '📄';
+			row.querySelector('[data-name]')!.textContent = doc.name;
+			const pages =
+				doc.pages && doc.pages.length > 1 ? `${doc.pages.length} ${doc.pageLabel ?? 'page'}s · ` : '';
+			row.querySelector('[data-size]')!.textContent =
+				`${pages}~${estimateTokens(doc.text).toLocaleString()} tokens`;
+			row.querySelector('[data-remove]')!.addEventListener('click', () => {
+				chat.docs.splice(i, 1);
+				refreshFiles();
+				void persistChat();
+			});
+			rows.push(row);
+		});
+		chat.images.forEach((image, i) => {
+			const row = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+			row.querySelector('[data-icon]')!.textContent = '🖼️';
+			row.querySelector('[data-name]')!.textContent = image.name;
+			row.querySelector('[data-size]')!.textContent = 'picture';
+			row.querySelector('[data-remove]')!.addEventListener('click', () => {
+				chat.images.splice(i, 1);
+				refreshFiles();
+				void persistChat();
+			});
+			rows.push(row);
+		});
+		list.replaceChildren(...rows);
+		const total = chunks.reduce((a, c) => a + c.tokens, 0);
+		const window = contextSize();
+		const summary = $('files-summary');
+		if (!chat.docs.length) {
+			summary.textContent =
+				'Files of any length work. Short files go to the model whole; long ones are searched for the passages that answer each question, or read part by part in Thorough mode.';
+		} else if (total < window * 0.6) {
+			summary.textContent = `About ${total.toLocaleString()} tokens: fits in the model’s context, so it reads all of it for every question.`;
+		} else {
+			const parts = planParts(chunks, partBudget(window)).length;
+			summary.textContent = `About ${total.toLocaleString()} tokens: more than fits at once. Fast mode searches it for each question; Thorough mode reads it in ${parts} parts.`;
+		}
+	}
+
+	async function readPdf(file: File): Promise<Doc> {
+		const { closePdf, openPdf, pageText } = await import('~/lib/pdf-render');
+		const { toRuns, pageText: runsText } = await import('../pdf-to-text/logic');
+		const doc = await openPdf(await readBytes(file));
+		try {
+			const texts: string[] = [];
+			for (let i = 0; i < doc.numPages; i++) {
+				setStatus(`Reading ${file.name}: page ${i + 1} of ${doc.numPages}…`, i / doc.numPages);
+				const page = await pageText(doc, i);
+				texts.push(runsText(toRuns(page.items, page.toView), 'paragraphs'));
+			}
+			const result = joinPages(file.name, texts, 'page');
+			if (!result.text.trim()) {
+				throw new Error(
+					`${file.name} has no text layer (it's probably scanned). Run it through the OCR tool first, then add the text.`,
+				);
+			}
+			return result;
+		} finally {
+			void closePdf(doc);
+		}
+	}
+
+	onFiles('drop', async (files) => {
+		clearError();
+		for (const file of files) {
+			const kind = fileKind(file.name, file.type);
+			try {
+				if (!kind)
+					throw new Error(`${file.name}: this kind of file can't be read. Try PDF, Word, text or code.`);
+				if (kind === 'image') {
+					chat.images.push({ name: file.name, blob: file });
+					if (!checked('vision')) {
+						$<HTMLInputElement>('vision').checked = true;
+						$('vision').dispatchEvent(new Event('change'));
+						toast('Turned on “Understand pictures”');
+					}
+					continue;
+				}
+				setStatus(`Reading ${file.name}…`);
+				const doc =
+					kind === 'pdf'
+						? await readPdf(file)
+						: await extractDoc(file.name, kind, blobSource(file), () => readBytes(file));
+				if (!doc.text.trim()) throw new Error(`${file.name} has no text in it.`);
+				chat.docs.push(doc);
+			} catch (error) {
+				showError(error instanceof Error ? error.message : String(error));
+			}
+		}
+		hideStatus();
+		refreshFiles();
+		void persistChat();
+	});
+
+	// ---- Rendering ------------------------------------------------------------------------------
+
+	function markdownHtml(text: string): string {
+		return DOMPurify.sanitize(renderMarkdown(text));
+	}
+
+	/** Turn [3] in the rendered answer into buttons that show passage 3. */
+	function linkCitations(body: HTMLElement, known: Set<number>, owner: HTMLElement): void {
+		const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+		const nodes: Text[] = [];
+		while (walker.nextNode()) {
+			const node = walker.currentNode as Text;
+			if (/\[\d/.test(node.data) && !node.parentElement?.closest('code, pre')) nodes.push(node);
+		}
+		for (const node of nodes) {
+			const parts = node.data.split(/(\[\d+(?:\s*[-–,]\s*\d+)*\])/);
+			if (parts.length === 1) continue;
+			const fragment = document.createDocumentFragment();
+			for (const part of parts) {
+				const numbers = /^\[/.test(part) ? citations(part, known) : [];
+				if (!numbers.length) {
+					fragment.append(part);
+					continue;
+				}
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.className = 'cite';
+				button.textContent = part;
+				button.title = 'Show the passage';
+				button.addEventListener('click', () => showSource(owner, numbers[0]!));
+				fragment.append(button);
+			}
+			node.replaceWith(fragment);
+		}
+	}
+
+	function showSource(owner: HTMLElement, n: number): void {
+		const details = owner.querySelector<HTMLDetailsElement>('details.sources');
+		const item = owner.querySelector<HTMLElement>(`[data-n="${n}"]`);
+		if (!details || !item) return;
+		details.open = true;
+		item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		item.classList.add('flash');
+		setTimeout(() => item.classList.remove('flash'), 1200);
+	}
+
+	function userBubble(text: string): HTMLElement {
+		const el = document.createElement('div');
+		el.className = 'msg msg-user';
+		el.textContent = text;
+		return el;
+	}
+
+	interface AiBubble {
+		el: HTMLElement;
+		update(text: string, thinkingOn: boolean, streaming: boolean): void;
+		finish(turn: Turn): void;
+	}
+
+	function aiBubble(): AiBubble {
+		const el = document.createElement('div');
+		el.className = 'msg msg-ai';
+		const thinking = document.createElement('details');
+		thinking.hidden = true;
+		const summary = document.createElement('summary');
+		summary.textContent = 'Thinking…';
+		const thoughts = document.createElement('div');
+		thoughts.className = 'thinking';
+		thinking.append(summary, thoughts);
+		const body = document.createElement('div');
+		body.className = 'body';
+		el.append(thinking, body);
+		let pending = 0;
+		let latest = { text: '', thinkingOn: false, streaming: true };
+		const paint = () => {
+			pending = 0;
+			const { thinking: thought, answer, thinkingDone } = splitThinking(latest.text, latest.thinkingOn);
+			thinking.hidden = !thought;
+			thoughts.textContent = thought;
+			summary.textContent = thinkingDone ? 'Thought about it' : 'Thinking…';
+			body.innerHTML = markdownHtml(answer);
+			body.classList.toggle('cursor', latest.streaming && (thinkingDone || !thought));
+			scrollToEnd();
+		};
+		return {
+			el,
+			update(text, thinkingOn, streaming) {
+				latest = { text, thinkingOn, streaming };
+				if (!pending) pending = requestAnimationFrame(paint);
+			},
+			finish(turn) {
+				if (pending) cancelAnimationFrame(pending);
+				renderAnswer(el, turn);
+			},
+		};
+	}
+
+	/** Fill an answer bubble from a finished turn: thinking, answer, sources and actions. */
+	function renderAnswer(el: HTMLElement, turn: Turn): void {
+		el.replaceChildren();
+		if (turn.thinking) {
+			const details = document.createElement('details');
+			const summary = document.createElement('summary');
+			summary.textContent = 'Thought about it';
+			const thoughts = document.createElement('div');
+			thoughts.className = 'thinking';
+			thoughts.textContent = turn.thinking;
+			details.append(summary, thoughts);
+			el.append(details);
+		}
+		const body = document.createElement('div');
+		body.className = 'body';
+		body.innerHTML = markdownHtml(turn.content || '_No answer._');
+		el.append(body);
+		const sources = (turn.sources ?? [])
+			.map((n) => chunks.find((c) => c.n === n))
+			.filter((c): c is Chunk => !!c);
+		const known = new Set(sources.map((c) => c.n));
+		if (sources.length) {
+			linkCitations(body, known, el);
+			const cited = new Set(citations(turn.content, known));
+			const details = document.createElement('details');
+			details.className = 'sources';
+			const summary = document.createElement('summary');
+			const how =
+				turn.mode === 'all'
+					? 'read the whole of your files'
+					: turn.mode === 'notes'
+						? `read every part of your files`
+						: `used ${sources.length} matching passage${sources.length === 1 ? '' : 's'}`;
+			summary.textContent = `Sources: ${how}${cited.size ? `, cited ${cited.size}` : ''}`;
+			const list = document.createElement('ol');
+			// Cited passages first, then the rest the model saw.
+			const ordered = [...sources.filter((c) => cited.has(c.n)), ...sources.filter((c) => !cited.has(c.n))];
+			for (const chunk of ordered.slice(0, 60)) {
+				const item = document.createElement('li');
+				item.dataset.n = String(chunk.n);
+				if (cited.has(chunk.n)) item.dataset.cited = '';
+				const head = document.createElement('strong');
+				head.textContent = `[${chunk.n}] ${chunkSource(chunk, chat.docs)}`;
+				item.append(head, document.createElement('br'), chunk.text);
+				list.append(item);
+			}
+			details.append(summary, list);
+			el.append(details);
+		}
+		const meta = document.createElement('div');
+		meta.className = 'meta';
+		const copy = document.createElement('button');
+		copy.type = 'button';
+		copy.className = 'btn btn-ghost btn-sm';
+		copy.textContent = 'Copy';
+		copy.addEventListener('click', () => copyText(turn.content));
+		meta.append(copy);
+		if (chat.turns.at(-1) === turn) {
+			const again = document.createElement('button');
+			again.type = 'button';
+			again.className = 'btn btn-ghost btn-sm';
+			again.textContent = 'Try again';
+			again.addEventListener('click', () => void regenerate());
+			meta.append(again);
+		}
+		if (turn.stats) {
+			const stats = document.createElement('span');
+			stats.textContent = [turn.model, turn.stats].filter(Boolean).join(' · ');
+			meta.append(stats);
+		}
+		el.append(meta);
+	}
+
+	function renderTranscript(): void {
+		const transcript = $('transcript');
+		const nodes: HTMLElement[] = [];
+		for (const turn of chat.turns) {
+			if (turn.role === 'user') nodes.push(userBubble(turn.content));
+			else {
+				const el = document.createElement('div');
+				el.className = 'msg msg-ai';
+				renderAnswer(el, turn);
+				nodes.push(el);
+			}
+		}
+		$('empty').hidden = nodes.length > 0;
+		transcript.replaceChildren($('empty'), ...nodes);
+		scrollToEnd();
+	}
+
+	function scrollToEnd(): void {
+		const transcript = $('transcript');
+		transcript.scrollTop = transcript.scrollHeight;
+	}
+
+	// ---- Chats ----------------------------------------------------------------------------------
+
+	async function refreshChatList(): Promise<void> {
+		const select = $<HTMLSelectElement>('chats');
+		let saved: Chat[] = [];
+		try {
+			saved = await listChats();
+		} catch {
+			// IndexedDB unavailable: the chat still works, it just isn't saved.
+		}
+		const options = saved.map((c) => new Option(c.title, c.id));
+		if (!saved.some((c) => c.id === chat.id)) options.unshift(new Option(chat.title, chat.id));
+		select.replaceChildren(...options);
+		select.value = chat.id;
+	}
+
+	async function persistChat(): Promise<void> {
+		if (!chat.turns.length && !chat.docs.length && !chat.images.length) return;
+		chat.updated = Date.now();
+		try {
+			await saveChat(chat);
+		} catch {
+			// Storage full or unavailable.
+		}
+		await refreshChatList();
+	}
+
+	async function openChat(next: Chat): Promise<void> {
+		chat = next;
+		refreshFiles();
+		renderTranscript();
+		await refreshChatList();
+	}
+
+	$('chats').addEventListener('change', async () => {
+		if (busy) return;
+		const found = (await listChats()).find((c) => c.id === val('chats'));
+		if (found) await openChat(found);
+	});
+	$('new-chat').addEventListener('click', () => {
+		if (busy) return;
+		void openChat(emptyChat());
+	});
+	$('delete-chat').addEventListener('click', async () => {
+		if (busy || !confirm(`Delete “${chat.title}”?`)) return;
+		await deleteChat(chat.id).catch(() => undefined);
+		const rest = await listChats().catch(() => []);
+		await openChat(rest[0] ?? emptyChat());
+	});
+	$('clear-chats').addEventListener('click', async () => {
+		if (busy || !confirm('Delete every saved chat in this browser?')) return;
+		await deleteAllChats().catch(() => undefined);
+		await openChat(emptyChat());
+	});
+	$('export').addEventListener('click', () => {
+		const name = chat.title.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'chat';
+		download(`${name}.md`, chatMarkdown(chat.title, chat.turns, chat.docs), 'text/markdown');
+	});
+
+	// ---- Asking ---------------------------------------------------------------------------------
+
+	const contextSize = () => {
+		const chosen = Number(val('context'));
+		return loaded?.contextWindow ? Math.min(chosen, loaded.contextWindow) : chosen;
+	};
+	/** Longest note on one part of the files, in Thorough mode. */
+	const NOTE_TOKENS = 400;
+	/** How much of the files Thorough mode reads at a time. */
+	const partBudget = (window: number) => Math.max(512, window - NOTE_TOKENS - 600);
+	const answerBudget = () => Math.min(Number(val('max-new')), Math.floor(contextSize() / 4));
+
+	/** Run the loaded model on `messages`, streaming its text to `onText`. */
+	async function runModel(
+		messages: ChatMessage[],
+		images: Blob[],
+		maxNewTokens: number,
+		onText: (text: string) => void,
+		options: { thinking: boolean; temperature: number },
+	): Promise<{ text: string; stats: string; stopped: boolean }> {
+		if (!loaded) throw new Error('Load a model first.');
+		if (loaded.model === 'chrome') {
+			const started = performance.now();
+			const text = await builtinGenerate(messages, abort!.signal, onText);
+			return {
+				text,
+				stats: `${((performance.now() - started) / 1000).toFixed(1)} s`,
+				stopped: abort!.signal.aborted,
+			};
+		}
+		let text = '';
+		const workerMessages: WorkerMessage[] = messages.map((m, i) =>
+			images.length && i === messages.length - 1 && m.role === 'user'
+				? {
+						role: 'user',
+						content: [...images.map(() => ({ type: 'image' as const })), { type: 'text', text: m.content }],
+					}
+				: m,
+		);
+		const result = await call<Generated>(
+			{
+				type: 'generate',
+				messages: workerMessages,
+				images,
+				options: {
+					maxNewTokens,
+					temperature: options.temperature,
+					topP: options.thinking ? 0.95 : 0.8,
+					thinking: options.thinking,
+				},
+			},
+			(delta) => {
+				text += delta;
+				onText(text);
+			},
+		);
+		const speed = result.seconds > 0 ? `${(result.newTokens / result.seconds).toFixed(1)} tokens/s` : '';
+		return {
+			text: result.text || text,
+			stats: [`read ${result.promptTokens.toLocaleString()} tokens`, speed, loaded.device]
+				.filter(Boolean)
+				.join(' · '),
+			stopped: result.stopped,
+		};
+	}
+
+	function setBusy(on: boolean): void {
+		busy = on;
+		$('send').hidden = on;
+		$('stop').hidden = !on;
+		$<HTMLButtonElement>('load').disabled = on;
+	}
+
+	$('stop').addEventListener('click', () => {
+		abort?.abort();
+		worker?.postMessage({ id: 0, type: 'stop' } satisfies Request);
+	});
+
+	async function answer(question: string): Promise<void> {
+		clearError();
+		setBusy(true);
+		abort = new AbortController();
+		const bubble = aiBubble();
+		$('transcript').append(bubble.el);
+		$('empty').hidden = true;
+		bubble.update('', false, true);
+		try {
+			const current = await ensureModel();
+			const info = modelInfo(current.model);
+			const thinking = checked('thinking') && info.thinking;
+			const temperature = Number(val('temperature'));
+			const window = contextSize();
+			const maxNew = answerBudget();
+			const images = current.vision ? chat.images.map((i) => i.blob) : [];
+			if (chat.images.length && !current.vision) {
+				toast('Pictures are left out: this model can’t see them');
+			}
+
+			const docs = chat.docs;
+			const system = val('system').trim() || DEFAULT_SYSTEM;
+			const previous = chat.turns.slice(0, -1);
+			const lastQuestion = [...previous].reverse().find((t) => t.role === 'user')?.content ?? '';
+			const overhead = 48 + images.length * 400 + estimateTokens(question);
+			const available = window - maxNew - overhead - estimateTokens(system) - 120;
+			if (available < 256)
+				throw new Error('The context size is too small for this question. Raise it in the settings.');
+			const historyBudget = docs.length ? Math.min(Math.floor(available * 0.25), 6000) : available;
+			const history = fitHistory(
+				previous.map((t) => ({ role: t.role, content: t.content })),
+				historyBudget,
+			);
+			const historyTokens = history.reduce((a, m) => a + estimateTokens(m.content) + 4, 0);
+			const fileBudget = available - historyTokens;
+
+			let messages: ChatMessage[];
+			let sources: number[] = [];
+			let mode: Turn['mode'];
+			const total = chunks.reduce((a, c) => a + c.tokens, 0);
+			if (docs.length && val('reading') === 'thorough' && total > fileBudget) {
+				const notes = await readEverything(question, window);
+				mode = 'notes';
+				sources = chunks.map((c) => c.n);
+				messages = [
+					{ role: 'system', content: `${system}\n\n${filesInstruction(docs, 'notes')}` },
+					...history,
+					{ role: 'user', content: `<notes>\n${notes}\n</notes>\n\n${question}` },
+				];
+			} else if (docs.length) {
+				const selection = selectContext(chunks, index, question, fileBudget, lastQuestion);
+				mode = selection.mode;
+				sources = selection.chunks.map((c) => c.n);
+				messages = [
+					{ role: 'system', content: `${system}\n\n${filesInstruction(docs, selection.mode)}` },
+					...history,
+					{ role: 'user', content: userTurn(question, formatPassages(selection.chunks, docs)) },
+				];
+			} else {
+				messages = [{ role: 'system', content: system }, ...history, { role: 'user', content: question }];
+			}
+
+			setStatus('Thinking…');
+			const result = await runModel(
+				messages,
+				images,
+				maxNew,
+				(text) => {
+					hideStatus();
+					bubble.update(text, thinking, true);
+				},
+				{ thinking, temperature },
+			);
+			const split = splitThinking(result.text, thinking);
+			let content = split.answer.trim();
+			if (!content && split.thinking && !split.thinkingDone) {
+				content =
+					'_The answer ran out of room while the model was still thinking. Raise “Longest answer” in the settings, or turn thinking off._';
+			}
+			if (result.stopped) content += content ? '\n\n_(Stopped.)_' : '_(Stopped.)_';
+			const turn: Turn = {
+				role: 'assistant',
+				content,
+				thinking: split.thinking || undefined,
+				sources,
+				mode,
+				model: info.label,
+				stats: result.stats,
+			};
+			chat.turns.push(turn);
+			bubble.finish(turn);
+			renderTranscript();
+			$('usage').textContent = result.stats;
+		} catch (error) {
+			bubble.el.remove();
+			if (!abort.signal.aborted) showError(explain(error));
+		} finally {
+			hideStatus();
+			setBusy(false);
+			abort = undefined;
+			await persistChat();
+		}
+	}
+
+	/**
+	 * Thorough mode: take notes on every part of the files for this question, then condense the
+	 * notes until they fit with the question.
+	 */
+	async function readEverything(question: string, window: number): Promise<string> {
+		const parts = planParts(chunks, partBudget(window));
+		const notes: string[] = [];
+		for (const [i, part] of parts.entries()) {
+			if (abort?.signal.aborted) throw new Error('Stopped.');
+			setStatus(`Reading part ${i + 1} of ${parts.length}…`, i / parts.length);
+			const prompt = notesPrompt(question, formatPassages(part, chat.docs), i + 1, parts.length);
+			const result = await runModel(prompt, [], NOTE_TOKENS, () => undefined, {
+				thinking: false,
+				temperature: 0,
+			});
+			const note = splitThinking(result.text).answer.trim();
+			if (!isEmptyNote(note)) {
+				const first = chunkSource(part[0]!, chat.docs);
+				const last = chunkSource(part.at(-1)!, chat.docs);
+				notes.push(`From ${first === last ? first : `${first} to ${last}`}:\n${note}`);
+			}
+		}
+		if (!notes.length) return 'Nothing in the files relates to the question.';
+		let joined = notes;
+		const target = Math.max(512, window - answerBudget() - 1500);
+		for (let round = 0; round < 3; round++) {
+			const batches = batchNotes(joined, target);
+			if (batches.length === 1) break;
+			const condensed: string[] = [];
+			for (const [i, batch] of batches.entries()) {
+				if (abort?.signal.aborted) throw new Error('Stopped.');
+				setStatus(`Combining notes ${i + 1} of ${batches.length}…`, i / batches.length);
+				const result = await runModel(
+					[
+						{
+							role: 'system',
+							content:
+								'Combine these notes into shorter notes that keep every fact relevant to the question, with their passage numbers like [12].',
+						},
+						{ role: 'user', content: `Question: ${question}\n\n${batch.join('\n\n')}\n\nCombined notes:` },
+					],
+					[],
+					NOTE_TOKENS * 2,
+					() => undefined,
+					{ thinking: false, temperature: 0 },
+				);
+				condensed.push(splitThinking(result.text).answer.trim());
+			}
+			joined = condensed;
+		}
+		return joined.join('\n\n');
+	}
+
+	async function ask(): Promise<void> {
+		if (busy) return;
+		const question = val('question').trim();
+		if (!question) return;
+		if (!chat.turns.length) chat.title = chatTitle(question);
+		chat.turns.push({ role: 'user', content: question });
+		$<HTMLTextAreaElement>('question').value = '';
+		$('transcript').append(userBubble(question));
+		$('empty').hidden = true;
+		scrollToEnd();
+		await answer(question);
+	}
+
+	async function regenerate(): Promise<void> {
+		if (busy) return;
+		if (chat.turns.at(-1)?.role === 'assistant') chat.turns.pop();
+		const last = chat.turns.at(-1);
+		if (last?.role !== 'user') return;
+		renderTranscript();
+		await answer(last.content);
+	}
+
+	$('composer').addEventListener('submit', (event) => {
+		event.preventDefault();
+		void ask();
+	});
+	$('question').addEventListener('keydown', (event) => {
+		if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+			event.preventDefault();
+			void ask();
+		}
+	});
+
+	$('load').addEventListener('click', async () => {
+		clearError();
+		try {
+			await ensureModel();
+		} catch (error) {
+			showError(explain(error));
+		}
+	});
+	for (const id of ['model', 'device', 'vision']) {
+		$(id).addEventListener('change', () => void showModelDetail());
+	}
+	$('context').addEventListener('change', refreshFiles);
+
+	// ---- Start ----------------------------------------------------------------------------------
+
+	(async () => {
+		void markDownloaded();
+		void showModelDetail();
+		// Each visit starts a new chat; earlier ones are in the list above the transcript.
+		await refreshChatList();
+	})();
+</script>
