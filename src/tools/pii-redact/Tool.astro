@@ -141,6 +141,17 @@ import { CATEGORIES } from './logic';
 
 	let worker: Worker | undefined;
 	let nextId = 1;
+	/** Set once WebGPU has failed here: later runs go straight to the CPU. */
+	let cpu = false;
+
+	class DetectError extends Error {
+		constructor(
+			message: string,
+			readonly device?: 'webgpu' | 'wasm',
+		) {
+			super(message);
+		}
+	}
 	/** What the model found in `scanned`; undefined until it has run. */
 	let found: Entity[] | undefined;
 	let scanned = '';
@@ -163,16 +174,34 @@ import { CATEGORIES } from './logic';
 				}
 				worker!.removeEventListener('message', listener);
 				if (data.ok) resolve(data.result);
-				else reject(new Error(data.error));
+				else reject(new DetectError(data.error, data.device));
 			};
 			worker!.addEventListener('message', listener);
-			worker!.postMessage({ id, type: 'detect', base: url('/vendor/ort'), text } satisfies Request);
+			worker!.postMessage({ id, type: 'detect', base: url('/vendor/ort'), text, cpu } satisfies Request);
 		});
+	}
+
+	const isDownloadError = (message: string) => /fetch|network/i.test(message);
+
+	/** Run on WebGPU if there is one, and on the CPU if WebGPU fails (some GPUs and drivers can't run it). */
+	async function detectAnywhere(text: string): Promise<{ entities: Entity[]; device: string }> {
+		try {
+			return await detect(text);
+		} catch (error) {
+			if (!(error instanceof DetectError) || error.device !== 'webgpu' || isDownloadError(error.message))
+				throw error;
+			console.warn('WebGPU failed, using the CPU instead:', error.message);
+			worker?.terminate();
+			worker = undefined;
+			cpu = true;
+			$('status').textContent = 'The GPU could not run the model, so switching to the CPU…';
+			return detect(text);
+		}
 	}
 
 	function explain(error: unknown): string {
 		const message = error instanceof Error ? error.message : String(error);
-		if (/fetch|network|load/i.test(message) && !/tokenizer/i.test(message)) {
+		if (isDownloadError(message)) {
 			return `The model could not be downloaded from Hugging Face. Check your connection and try again. (${message})`;
 		}
 		if (/memory|allocation|out of range/i.test(message)) {
@@ -259,7 +288,7 @@ import { CATEGORIES } from './logic';
 		const button = $<HTMLButtonElement>('find');
 		button.disabled = true;
 		try {
-			const result = await detect(text);
+			const result = await detectAnywhere(text);
 			found = result.entities;
 			scanned = text;
 			kept.clear();
