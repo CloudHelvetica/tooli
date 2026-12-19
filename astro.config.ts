@@ -66,6 +66,12 @@ export default defineConfig({
 				'node_modules/@huggingface/transformers/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs',
 			'vendor/ort/ort-wasm-simd-threaded.asyncify.wasm':
 				'node_modules/@huggingface/transformers/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm',
+			// The plain build for the CPU: the WebGPU one above has no CPU kernel for the model's
+			// quantized embeddings (GatherBlockQuantized).
+			'vendor/ort/ort-wasm-simd-threaded.mjs':
+				'node_modules/@huggingface/transformers/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs',
+			'vendor/ort/ort-wasm-simd-threaded.wasm':
+				'node_modules/@huggingface/transformers/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
 			// SQL Studio's database engine: DuckDB's worker and WebAssembly (the build with native exceptions).
 			'vendor/duckdb/duckdb-browser-eh.worker.js':
 				'node_modules/@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js',
