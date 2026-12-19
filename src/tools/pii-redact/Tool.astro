@@ -1,0 +1,291 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { CATEGORIES } from './logic';
+---
+
+<div class="tool-stack">
+	<TextArea
+		id="input"
+		label="Text to check"
+		rows={10}
+		placeholder="Paste an email, letter, chat log, CSV or notes. Names, addresses, account numbers and other personal details are found by an AI model on your device."
+		paste
+		clear
+		mono={false}
+	/>
+	<FileDrop
+		id="drop"
+		accept="text/*,.txt,.md,.csv,.json,.log,.eml"
+		label="Open a text file"
+		hint="or drop one anywhere on this page"
+		samples={['sample-letter.txt']}
+	/>
+
+	<div class="tool-row items-center">
+		<Button id="find" variant="primary" icon="scan-eye">
+			Find personal data
+		</Button>
+		<span id="device" class="text-sm text-muted" aria-live="polite">
+			The model (about 800 MB) downloads the first time. A GPU makes it much faster.
+		</span>
+	</div>
+	<div id="progress-box" class="card flex flex-col gap-2 p-4" hidden>
+		<p id="status" class="text-sm" aria-live="polite"></p>
+		<progress id="progress" class="h-2 w-full accent-[var(--color-accent)]" max="1"></progress>
+	</div>
+	<Notice />
+
+	<Panel title="What to redact">
+		<div class="flex flex-wrap gap-x-6 gap-y-1">
+			{Object.entries(CATEGORIES).map(([key, { label }]) => (
+				<Toggle id={`cat-${key}`} label={label} checked={key !== 'private_date'} />
+			))}
+		</div>
+		<div class="tool-row items-end">
+			<Select
+				id="style"
+				label="Replace with"
+				options={[
+					{ value: 'placeholder', label: 'Numbered placeholders, e.g. [PERSON_1]' },
+					{ value: 'label', label: 'The kind of data, e.g. [PERSON]' },
+					{ value: 'block', label: 'Black bars ████' },
+				]}
+			/>
+			<Toggle id="patterns" label="Also use pattern rules for keys, cards and IBANs" checked />
+		</div>
+	</Panel>
+
+	<section id="results" class="tool-stack" hidden>
+		<div class="flex flex-col gap-1.5">
+			<h2 class="label">Found: click a highlight to keep that text</h2>
+			<p id="counts" class="flex flex-wrap items-center gap-2 text-sm text-muted" aria-live="polite"></p>
+			<div
+				id="preview"
+				class="card max-h-96 overflow-auto whitespace-pre-wrap break-words p-4 text-sm leading-relaxed"
+			></div>
+		</div>
+		<TextArea id="output" label="Redacted text" rows={10} readonly copy mono={false} />
+		<div class="tool-row">
+			<Button id="save" icon="download">
+				Download .txt
+			</Button>
+		</div>
+	</section>
+
+	<p class="text-xs text-muted">
+		AI models miss things and sometimes flag harmless text, so read the result before you share it. The model
+		is OpenAI's Privacy Filter (Apache-2.0), run with Transformers.js; only the model files are downloaded,
+		never your text.
+	</p>
+</div>
+
+<style>
+	:global(#preview mark) {
+		border-radius: 0.25rem;
+		padding: 0 0.125rem;
+		cursor: pointer;
+		color: inherit;
+		background: color-mix(in oklab, var(--pii, #f59e0b) 30%, transparent);
+		box-shadow: inset 0 -2px 0 var(--pii, #f59e0b);
+	}
+	:global(#preview mark[data-kept]) {
+		background: transparent;
+		box-shadow: inset 0 -1px 0 var(--color-muted, #888);
+		text-decoration: line-through dotted;
+	}
+	:global(#preview mark[data-category='private_person']) {
+		--pii: #3b82f6;
+	}
+	:global(#preview mark[data-category='private_address']) {
+		--pii: #10b981;
+	}
+	:global(#preview mark[data-category='private_email']),
+	:global(#preview mark[data-category='private_url']) {
+		--pii: #8b5cf6;
+	}
+	:global(#preview mark[data-category='private_phone']) {
+		--pii: #ec4899;
+	}
+	:global(#preview mark[data-category='account_number']) {
+		--pii: #f97316;
+	}
+	:global(#preview mark[data-category='secret']) {
+		--pii: #ef4444;
+	}
+</style>
+
+<script>
+	import { $, checked, clearError, download, live, persist, showError, val, setVal } from '~/lib/dom';
+	import { onFiles } from '~/lib/files';
+	import { url } from '~/lib/url';
+	import {
+		applyRedactions,
+		CATEGORIES,
+		mergeEntities,
+		patternEntities,
+		type Category,
+		type Entity,
+		type Style,
+	} from './logic';
+	import type { Message, Request } from './worker';
+
+	const categories = Object.keys(CATEGORIES) as Category[];
+	const toggles = categories.map((c) => `cat-${c}`);
+	persist('pii-redact', [...toggles, 'style', 'patterns']);
+
+	let worker: Worker | undefined;
+	let nextId = 1;
+	/** What the model found in `scanned`; undefined until it has run. */
+	let found: Entity[] | undefined;
+	let scanned = '';
+	/** Entities the user clicked to keep, by "start:end". */
+	const kept = new Set<string>();
+
+	function detect(text: string): Promise<{ entities: Entity[]; device: string }> {
+		worker ??= new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+		const id = nextId++;
+		return new Promise((resolve, reject) => {
+			const listener = ({ data }: MessageEvent<Message>) => {
+				if (data.id !== id) return;
+				if ('status' in data) {
+					$('progress-box').hidden = false;
+					$('status').textContent = data.status;
+					const progress = $<HTMLProgressElement>('progress');
+					if (data.fraction === undefined) progress.removeAttribute('value');
+					else progress.value = data.fraction;
+					return;
+				}
+				worker!.removeEventListener('message', listener);
+				if (data.ok) resolve(data.result);
+				else reject(new Error(data.error));
+			};
+			worker!.addEventListener('message', listener);
+			worker!.postMessage({ id, type: 'detect', base: url('/vendor/ort'), text } satisfies Request);
+		});
+	}
+
+	function explain(error: unknown): string {
+		const message = error instanceof Error ? error.message : String(error);
+		if (/fetch|network|load/i.test(message) && !/tokenizer/i.test(message)) {
+			return `The model could not be downloaded from Hugging Face. Check your connection and try again. (${message})`;
+		}
+		if (/memory|allocation|out of range/i.test(message)) {
+			return `Your browser ran out of memory running the model. Try a shorter text, or a browser with WebGPU such as Chrome or Edge. (${message})`;
+		}
+		return message;
+	}
+
+	const key = (e: Entity) => `${e.start}:${e.end}`;
+
+	function selected(): Entity[] {
+		if (!found) return [];
+		const enabled = new Set(categories.filter((c) => checked(`cat-${c}`)));
+		const all = checked('patterns') ? [...found, ...patternEntities(scanned)] : found;
+		return mergeEntities(all.filter((e) => enabled.has(e.category)));
+	}
+
+	function render(): void {
+		if (!found) return;
+		const entities = selected();
+		const preview = $('preview');
+		const nodes: Node[] = [];
+		let cursor = 0;
+		for (const entity of entities) {
+			nodes.push(document.createTextNode(scanned.slice(cursor, entity.start)));
+			const mark = document.createElement('mark');
+			mark.textContent = entity.text;
+			mark.dataset.category = entity.category;
+			mark.dataset.key = key(entity);
+			mark.tabIndex = 0;
+			mark.title = `${CATEGORIES[entity.category].label}${entity.score < 1 ? `, ${Math.round(entity.score * 100)}% sure` : ''}. Click to ${kept.has(key(entity)) ? 'redact' : 'keep'}.`;
+			if (kept.has(key(entity))) mark.dataset.kept = '';
+			nodes.push(mark);
+			cursor = entity.end;
+		}
+		nodes.push(document.createTextNode(scanned.slice(cursor)));
+		preview.replaceChildren(...nodes);
+
+		const redacted = entities.filter((e) => !kept.has(key(e)));
+		setVal('output', applyRedactions(scanned, redacted, val('style') as Style));
+
+		const counts = $('counts');
+		const tally = new Map<Category, number>();
+		for (const e of redacted) tally.set(e.category, (tally.get(e.category) ?? 0) + 1);
+		const lead = document.createElement('span');
+		lead.textContent = redacted.length === 0 ? 'Nothing to redact.' : `Redacting ${redacted.length}:`;
+		counts.replaceChildren(
+			lead,
+			...[...tally].map(([category, n]) => {
+				const chip = document.createElement('span');
+				chip.className = 'chip';
+				chip.textContent = `${CATEGORIES[category].label} ×${n}`;
+				return chip;
+			}),
+		);
+		$('results').hidden = false;
+	}
+
+	function toggleMark(target: EventTarget | null): void {
+		const mark = (target as HTMLElement | null)?.closest('mark');
+		const id = mark?.dataset.key;
+		if (!id) return;
+		if (kept.has(id)) kept.delete(id);
+		else kept.add(id);
+		render();
+		$('preview').querySelector<HTMLElement>(`mark[data-key="${id}"]`)?.focus();
+	}
+
+	$('preview').addEventListener('click', (event) => toggleMark(event.target));
+	$('preview').addEventListener('keydown', (event) => {
+		if (event.key === 'Enter' || event.key === ' ') {
+			event.preventDefault();
+			toggleMark(event.target);
+		}
+	});
+
+	$('find').addEventListener('click', async () => {
+		const text = val('input');
+		clearError();
+		if (text.trim() === '') {
+			showError('Paste some text or open a file first.');
+			return;
+		}
+		const button = $<HTMLButtonElement>('find');
+		button.disabled = true;
+		try {
+			const result = await detect(text);
+			found = result.entities;
+			scanned = text;
+			kept.clear();
+			$('device').textContent = `Ran on the ${result.device}.`;
+			render();
+		} catch (error) {
+			showError(explain(error));
+		} finally {
+			button.disabled = false;
+			$('progress-box').hidden = true;
+		}
+	});
+
+	live([...toggles, 'style', 'patterns'], render);
+	live(['input'], () => {
+		if (found && val('input') !== scanned) {
+			found = undefined;
+			$('results').hidden = true;
+		}
+	});
+
+	onFiles('drop', async ([file]) => {
+		if (!file) return;
+		setVal('input', await file.text());
+		$('input').dispatchEvent(new Event('input'));
+	});
+
+	$('save').addEventListener('click', () => download('redacted.txt', val('output')));
+</script>

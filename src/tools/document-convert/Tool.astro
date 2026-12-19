@@ -1,0 +1,282 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import NextTools from '~/components/NextTools.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { ACCEPT, INPUTS, OUTPUTS } from './logic';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		samples={['sample.docx']}
+		accept={ACCEPT.join(',')}
+		label="Choose a document"
+		hint="Word, OpenDocument, Markdown, HTML, EPUB, LaTeX and more: or paste text below"
+	/>
+
+	<div id="chosen" class="card flex items-center gap-3 p-3 text-sm" hidden>
+		<span id="chosen-name" class="min-w-0 flex-1 truncate font-medium"></span>
+		<Button id="forget" size="sm" variant="ghost" icon="x">
+			Use pasted text instead
+		</Button>
+	</div>
+
+	<details id="paste-box" class="text-sm">
+		<summary class="cursor-pointer font-medium">Or paste text</summary>
+		<TextArea id="text" label="Text to convert" rows={8} paste clear class="mt-2" />
+	</details>
+
+	<div class="tool-row items-end">
+		<Select
+			id="from"
+			label="From"
+			options={[
+				{ value: 'auto', label: 'Detect from file name' },
+				...INPUTS.map((f) => ({ value: f.id, label: f.label })),
+			]}
+		/>
+		<Select id="to" label="To" value="pdf" options={OUTPUTS.map((f) => ({ value: f.id, label: f.label }))} />
+	</div>
+	<div class="tool-row items-end">
+		<Toggle id="toc" label="Table of contents" />
+		<Toggle id="numbers" label="Number the sections" />
+		<div id="pdf-options" class="flex flex-wrap items-end gap-3">
+			<Select
+				id="paper"
+				label="Paper"
+				options={[
+					{ value: 'a4', label: 'A4' },
+					{ value: 'us-letter', label: 'US Letter' },
+				]}
+			/>
+			<Select id="font-size" label="Text size" value="11pt" options={['10pt', '11pt', '12pt']} />
+		</div>
+	</div>
+
+	<div class="tool-row items-center">
+		<Button id="convert" variant="primary" icon="file-output">
+			Convert
+		</Button>
+		<span id="summary" class="text-sm text-muted" aria-live="polite"></span>
+	</div>
+
+	<div id="progress-box" class="card flex flex-col gap-2 p-4" hidden>
+		<p id="status" class="text-sm" aria-live="polite"></p>
+		<progress id="progress" class="h-2 w-full accent-[var(--color-accent)]" max="1"></progress>
+	</div>
+	<Notice />
+	<ul id="warnings" class="flex list-disc flex-col gap-1 pl-5 text-sm text-muted" hidden></ul>
+
+	<section id="result" class="flex flex-col gap-3" hidden>
+		<div class="tool-row items-center">
+			<Button id="save" variant="primary" icon="download">
+				<span id="save-label">Download</span>
+			</Button>
+			<Button id="save-zip" icon="file-archive" hidden>
+				Download with images (.zip)
+			</Button>
+		</div>
+		<div id="output-box">
+			<TextArea id="output" label="Result" rows={14} readonly copy />
+		</div>
+		<NextTools />
+	</section>
+
+	<p class="text-xs text-muted">
+		Pandoc (17 MB) loads from this site the first time you convert, and PDF export adds the Typst typesetter
+		and fonts (14 MB); after that both work offline. Documents never leave your device. Layout is rebuilt from
+		the document's structure (headings, lists, tables, images), so complex Word layouts won't match exactly.
+		PDF fonts cover Latin, Greek and Cyrillic text.
+	</p>
+</div>
+
+<script>
+	import { $, checked, clearError, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, withExtension } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
+	import { url } from '~/lib/url';
+	import { createZip } from '~/lib/zip';
+	import { detectInput, outputById } from './logic';
+	import type { Message, Output, Request } from './worker';
+
+	let file: File | null = null;
+	let result: Output | null = null;
+	let busy = false;
+	let worker: Worker | null = null;
+	let nextId = 1;
+	const pending = new Map<number, { resolve: (o: Output) => void; reject: (e: Error) => void }>();
+
+	function progress(text: string, value?: number) {
+		$('progress-box').hidden = !text;
+		setVal('status', text);
+		const bar = $<HTMLProgressElement>('progress');
+		if (value === undefined) bar.removeAttribute('value');
+		else bar.value = value;
+	}
+
+	function start(): Worker {
+		const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+		w.addEventListener('message', (event: MessageEvent<Message>) => {
+			const message = event.data;
+			if ('status' in message) return progress(message.status, message.fraction);
+			const waiting = pending.get(message.id);
+			pending.delete(message.id);
+			if (message.ok) waiting?.resolve(message.result);
+			else waiting?.reject(new Error(message.error));
+		});
+		w.addEventListener('error', (event) => {
+			event.preventDefault();
+			for (const waiting of pending.values())
+				waiting.reject(
+					new Error('The converter stopped: the document may be too large for this browser tab.'),
+				);
+			pending.clear();
+			worker?.terminate();
+			worker = null;
+		});
+		return w;
+	}
+
+	function run(request: Omit<Request, 'id'>, transfer: Transferable[]): Promise<Output> {
+		worker ??= start();
+		const id = nextId++;
+		return new Promise((resolve, reject) => {
+			pending.set(id, { resolve, reject });
+			worker!.postMessage({ ...request, id }, transfer);
+		});
+	}
+
+	onFiles('drop', ([picked]) => {
+		file = picked;
+		hideNext();
+		$('chosen').hidden = false;
+		setVal('chosen-name', `${picked.name} · ${formatBytes(picked.size)}`);
+		const detected = detectInput(picked.name);
+		setVal('from', detected?.id ?? 'auto');
+		update();
+		void convert();
+	});
+
+	on('forget', 'click', () => {
+		file = null;
+		$('chosen').hidden = true;
+		$<HTMLDetailsElement>('paste-box').open = true;
+		update();
+	});
+
+	function update() {
+		$('pdf-options').hidden = val('to') !== 'pdf';
+		$<HTMLButtonElement>('convert').disabled = busy || (!file && !val('text').trim());
+	}
+
+	async function convert() {
+		if (busy) return;
+		const text = val('text');
+		if (!file && !text.trim()) return showError('Choose a document or paste some text first.');
+		let from = val('from');
+		if (from === 'auto') from = (file && detectInput(file.name)?.id) || 'markdown';
+		const to = val('to');
+		const output = outputById(to)!;
+		busy = true;
+		update();
+		clearError();
+		$('warnings').hidden = true;
+		$('result').hidden = true;
+		hideNext();
+		setVal('summary', '');
+		progress('Starting…');
+		await nextFrame();
+		try {
+			const data = file ? await readBytes(file) : undefined;
+			const input = file && data ? { name: file.name, data } : { text };
+			const started = performance.now();
+			result = await run(
+				{
+					type: 'convert',
+					base: url('/vendor'),
+					from,
+					to,
+					options: {
+						toc: checked('toc'),
+						numberSections: checked('numbers'),
+						paper: val('paper') as 'a4' | 'us-letter',
+						fontSize: val('font-size') as '10pt' | '11pt' | '12pt',
+					},
+					input,
+				},
+				data ? [data.buffer] : [],
+			);
+			const seconds = ((performance.now() - started) / 1000).toFixed(1);
+			const size =
+				typeof result.main.data === 'string' ? new Blob([result.main.data]).size : result.main.data.length;
+			setVal('summary', `${output.label} · ${formatBytes(size)} · ${seconds} s`);
+			if (result.warnings.length) {
+				$('warnings').hidden = false;
+				$('warnings').replaceChildren(
+					...result.warnings.slice(0, 8).map((w) => {
+						const li = document.createElement('li');
+						li.textContent = w;
+						return li;
+					}),
+				);
+			}
+			$('result').hidden = false;
+			const textual = typeof result.main.data === 'string';
+			$('output-box').hidden = !textual;
+			setVal('output', textual ? (result.main.data as string) : '');
+			$('save-zip').hidden = !result.media.length;
+			setVal('save-label', `Download .${output.extension}`);
+			if (!textual) save();
+			offerNext([mainFile()]);
+		} catch (error) {
+			showError(error instanceof Error ? error.message : String(error));
+		} finally {
+			busy = false;
+			progress('');
+			update();
+		}
+	}
+
+	function mainFile(): File {
+		const output = outputById(val('to'))!;
+		const name = withExtension(file?.name ?? 'document', output.extension);
+		const data = result!.main.data;
+		return new File([typeof data === 'string' ? data : (data as Uint8Array<ArrayBuffer>)], name, {
+			type: output.mime,
+		});
+	}
+
+	function save() {
+		if (!result) return;
+		const f = mainFile();
+		download(f.name, f, f.type);
+	}
+
+	on('save', 'click', save);
+	on('save-zip', 'click', () => {
+		if (!result) return;
+		const main = mainFile();
+		const encoder = new TextEncoder();
+		const zip = createZip([
+			{
+				name: main.name,
+				data: typeof result.main.data === 'string' ? encoder.encode(result.main.data) : result.main.data,
+			},
+			...result.media.map((m) => ({ name: m.name, data: m.data })),
+		]);
+		download(
+			withExtension(main.name, 'zip'),
+			new Blob([zip as Uint8Array<ArrayBuffer>], { type: 'application/zip' }),
+			'application/zip',
+		);
+	});
+	on('convert', 'click', () => void convert());
+
+	persist('document-convert', ['to', 'toc', 'numbers', 'paper', 'font-size']);
+	live(['to', 'text'], update);
+</script>

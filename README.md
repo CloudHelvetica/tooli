@@ -131,3 +131,17 @@ aports entry.
 
 The audio and video tools load [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0) only when a
 file is opened. Its files are shipped unmodified, and its source is at that link.
+
+Several tools serve WebAssembly builds of larger programs, unmodified and loaded only on their own pages:
+[pandoc](https://github.com/jgm/pandoc) 3.14 (GPL-2.0-or-later, via
+[pandoc-wasm](https://github.com/haskell-wasm/pandoc)) in the document converter, with
+[typst.ts](https://github.com/Myriad-Dreamin/typst.ts) (Apache-2.0) and the Libertinus, DejaVu and New Computer
+Modern fonts (OFL and free licences) for PDF;
+[Wiregasm](https://github.com/good-tools/wiregasm) 2.1.0, Wireshark 4.6's dissectors (GPL-2.0-or-later), in the
+packet capture viewer; [7-Zip](https://www.7-zip.org) through [7z-wasm](https://github.com/use-strict/7z-wasm)
+(LGPL-2.1, with the unRAR restriction on RAR code) in the archive tools;
+[DuckDB-Wasm](https://github.com/duckdb/duckdb-wasm) (MIT) and [SQLite](https://sqlite.org) (public domain) in
+SQL Studio; and [Pyodide](https://pyodide.org) 314 (MPL-2.0, with CPython under the PSF licence and its packages
+under their own licences) in the Python notebook. Their sources are at those links. The AI PII Redactor downloads
+OpenAI's [Privacy Filter](https://huggingface.co/openai/privacy-filter) model (Apache-2.0) from Hugging Face
+when it is first used.

@@ -33,6 +33,11 @@ jobs:
           path: .cache/linux-image
           key: linux-image-${{ hashFiles('src/integrations/linux-image.ts', 'src/tools/linux-sandbox/guest/**', 'src/tools/linux-sandbox/bios/**', 'package-lock.json') }}
           restore-keys: linux-image-
+      # The Python notebook's packages come from Pyodide's release archive (~250 MB download); keep them.
+      - uses: actions/cache@v4
+        with:
+          path: .cache/pyodide
+          key: pyodide-${{ hashFiles('src/integrations/pyodide.ts', 'package-lock.json') }}
       - run: npm test
       - name: Build
         run: npm run build
