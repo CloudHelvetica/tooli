@@ -192,7 +192,8 @@ import { ACCEPT, INPUTS, OUTPUTS } from './logic';
 		progress('Starting…');
 		await nextFrame();
 		try {
-			const input = file ? { name: file.name, data: await readBytes(file) } : { text };
+			const data = file ? await readBytes(file) : undefined;
+			const input = file && data ? { name: file.name, data } : { text };
 			const started = performance.now();
 			result = await run(
 				{
@@ -208,7 +209,7 @@ import { ACCEPT, INPUTS, OUTPUTS } from './logic';
 					},
 					input,
 				},
-				'data' in input ? [input.data.buffer] : [],
+				data ? [data.buffer] : [],
 			);
 			const seconds = ((performance.now() - started) / 1000).toFixed(1);
 			const size =

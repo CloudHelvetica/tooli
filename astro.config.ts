@@ -55,6 +55,11 @@ export default defineConfig({
 				'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
 			// 7-Zip in WebAssembly (LGPL with the unRAR restriction; see its License.txt), for the archive tools.
 			'vendor/7zip/7zz.wasm': 'node_modules/7z-wasm/7zz.wasm',
+			// ONNX Runtime for Transformers.js (AI PII Redactor): the version it bundles, not ours.
+			'vendor/ort/ort-wasm-simd-threaded.asyncify.mjs':
+				'node_modules/@huggingface/transformers/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs',
+			'vendor/ort/ort-wasm-simd-threaded.asyncify.wasm':
+				'node_modules/@huggingface/transformers/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm',
 			// SQL Studio's database engine: DuckDB's worker and WebAssembly (the build with native exceptions).
 			'vendor/duckdb/duckdb-browser-eh.worker.js':
 				'node_modules/@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js',
