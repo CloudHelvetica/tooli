@@ -15,7 +15,9 @@ Node 22+ is required (see `.nvmrc`). Before opening a pull request run `npm run 
 The first `npm run dev`, `check` or `build` downloads Alpine Linux's release files (~34 MB) for the
 Linux sandbox into `.cache/linux-image` and builds its boot image there; later runs reuse it. If the
 download fails, the site still builds and that page says the image is missing (in CI it fails the
-build). Behind an HTTP proxy, set `NODE_USE_ENV_PROXY=1` so Node's `fetch` uses it.
+build). It also downloads the Alpine packages that the sandbox's `apk add` installs (see
+`src/integrations/linux-packages.ts`): the package indexes on every build, and package files only
+when they change. Behind an HTTP proxy, set `NODE_USE_ENV_PROXY=1` so Node's `fetch` uses it.
 
 The first build also downloads the models that machine-learning tools run in the browser (the
 Background Remover's, 43 MB) into `.cache/models`; see `src/integrations/models.ts`. They are

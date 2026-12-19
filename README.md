@@ -124,6 +124,10 @@ modules (GPL-2.0) and the minimal root filesystem (BusyBox, GPL-2.0; musl, MIT; 
 unmodified; their sources are in [Alpine's aports](https://gitlab.alpinelinux.org/alpine/aports) and
 on [kernel.org](https://kernel.org). The BIOS files in `src/tools/linux-sandbox/bios` are
 [SeaBIOS](https://www.seabios.org) 1.16.2 (LGPL-3.0) and its VGA BIOS as built by the v86 project.
+For the sandbox's `apk add`, the build also downloads a set of Alpine packages (listed in
+`src/integrations/linux-packages.ts`) and their dependencies from the current Alpine 3.25 indexes and
+serves them unmodified, with Alpine's signed indexes; each package's license and sources are in its
+aports entry.
 
 The audio and video tools load [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0) only when a
 file is opened. Its files are shipped unmodified, and its source is at that link.

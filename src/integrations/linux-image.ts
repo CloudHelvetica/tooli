@@ -28,7 +28,9 @@ import { download, sha256 } from './download';
  */
 
 const ALPINE_VERSION = '3.25.0';
-const ALPINE = 'https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86';
+export const ALPINE_MIRROR = 'https://dl-cdn.alpinelinux.org/alpine';
+export const ALPINE_BRANCH = 'v3.25';
+const ALPINE = `${ALPINE_MIRROR}/${ALPINE_BRANCH}/releases/x86`;
 const SOURCES = {
 	rootfs: {
 		url: `${ALPINE}/alpine-minirootfs-${ALPINE_VERSION}-x86.tar.gz`,
@@ -59,10 +61,16 @@ const GUEST_FILES: [from: string, to: string, mode: number][] = [
 	['inittab', 'etc/inittab', 0o644],
 	['hostname', 'etc/hostname', 0o644],
 	['motd', 'etc/motd', 0o644],
+	// Local repositories the page fills (see linux-packages.ts), instead of Alpine's mirrors.
+	['repositories', 'etc/apk/repositories', 0o644],
 	['boot', 'usr/lib/tooli/boot', 0o755],
 	['shell', 'usr/lib/tooli/shell', 0o755],
 	['agent', 'usr/lib/tooli/agent', 0o755],
 	['enter', 'usr/lib/tooli/enter', 0o755],
+	['get', 'usr/lib/tooli/get', 0o755],
+	// Before /sbin/apk in PATH.
+	['apk', 'usr/local/bin/apk', 0o755],
+	['fetch', 'usr/local/bin/fetch', 0o755],
 	['run', 'usr/local/bin/run', 0o755],
 	['images', 'usr/local/bin/images', 0o755],
 	['download', 'usr/local/bin/download', 0o755],

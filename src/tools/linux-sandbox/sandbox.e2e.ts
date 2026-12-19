@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import type { PackageFiles } from '~/integrations/linux-packages';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { V86 } from 'v86';
@@ -18,13 +19,50 @@ const builds = existsSync(out) ? readdirSync(out) : [];
 const dir = join(out, builds[0] ?? 'missing');
 const file = (name: string) => new Uint8Array(readFileSync(join(dir, name))).buffer;
 const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
+const packagesOut = join(cache, 'packages/out');
+const packageBuilds = existsSync(packagesOut) ? readdirSync(packagesOut) : [];
+const packagesDir = join(packagesOut, packageBuilds[0] ?? 'missing');
 
 describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 	let emulator: InstanceType<typeof V86>;
 	let pump: ReturnType<typeof setInterval>;
 	let screen = '';
 	const downloads: [string, Uint8Array][] = [];
-	const channel = new Channel({ download: (name, data) => downloads.push([name, data]) });
+	const fetched: string[] = [];
+	/** Answers the guest's `get` as Machine.get does, from files on disk and fake URLs. */
+	const channel: Channel = new Channel({
+		download: (name, data) => downloads.push([name, data]),
+		get: async (token, kind, arg) => {
+			let error: string | undefined;
+			try {
+				if (kind === 'url') {
+					const [, url, path] = /^(\S+) (\/.*)$/.exec(arg)!;
+					fetched.push(url!);
+					if (url!.includes('missing')) throw new Error('Not found (404).');
+					await channel.request('FILE', '644', path!, [new TextEncoder().encode(`fetched ${url}\n`)]);
+				} else if (kind === 'apk-index') {
+					for (const repo of ['main', 'community']) {
+						const path = `${repo}/x86/APKINDEX.tar.gz`;
+						await channel.request('FILE', '644', `/var/lib/tooli/repo/${path}`, [
+							readFileSync(join(packagesDir, path)),
+						]);
+					}
+				} else if (kind === 'apk') {
+					const files = JSON.parse(readFileSync(join(packagesDir, 'packages.json'), 'utf8')) as PackageFiles;
+					const found = files[arg];
+					if (!found) throw new Error(`${arg} isn't offered.`);
+					fetched.push(arg);
+					const path = `${found.repo}/x86/${arg}`;
+					await channel.request('FILE', '644', `/var/lib/tooli/repo/${path}`, [
+						readFileSync(join(packagesDir, path)),
+					]);
+				}
+			} catch (cause) {
+				error = (cause as Error).message;
+			}
+			await channel.answer(token, error);
+		},
+	});
 	const type = (text: string) => emulator.serial0_send(text);
 
 	async function waitFor(pattern: RegExp, ms = 60_000): Promise<string> {
@@ -44,13 +82,15 @@ describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 		return waitFor(pattern);
 	}
 
-	beforeAll(async () => {
+	/** Starts v86 on the image, or on a saved state, and connects the terminal and channel. */
+	function boot(state?: ArrayBuffer) {
 		emulator = new V86({
 			wasm_path: join(dir, 'v86.wasm'),
 			bios: { buffer: file('seabios.bin') },
 			vga_bios: { buffer: file('vgabios.bin') },
-			bzimage: { buffer: file('vmlinuz') },
-			initrd: { buffer: file('initrd.img') },
+			...(state
+				? { initial_state: { buffer: state } }
+				: { bzimage: { buffer: file('vmlinuz') }, initrd: { buffer: file('initrd.img') } }),
 			cmdline: 'console=ttyS0 quiet tooli.size=100x30',
 			memory_size: 512 * 1024 * 1024,
 			virtio_console: { type: 'none' },
@@ -63,6 +103,10 @@ describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 			(bytes) => channel.receive(bytes),
 		);
 		emulator.add_listener('serial0-output-byte', (byte) => (screen += String.fromCharCode(byte)));
+	}
+
+	beforeAll(async () => {
+		boot();
 		// The same flow control as Machine.pump in machine.ts.
 		pump = setInterval(() => {
 			// Before the emulator has started, v86 has no CPU yet.
@@ -160,5 +204,46 @@ describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 		expect(downloads.map(([name]) => name)).toEqual(['blob', 'os-release', 'apk.tar']);
 		expect(sha256(downloads[0]![1])).toBe(/([0-9a-f]{64}) {2}\/root\/blob/.exec(shown)![1]);
 		expect(new TextDecoder().decode(downloads[1]![1])).toMatch(/^NAME="Alpine Linux"[\s\S]*\n$/);
+	});
+
+	it('fetches URLs through the page, and reports what failed', async () => {
+		await run(
+			'cd /tmp && fetch example.com/a/b.txt?x=1 && cat b.txt',
+			/fetched https:\/\/example\.com\/a\/b\.txt\?x=1/,
+		);
+		await run(
+			'fetch https://example.com/missing /tmp/m; echo "status=$?"',
+			/Not found \(404\)\.\r\nstatus=1/,
+		);
+	});
+
+	it.skipIf(packageBuilds.length !== 1)(
+		'installs packages with apk, from the files the page serves',
+		async () => {
+			await run('apk add jq 2>&1; echo "status=$?"', /status=0/);
+			expect(fetched.some((name) => name.startsWith('jq-'))).toBe(true);
+			await run('echo \'{"a":[1,2]}\' | jq -c .a', /\r\n\[1,2\]\r\n/);
+			const missing = await run('apk add this-is-no-package 2>&1; echo "status=$?"', /status=1/);
+			expect(missing).toMatch(/no such package|unable to select/i);
+		},
+	);
+
+	it('sets the clock when the page asks', async () => {
+		channel.setTime(2_000_000_000);
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		await run('date -u +%Y', /\r\n2033\r\n/);
+	});
+
+	it('resumes from a saved state with its files, and the channel still works', async () => {
+		await run('echo kept > /root/kept.txt; sync; echo saved""-ok', /saved-ok/);
+		while (!channel.idle) await new Promise((resolve) => setTimeout(resolve, 50));
+		const state = await emulator.save_state();
+		await emulator.destroy();
+		screen = '';
+		boot(state);
+		channel.setTime(Date.now() / 1000);
+		await run('cat /root/kept.txt', /\r\nkept\r\n/);
+		await channel.request('FILE', '644', '/root/after-resume', [new TextEncoder().encode('yes\n')]);
+		await run('cat /root/after-resume', /\r\nyes\r\n/);
 	});
 });

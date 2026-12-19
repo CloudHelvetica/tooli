@@ -1,0 +1,40 @@
+#!/bin/sh
+# Alpine's apk (/sbin/apk), working without a network: the page fetches the package indexes,
+# then the packages an `apk add` needs, into local repositories (/var/lib/tooli/repo, named in
+# /etc/apk/repositories). Tooli hosts a set of popular packages and everything they depend on;
+# apk checks Alpine's signatures as usual.
+real=/sbin/apk
+repo=/var/lib/tooli/repo
+
+if [ ! -e "$repo/.ready" ]; then
+	echo "Fetching Alpine's package lists through your browser..." >&2
+	/usr/lib/tooli/get apk-index || exit 1
+	touch "$repo/.ready"
+fi
+
+command=
+for word; do
+	case $word in -*) ;; *) command=$word && break ;; esac
+done
+
+case $command in
+add | upgrade | fix)
+	# What apk would install, as file names: "(1/3) Installing name (version)" and
+	# "(2/3) Upgrading name (old -> new)".
+	files=$("$real" "$@" --simulate 2>/dev/null | sed -n \
+		-e 's/^.*) Installing \([^ ]*\) (\([^)]*\)).*$/\1-\2.apk/p' \
+		-e 's/^.*) [A-Za-z]* \([^ ]*\) ([^ ]* -> \([^)]*\)).*$/\1-\2.apk/p')
+	missing=
+	for file in $files; do
+		ls "$repo"/*/x86/"$file" > /dev/null 2>&1 || missing="$missing $file"
+	done
+	count=$(echo $missing | wc -w)
+	n=0
+	for file in $missing; do
+		n=$((n + 1))
+		echo "Downloading $file ($n/$count)" >&2
+		/usr/lib/tooli/get apk "$file" || exit 1
+	done
+	;;
+esac
+exec "$real" "$@"

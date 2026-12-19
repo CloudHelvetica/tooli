@@ -2,6 +2,7 @@ import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
 import { LINUX_IMAGE_DIR, linuxImage } from './src/integrations/linux-image';
+import { LINUX_PACKAGES_DIR, linuxPackages } from './src/integrations/linux-packages';
 import { serviceWorker } from './src/integrations/service-worker';
 import { models, MODELS_DIR } from './src/integrations/models';
 import { vendorAssets } from './src/integrations/vendor-assets';
@@ -21,6 +22,8 @@ export default defineConfig({
 		sitemap(),
 		// The Linux sandbox's kernel and RAM disk, built from Alpine Linux; see the integration.
 		linuxImage(),
+		// Alpine packages for its `apk add` (after linuxImage, which downloads the base system).
+		linuxPackages(),
 		// Models for tools that use machine learning, downloaded at build time; see the integration.
 		models(),
 		// Files libraries fetch at run time, served from our own origin so they work offline.
@@ -31,6 +34,7 @@ export default defineConfig({
 			'vendor/pdfjs/wasm': 'node_modules/pdfjs-dist/wasm',
 			'vendor/pdfjs/iccs': 'node_modules/pdfjs-dist/iccs',
 			'vendor/linux': LINUX_IMAGE_DIR,
+			'vendor/linux-packages': LINUX_PACKAGES_DIR,
 			// The OCR engine (see src/tools/ocr/engine.ts): tesseract.js's worker, Tesseract in
 			// WebAssembly with SIMD plus a build for browsers without it (the worker loads the
 			// .wasm from its own folder), and the English model (LSTM only, ~3 MB compressed).

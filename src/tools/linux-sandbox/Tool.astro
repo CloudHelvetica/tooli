@@ -6,17 +6,18 @@ import FileDrop from '~/components/ui/FileDrop.astro';
 import Notice from '~/components/ui/Notice.astro';
 import Select from '~/components/ui/Select.astro';
 import image from 'virtual:tooli/linux-image';
+import packages from 'virtual:tooli/linux-packages';
 
 const megabytes = image
 	? Math.round(Object.values(image.files).reduce((sum, file) => sum + file.size, 0) / 1024 / 1024)
 	: 0;
 ---
 
-<div class="tool-stack" data-image={JSON.stringify(image)}>
+<div class="tool-stack" data-image={JSON.stringify(image)} data-packages={JSON.stringify(packages)}>
 	<Notice
 		id="about"
 		variant="info"
-		text={`Experimental. This tab emulates a whole 32-bit PC (with v86) running Alpine Linux ${image?.alpine ?? ''}. It is much slower than a real computer, has no network, and forgets everything when you leave or restart. The first start downloads about ${megabytes} MB; after that it works offline.`}
+		text={`Experimental. This tab emulates a whole 32-bit PC (with v86) running Alpine Linux ${image?.alpine ?? ''}. It is much slower than a real computer and has no network of its own, but apk add installs software Tooli keeps for it, and Save session keeps your work in this browser. The first start downloads about ${megabytes} MB; after that it works offline.`}
 	/>
 	{!image && (
 		<Notice
@@ -37,8 +38,14 @@ const megabytes = image
 				{ value: '1024', label: '1 GB' },
 			]}
 		/>
+		<Button id="resume" variant="primary" icon="history" hidden>
+			Resume session
+		</Button>
 		<Button id="start" variant="primary" icon="power" disabled={!image}>
-			Start Linux
+			<span id="start-label">Start Linux</span>
+		</Button>
+		<Button id="save" variant="primary" icon="save" hidden>
+			Save session
 		</Button>
 		<Button id="restart" icon="rotate-ccw" hidden>
 			Restart
@@ -48,9 +55,52 @@ const megabytes = image
 		</Button>
 		<span id="status" class="pb-2.5 text-sm text-muted" role="status"></span>
 	</div>
+	<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+		<span id="saved-info"></span>
+		<Button id="saved-download" size="sm" variant="ghost" icon="download" hidden>
+			Save as file
+		</Button>
+		<Button id="saved-forget" size="sm" variant="ghost" icon="trash-2" hidden>
+			Delete
+		</Button>
+		<Button id="open-session" size="sm" variant="ghost" icon="folder-open" disabled={!image}>
+			Open a session file…
+		</Button>
+		<input id="open-session-input" type="file" accept=".tooli-linux" hidden />
+	</div>
 	<progress id="progress" class="h-1.5 w-full accent-(--accent)" max="1" value="0" hidden></progress>
 
-	<div class="overflow-hidden rounded-xl border border-line bg-[#0d1117] p-2 shadow-sm">
+	<div id="screen" class="overflow-hidden rounded-xl border border-line bg-[#0d1117] p-2 shadow-sm">
+		<div class="flex items-center justify-end gap-1 pb-1 text-slate-400">
+			<span class="mr-auto pl-1 text-xs">Ctrl+Shift+C copies, Ctrl+Shift+V pastes</span>
+			<button
+				id="font-down"
+				type="button"
+				class="rounded p-1 hover:bg-white/10"
+				title="Smaller text"
+				aria-label="Smaller text"
+			>
+				<Icon name="a-arrow-down" class="size-4" />
+			</button>
+			<button
+				id="font-up"
+				type="button"
+				class="rounded p-1 hover:bg-white/10"
+				title="Larger text"
+				aria-label="Larger text"
+			>
+				<Icon name="a-arrow-up" class="size-4" />
+			</button>
+			<button
+				id="fullscreen"
+				type="button"
+				class="rounded p-1 hover:bg-white/10"
+				title="Full screen"
+				aria-label="Full screen"
+			>
+				<Icon name="maximize" class="size-4" />
+			</button>
+		</div>
 		<div id="terminal" class="h-[min(32rem,65vh)] min-h-64" aria-label="Linux terminal"></div>
 		<div
 			id="placeholder"
@@ -63,6 +113,29 @@ const megabytes = image
 		</div>
 	</div>
 	<Notice />
+
+	<section class="flex flex-col gap-3">
+		<h2 class="text-sm font-semibold">Install software</h2>
+		{packages ? (
+			<>
+				<p class="text-sm text-muted">
+					Type <code class="mono">apk add python3</code> (or any of the packages below) in the terminal. Tooli
+					keeps these Alpine packages and everything they need for the sandbox,{' '}
+					{Math.round(packages.size / 1e6)} MB in all; each is downloaded the first time you install it. They
+					are installed into the machine's memory, so big ones (gcc, nodejs) want 1 GB.
+				</p>
+				<p class="mono text-xs text-muted">{packages.available.join(' ')}</p>
+			</>
+		) : (
+			<p class="text-sm text-muted">
+				This copy of Tooli was built without Alpine packages, so apk can't install anything.
+			</p>
+		)}
+		<p class="text-sm text-muted">
+			<code class="mono">fetch URL</code> downloads a file through your browser, from sites that allow other
+			pages to read them (CORS), such as raw.githubusercontent.com.
+		</p>
+	</section>
 
 	<section class="flex flex-col gap-3">
 		<h2 class="text-sm font-semibold">Files</h2>
@@ -147,29 +220,46 @@ docker save alpine:3.20 -o alpine.tar</pre>
 <script>
 	import '@xterm/xterm/css/xterm.css';
 	import type { LinuxImage } from '~/integrations/linux-image';
-	import { $, clearError, download, on, persist, setVal, showError, toast, val } from '~/lib/dom';
+	import type { LinuxPackages } from '~/integrations/linux-packages';
+	import { $, clearError, copyText, download, on, persist, setVal, showError, toast, val } from '~/lib/dom';
 	import { formatBytes } from '~/lib/file-utils';
 	import { onFiles, readBytes, toBlob } from '~/lib/files';
 	import { offerNext } from '~/lib/offer-next';
 	import { safeName } from './channel';
 	import { ImageError, decompressLayer, flattenLayers, launcher, readImage } from './image';
 	import type { Machine } from './machine';
+	import {
+		EXTENSION,
+		type Session,
+		SessionError,
+		decodeSession,
+		encodeSession,
+		forgetSession,
+		imageId,
+		storeSession,
+		storedSession,
+	} from './sessions';
 
 	type Terminal = import('@xterm/xterm').Terminal;
 	type FitAddon = import('@xterm/addon-fit').FitAddon;
+	type SerializeAddon = import('@xterm/addon-serialize').SerializeAddon;
 
-	const image = JSON.parse(
-		document.querySelector<HTMLElement>('[data-image]')!.dataset.image!,
-	) as LinuxImage | null;
+	const root = document.querySelector<HTMLElement>('[data-image]')!;
+	const image = JSON.parse(root.dataset.image!) as LinuxImage | null;
+	const packages = JSON.parse(root.dataset.packages!) as LinuxPackages | null;
 	const BASE = import.meta.env.BASE_URL.endsWith('/')
 		? import.meta.env.BASE_URL
 		: `${import.meta.env.BASE_URL}/`;
+	const currentImage = image ? imageId(image.path) : '';
+	const FONT_KEY = 'tooli:linux-sandbox:font-size';
 
 	let machine: Machine | undefined;
 	let terminal: Terminal | undefined;
 	let fit: FitAddon | undefined;
+	let serializer: SerializeAddon | undefined;
 	let starting = false;
 	let generation = 0;
+	let canResume = false;
 	const imported: string[] = [];
 
 	persist('linux-sandbox', ['memory']);
@@ -177,6 +267,11 @@ docker save alpine:3.20 -o alpine.tar</pre>
 	function setState(state: 'off' | 'starting' | 'on'): void {
 		$<HTMLButtonElement>('start').hidden = state !== 'off';
 		$<HTMLButtonElement>('start').disabled = !image;
+		$('resume').hidden = state !== 'off' || !canResume;
+		// With a session to resume, starting afresh is the second choice.
+		$('start').classList.toggle('btn-primary', !canResume);
+		setVal('start-label', canResume ? 'Start fresh' : 'Start Linux');
+		$('save').hidden = state !== 'on';
 		$('restart').hidden = state === 'off';
 		$('stop').hidden = state === 'off';
 		$<HTMLSelectElement>('memory').disabled = state !== 'off';
@@ -188,25 +283,67 @@ docker save alpine:3.20 -o alpine.tar</pre>
 		}
 	}
 
+	/** Shows the session saved in this browser, if any. */
+	async function refreshSaved(): Promise<void> {
+		const saved = await storedSession();
+		canResume = !!saved && saved.image === currentImage;
+		$('saved-download').hidden = !saved;
+		$('saved-forget').hidden = !saved;
+		if (!saved) setVal('saved-info', '');
+		else {
+			const when = new Date(saved.savedAt).toLocaleString(undefined, {
+				dateStyle: 'medium',
+				timeStyle: 'short',
+			});
+			setVal(
+				'saved-info',
+				canResume
+					? `Saved session: ${when}, ${saved.memoryMB} MB memory (${formatBytes(saved.size)})`
+					: `The session saved ${when} was made by an older version of the sandbox and can't be resumed.`,
+			);
+		}
+		if (!machine && !starting) setState('off');
+	}
+
 	async function ensureTerminal(): Promise<Terminal> {
 		if (terminal) return terminal;
-		const [{ Terminal }, { FitAddon }] = await Promise.all([
+		const [{ Terminal }, { FitAddon }, { SerializeAddon }] = await Promise.all([
 			import('@xterm/xterm'),
 			import('@xterm/addon-fit'),
+			import('@xterm/addon-serialize'),
 		]);
 		terminal = new Terminal({
 			cursorBlink: true,
 			convertEol: false,
 			fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
-			fontSize: 13,
+			fontSize: Number(localStorage.getItem(FONT_KEY)) || 13,
 			scrollback: 5000,
 			theme: { background: '#0d1117' },
 		});
 		fit = new FitAddon();
+		serializer = new SerializeAddon();
 		terminal.loadAddon(fit);
+		terminal.loadAddon(serializer);
 		terminal.open($('terminal'));
 		terminal.onData((data) => machine?.type(data));
 		terminal.onBinary((data) => machine?.type(Uint8Array.from(data, (c) => c.charCodeAt(0))));
+		// Ctrl+C and Ctrl+V belong to the shell; with Shift they copy and paste, as in most terminals.
+		terminal.attachCustomKeyEventHandler((event) => {
+			if (event.type !== 'keydown' || !event.ctrlKey || !event.shiftKey) return true;
+			if (event.code === 'KeyC') {
+				const selection = terminal?.getSelection();
+				if (selection) void copyText(selection);
+				return false;
+			}
+			if (event.code === 'KeyV') {
+				void navigator.clipboard
+					.readText()
+					.then((text) => terminal?.paste(text))
+					.catch(() => toast('The browser did not allow reading the clipboard; try Ctrl+V'));
+				return false;
+			}
+			return true;
+		});
 		let resizeTimer: number | undefined;
 		new ResizeObserver(() => {
 			if ($('terminal').hidden) return;
@@ -217,7 +354,16 @@ docker save alpine:3.20 -o alpine.tar</pre>
 		return terminal;
 	}
 
-	async function start(): Promise<void> {
+	function setFontSize(change: number): void {
+		const size = Math.min(24, Math.max(9, (terminal?.options.fontSize ?? 13) + change));
+		localStorage.setItem(FONT_KEY, String(size));
+		if (!terminal) return;
+		terminal.options.fontSize = size;
+		fit?.fit();
+		machine?.resize(terminal.cols, terminal.rows);
+	}
+
+	async function start(session?: Session): Promise<void> {
 		if (!image || starting) return;
 		starting = true;
 		const mine = ++generation;
@@ -233,11 +379,17 @@ docker save alpine:3.20 -o alpine.tar</pre>
 			term.reset();
 			fit?.fit();
 			term.focus();
+			if (session) {
+				setVal('memory', String(session.memoryMB));
+				term.write(session.screen);
+			}
 			const { Machine } = await import('./machine');
 			const started = await Machine.start({
 				image,
+				packages,
 				base: BASE,
-				memoryMB: Number(val('memory')),
+				memoryMB: session?.memoryMB ?? Number(val('memory')),
+				state: session?.state,
 				cols: term.cols,
 				rows: term.rows,
 				onLoad: (loaded, total) => {
@@ -256,6 +408,16 @@ docker save alpine:3.20 -o alpine.tar</pre>
 						setVal('status', `Receiving ${name}: ${Math.round((received / total) * 100)}%`);
 					if (received >= total) setVal('status', 'Running');
 				},
+				onFetch: (label, received = 0, total = 0) => {
+					if (!label) setVal('status', 'Running');
+					else
+						setVal(
+							'status',
+							total
+								? `Fetching ${label}: ${Math.round((received / total) * 100)}%`
+								: `Fetching ${label}: ${formatBytes(received)}`,
+						);
+				},
 			});
 			if (mine !== generation) {
 				void started.stop();
@@ -263,8 +425,13 @@ docker save alpine:3.20 -o alpine.tar</pre>
 			}
 			machine = started;
 			progress.hidden = true;
-			setVal('status', 'Booting…');
 			setState('on');
+			if (session) {
+				started.resize(term.cols, term.rows);
+				setVal('status', `Running · resumed in ${((performance.now() - began) / 1000).toFixed(1)} s`);
+				return;
+			}
+			setVal('status', 'Booting…');
 			const loaded = performance.now();
 			await started.channel.ready;
 			if (mine !== generation) return;
@@ -292,6 +459,63 @@ docker save alpine:3.20 -o alpine.tar</pre>
 		terminal?.reset();
 	}
 
+	async function save(): Promise<void> {
+		const target = machine;
+		if (!target || !image) return;
+		clearError();
+		const button = $<HTMLButtonElement>('save');
+		button.disabled = true;
+		setVal('status', 'Saving…');
+		let file: Blob | undefined;
+		const info = {
+			image: currentImage,
+			memoryMB: Number(val('memory')),
+			savedAt: Date.now(),
+			screen: serializer?.serialize({ scrollback: 1000 }) ?? '',
+		};
+		try {
+			const state = await target.save();
+			file = await encodeSession({ ...info, state });
+			await storeSession(file, info);
+			await refreshSaved();
+			toast('Saved. Resume it here next time.');
+		} catch (error) {
+			if (file) {
+				download(sessionFileName(info.savedAt), file);
+				showError(
+					`Your browser wouldn't keep the session (${(error as Error).message}), so it was saved as a file instead. Open it with "Open a session file" to resume.`,
+				);
+			} else showError(`Couldn't save: ${(error as Error).message}`);
+		} finally {
+			button.disabled = false;
+			if (machine === target) setVal('status', 'Running');
+		}
+	}
+
+	function sessionFileName(time: number): string {
+		const date = new Date(time);
+		const pad = (n: number) => String(n).padStart(2, '0');
+		return `linux-sandbox-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${EXTENSION}`;
+	}
+
+	async function resume(file: Blob): Promise<void> {
+		clearError();
+		try {
+			setVal('status', 'Reading the saved session…');
+			const session = await decodeSession(file);
+			if (session.image !== currentImage) {
+				throw new SessionError(
+					"This session was saved by another version of the sandbox, and can't be resumed with this one.",
+				);
+			}
+			if (machine) await stop();
+			await start(session);
+		} catch (error) {
+			if (!machine) setVal('status', '');
+			showError(`Couldn't resume: ${(error as Error).message}`);
+		}
+	}
+
 	function requireMachine(): Machine | undefined {
 		if (!machine) showError('Start Linux first, then add files.');
 		return machine;
@@ -303,6 +527,10 @@ docker save alpine:3.20 -o alpine.tar</pre>
 		if (!target) return;
 		for (const file of files) {
 			const name = safeName(file.name);
+			if (name.endsWith(EXTENSION)) {
+				toast('That is a saved session — use "Open a session file" to resume it.');
+				continue;
+			}
 			try {
 				const bytes = await readBytes(file);
 				if (/\.tar$/i.test(name) && looksLikeImage(bytes)) {
@@ -366,6 +594,42 @@ docker save alpine:3.20 -o alpine.tar</pre>
 	}
 
 	on('start', 'click', () => void start());
+	on('resume', 'click', async () => {
+		const saved = await storedSession();
+		if (saved) await resume(saved.file);
+		else await refreshSaved();
+	});
+	on('save', 'click', () => void save());
+	on('saved-download', 'click', async () => {
+		const saved = await storedSession();
+		if (saved) download(sessionFileName(saved.savedAt), saved.file);
+	});
+	on('saved-forget', 'click', async () => {
+		await forgetSession();
+		await refreshSaved();
+		toast('Deleted the saved session');
+	});
+	on('open-session', 'click', () => $('open-session-input').click());
+	on('open-session-input', 'change', () => {
+		const input = $<HTMLInputElement>('open-session-input');
+		const file = input.files?.[0];
+		input.value = '';
+		if (file) void resume(file);
+	});
+	on('font-down', 'click', () => setFontSize(-1));
+	on('font-up', 'click', () => setFontSize(1));
+	on('fullscreen', 'click', () => {
+		if (document.fullscreenElement) void document.exitFullscreen();
+		else void $('screen').requestFullscreen?.();
+	});
+	document.addEventListener('fullscreenchange', () => {
+		const full = document.fullscreenElement === $('screen');
+		$('screen').classList.toggle('rounded-xl', !full);
+		$('terminal').style.height = full ? 'calc(100vh - 3rem)' : '';
+		$('placeholder').style.height = full ? 'calc(100vh - 3rem)' : '';
+		$('fullscreen').title = full ? 'Leave full screen' : 'Full screen';
+		terminal?.focus();
+	});
 	on('stop', 'click', () => void stop());
 	on('restart', 'click', async () => {
 		await stop();
@@ -380,4 +644,5 @@ docker save alpine:3.20 -o alpine.tar</pre>
 		if (file) void importImage(file);
 	});
 	setState('off');
+	void refreshSaved();
 </script>

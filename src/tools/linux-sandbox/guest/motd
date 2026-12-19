@@ -1,7 +1,9 @@
 Welcome to the Linux sandbox: Alpine Linux on an emulated 32-bit PC, running
-entirely in your browser. There is no network, and nothing is kept when you
-leave or restart.
+entirely in your browser. It has no network of its own; Save session on the
+page keeps your work for next time.
 
+  apk add PACKAGE      install software, e.g. apk add python3 git vim
+  fetch URL [FILE]     download a URL through your browser
   download FILE        save a file from here to your computer
   images               list container images you imported
   run IMAGE [COMMAND]  start one, like `docker run -it`
