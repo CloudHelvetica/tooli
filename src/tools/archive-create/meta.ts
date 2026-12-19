@@ -5,7 +5,8 @@ export default defineTool({
 	description:
 		'Pack files into a 7z or ZIP archive protected with AES-256 and a password, using 7-Zip in your browser. Nothing is uploaded.',
 	icon: 'file-lock-2',
-	category: 'crypto',
+	category: 'security',
+	also: ['productivity'],
 	accepts: ['*/*'],
 	multiple: true,
 	keywords: [

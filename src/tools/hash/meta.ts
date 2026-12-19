@@ -5,7 +5,8 @@ export default defineTool({
 	description:
 		'Compute MD5, SHA-1, SHA-2, SHA-3, BLAKE2b and BLAKE3 digests (and HMACs) of text or files, all at once.',
 	icon: 'hash',
-	category: 'crypto',
+	category: 'encoding',
+	also: ['security'],
 	keywords: [
 		'md5',
 		'sha1',

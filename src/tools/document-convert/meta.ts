@@ -6,7 +6,7 @@ export default defineTool({
 	description:
 		'Convert between Word, OpenDocument, Markdown, HTML, EPUB, LaTeX and 15 more formats, or typeset any of them as a PDF, with pandoc and Typst running in your browser.',
 	icon: 'file-cog',
-	category: 'text',
+	category: 'documents',
 	accepts: [
 		...ACCEPT,
 		'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

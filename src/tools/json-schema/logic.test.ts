@@ -420,3 +420,42 @@ describe('counts', () => {
 		expect([inline.types, inline.definitions]).toEqual([1, 0]);
 	});
 });
+
+describe('Zod and Go output', () => {
+	it('writes Zod schemas in dependency order', () => {
+		const zod = inferFromText(SAMPLE).zod;
+		expect(zod.startsWith("import { z } from 'zod';")).toBe(true);
+		expect(zod.indexOf('export const AddressSchema')).toBeLessThan(
+			zod.indexOf('export const RootItemSchema'),
+		);
+		expect(zod).toContain('billingAddress: AddressSchema.optional(),');
+		expect(zod).toContain('notes: z.string().nullable(),');
+		expect(zod).toContain('email: z.string().email(),');
+		expect(zod).toContain('export const RootSchema = z.array(RootItemSchema);');
+		expect(zod).toContain('export type Root = z.infer<typeof RootSchema>;');
+	});
+	it('orders a shared type before every user', () => {
+		const zod = inferFromText('{"a":{"x":{"k":1}},"b":{"y":{"k":2},"z":1}}').zod;
+		expect(zod.indexOf('XSchema =')).toBeLessThan(zod.indexOf('BSchema ='));
+		expect(zod.indexOf('XSchema =')).toBeLessThan(zod.indexOf('ASchema ='));
+	});
+	it('writes inline Zod and unions', () => {
+		const zod = inferFromText('[{"v":1,"o":{"k":true}},{"v":"a","o":{"k":false}}]', { inline: true }).zod;
+		expect(zod).toContain('v: z.union([z.string(), z.number().int()]),');
+		expect(zod).toContain('o: z.object({');
+	});
+	it('writes Go structs', () => {
+		const go = inferFromText(SAMPLE).go;
+		expect(go).toContain('import "time"');
+		expect(go).toContain('type Root []RootItem');
+		expect(go).toMatch(/ID +string +`json:"id"`/);
+		expect(go).toMatch(/BillingAddress +\*Address +`json:"billingAddress,omitempty"`/);
+		expect(go).toMatch(/Notes +\*string +`json:"notes"`/);
+		const plain = inferFromText('{"user_id":1,"2fa":true,"meta":{},"mixed":[1,"a"]}').go;
+		expect(plain).not.toContain('import');
+		expect(plain).toMatch(/UserID +int64/);
+		expect(plain).toMatch(/X2fa +bool/);
+		expect(plain).toMatch(/Meta +map\[string\]any/);
+		expect(plain).toMatch(/Mixed +\[\]any/);
+	});
+});

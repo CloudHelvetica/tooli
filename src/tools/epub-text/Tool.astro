@@ -1,0 +1,136 @@
+---
+import NextTools from '~/components/NextTools.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept=".epub,application/epub+zip"
+		label="Choose an EPUB"
+		hint="or drop an e-book anywhere on this page"
+	/>
+	<Notice />
+	<p id="loading" class="text-sm text-muted" role="status" hidden>
+		Reading the book…
+	</p>
+
+	<div id="book" class="tool-stack" hidden>
+		<Panel title="About this book">
+			<dl id="meta" class="kv"></dl>
+		</Panel>
+		<div class="tool-row items-end">
+			<Select
+				id="format"
+				label="Format"
+				value="md"
+				options={[
+					{ value: 'md', label: 'Markdown' },
+					{ value: 'txt', label: 'Plain text' },
+				]}
+				class="w-40"
+			/>
+			<Select id="chapter" label="Chapter" options={[]} class="w-full sm:w-80" />
+			<Button id="save" variant="primary" icon="download">
+				Download
+			</Button>
+		</div>
+		<TextArea id="output" label="Text" rows={22} readonly copy mono={false} />
+		<p id="stats" class="text-sm text-muted"></p>
+		<NextTools />
+	</div>
+	<p class="text-xs text-muted">
+		Books bought with DRM (most Kindle and some store EPUBs) are locked and can't be read. Want a PDF?
+		Download the Markdown and open it in Markdown to PDF.
+	</p>
+</div>
+
+<script>
+	import { $, clearError, download, live, persist, setVal, showError, val } from '~/lib/dom';
+	import { onFiles } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
+	import { blobSource } from '~/lib/unzip';
+	import { bookMarkdown, markdownToText, readEpub, wordCount, type Book } from './logic';
+
+	let book: Book | null = null;
+	let baseName = 'book';
+
+	function current(): { text: string; name: string } {
+		if (!book) return { text: '', name: '' };
+		const index = val('chapter');
+		const chapters = index === 'all' ? book.chapters : [book.chapters[Number(index)]!];
+		const md = index === 'all' ? bookMarkdown(book) : `${chapters[0]!.markdown}\n`;
+		const txt = val('format') === 'txt';
+		const suffix = index === 'all' ? '' : `-${Number(index) + 1}`;
+		return { text: txt ? markdownToText(md) : md, name: `${baseName}${suffix}.${txt ? 'txt' : 'md'}` };
+	}
+
+	function render(): void {
+		const { text } = current();
+		setVal('output', text);
+		const words = wordCount(text);
+		setVal(
+			'stats',
+			book
+				? `${words.toLocaleString('en-US')} words · about ${Math.max(1, Math.round(words / 230))} min to read`
+				: '',
+		);
+		hideNext();
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const file = files[0];
+		if (!file) return;
+		clearError();
+		$('loading').hidden = false;
+		try {
+			book = await readEpub(blobSource(file));
+			baseName = file.name.replace(/\.epub$/i, '') || 'book';
+			const dl = $('meta');
+			dl.replaceChildren();
+			const rows: [string, string][] = [
+				['Title', book.meta.title],
+				['Author', book.meta.authors.join(', ')],
+				['Publisher', book.meta.publisher],
+				['Published', book.meta.date],
+				['Language', book.meta.language],
+				['Chapters', String(book.chapters.length)],
+			];
+			for (const [k, v] of rows) {
+				if (!v) continue;
+				const dt = document.createElement('dt');
+				dt.textContent = k;
+				const dd = document.createElement('dd');
+				dd.textContent = v;
+				dl.append(dt, dd);
+			}
+			const select = $<HTMLSelectElement>('chapter');
+			select.replaceChildren(
+				new Option('Whole book', 'all'),
+				...book.chapters.map((c, i) => new Option(`${i + 1}. ${c.title}`, String(i))),
+			);
+			$('book').hidden = false;
+			render();
+		} catch (err) {
+			showError(`${file.name}: ${(err as Error).message}`);
+		} finally {
+			$('loading').hidden = true;
+		}
+	}
+
+	$('save').addEventListener('click', () => {
+		const { text, name } = current();
+		if (!text) return;
+		const type = name.endsWith('.md') ? 'text/markdown' : 'text/plain';
+		download(name, text, type);
+		offerNext([{ name, data: new Blob([text], { type }), type }]);
+	});
+	persist('epub-text', ['format']);
+	live(['format', 'chapter'], render);
+	onFiles('drop', (files) => void open(files));
+</script>

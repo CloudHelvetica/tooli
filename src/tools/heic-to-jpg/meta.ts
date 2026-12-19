@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Convert iPhone HEIC photos to JPG, PNG or WebP in any browser — on your device, with the location data removed.',
 	icon: 'images',
-	category: 'files',
+	category: 'images',
 	accepts: ['.heic', '.heif', 'image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'],
 	multiple: true,
 	keywords: [

@@ -1,0 +1,295 @@
+---
+import Icon from '~/components/Icon.astro';
+import ToolCard from '~/components/ToolCard.astro';
+import Base from '~/layouts/Base.astro';
+import { getTool, sections, tools } from '~/lib/registry';
+import type { SectionId } from '~/lib/tool';
+import { url } from '~/lib/url';
+import { SITE } from '~/site';
+
+interface Props {
+	/** The half of the site this page opens on. `/` may switch to the visitor's last one. */
+	section: SectionId;
+}
+
+const { section } = Astro.props;
+
+/** Shown in the top row until the visitor has favourites or recently used tools of their own. */
+const POPULAR: Record<SectionId, string[]> = {
+	everyday: ['pdf-merge', 'pdf-compress', 'image-convert', 'pdf-fill-sign', 'video-compress', 'qr-code'],
+	dev: ['json', 'jwt', 'base64', 'regex', 'timestamp', 'curl-convert'],
+};
+const popular = (id: SectionId) =>
+	POPULAR[id].map((slug) => getTool(slug)).filter((tool) => tool !== undefined);
+const title = section === 'dev' ? 'Developer tools' : undefined;
+const description =
+	section === 'dev'
+		? 'Private developer tools that run in your browser: JSON, JWT, Base64, regex, cURL, hashes, certificates and more. Nothing is uploaded.'
+		: undefined;
+---
+
+<Base hideHeaderSearch title={title} description={description}>
+	<script is:inline define:vars={{ section }}>
+		// Before the sections paint: `/` reopens on the half of the site the visitor used last.
+		let home = section;
+		try {
+			if (section === 'everyday' && localStorage.getItem('tooli:section') === 'dev') home = 'dev';
+			localStorage.setItem('tooli:section', home);
+		} catch {
+			/* storage disabled */
+		}
+		document.documentElement.dataset.home = home;
+	</script>
+	<main class="mx-auto max-w-7xl px-4">
+		<section class="py-14 text-center">
+			<p class="chip mx-auto mb-5">
+				<Icon name="lock" class="size-3.5" />
+				{tools.length} tools · nothing uploaded · works offline
+				<span class="hidden sm:inline"> · open source</span>
+			</p>
+			<h1 class="text-4xl sm:text-6xl font-extrabold tracking-tight">
+				Private tools that run <span class="text-accent">in your browser</span>.
+			</h1>
+			<p class="mx-auto mt-4 max-w-2xl text-lg text-muted">{SITE.description}</p>
+			<div class="relative mx-auto mt-8 max-w-xl">
+				<Icon name="search" class="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
+				<input
+					id="home-search"
+					type="search"
+					placeholder="Filter tools — try “pdf”, “json”, “hash”…"
+					aria-label="Filter tools"
+					autocomplete="off"
+					class="input h-12! pl-11! text-base! rounded-xl! shadow-sm"
+				/>
+			</div>
+			<p class="mt-4 text-sm text-muted">
+				Got a file?{' '}
+				<a href={url('/open')} class="text-accent underline underline-offset-4">
+					Open it
+				</a>
+				, or drop it anywhere on this page, to see what Tooli can do with it.
+			</p>
+		</section>
+
+		<nav
+			id="category-nav"
+			aria-label="Categories"
+			class="sticky top-14 z-30 -mx-4 mb-8 border-b border-line bg-bg/85 px-4 py-2 backdrop-blur"
+		>
+			<div class="flex items-center gap-3">
+				<div
+					role="tablist"
+					aria-label="Sections"
+					class="flex shrink-0 rounded-xl border border-line bg-surface p-0.5"
+				>
+					{sections.map((s) => (
+						<a
+							href={url(s.path)}
+							role="tab"
+							data-tab={s.id}
+							aria-selected={s.id === section ? 'true' : 'false'}
+							class="flex items-center gap-1.5 rounded-lg px-3 py-1 text-sm font-semibold text-muted hover:text-fg aria-selected:bg-accent aria-selected:text-accent-fg"
+						>
+							<Icon name={s.icon} class="size-3.5" />
+							{s.label}
+						</a>
+					))}
+				</div>
+				<ul class="flex min-w-0 gap-2 overflow-x-auto [scrollbar-width:none] xl:flex-wrap">
+					{sections.flatMap((s) =>
+						s.categories.map((category) => (
+							<li class="shrink-0" data-category-link={category.id} data-section={s.id}>
+								<a href={`#${category.id}`} class="chip hover:text-fg hover:border-accent/50">
+									<Icon name={category.icon} class="size-3.5" /> {category.label}
+									<span class="text-muted/70">{category.tools.length}</span>
+								</a>
+							</li>
+						)),
+					)}
+				</ul>
+			</div>
+		</nav>
+
+		<section id="pinned" class="mb-10">
+			<h2 class="label mb-3 uppercase flex items-center gap-1.5">
+				<span id="pinned-popular" class="flex items-center gap-1.5">
+					<Icon name="flame" class="size-3.5" /> Popular
+				</span>
+				<span id="pinned-mine" hidden class="flex items-center gap-1.5">
+					<Icon name="star" class="size-3.5" /> Favorites & recent
+				</span>
+			</h2>
+			<div id="pinned-grid">
+				{sections.map((s) => (
+					<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-section={s.id}>
+						{popular(s.id).map((tool) => (
+							<ToolCard tool={tool} />
+						))}
+					</div>
+				))}
+			</div>
+		</section>
+
+		{sections.flatMap((s) =>
+			s.categories.map((category) => (
+				<section id={category.id} class="mb-10 scroll-mt-28" data-category data-section={s.id}>
+					<h2 class="label mb-3 uppercase flex items-center gap-1.5">
+						<Icon name={category.icon} class="size-3.5" /> {category.label}
+					</h2>
+					<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+						{category.tools.map((tool) => (
+							<ToolCard tool={tool} />
+						))}
+					</div>
+				</section>
+			)),
+		)}
+
+		<p id="home-empty" hidden class="py-12 text-center text-muted">
+			No tools match.{' '}
+			<a class="text-accent underline underline-offset-4" href={`${SITE.repo}/issues/new`}>
+				Request it or contribute it
+			</a>
+			.
+		</p>
+	</main>
+	<div
+		id="drop-overlay"
+		hidden
+		class="pointer-events-none fixed inset-3 z-40 grid place-items-center rounded-2xl border-4 border-dashed border-accent bg-accent-soft/90 text-lg font-semibold text-accent"
+	>
+		Drop to open in Tooli
+	</div>
+</Base>
+
+<script>
+	import { HANDOFF_PARAM, putHandoff } from '~/lib/handoff';
+	import { getList } from '~/lib/prefs';
+	import { url } from '~/lib/url';
+
+	const search = document.getElementById('home-search') as HTMLInputElement;
+	const sections = [...document.querySelectorAll<HTMLElement>('[data-category]')];
+	const empty = document.getElementById('home-empty')!;
+	const pinned = document.getElementById('pinned')!;
+	const pinnedGrid = document.getElementById('pinned-grid')!;
+
+	// Favourites first, then recently used — cloned from the server-rendered cards. Until there are
+	// any, the row shows the popular tools rendered into it at build time.
+	const slugs = [...new Set([...getList('favorites'), ...getList('recent')])].slice(0, 6);
+	const mine = slugs
+		.map((slug) => document.querySelector(`[data-category] [data-tool-card="${CSS.escape(slug)}"]`))
+		.filter((card) => card !== null);
+	if (mine.length) {
+		const grid = document.createElement('div');
+		grid.className = 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3';
+		grid.append(...mine.map((card) => card.cloneNode(true)));
+		pinnedGrid.replaceChildren(grid);
+		document.getElementById('pinned-popular')!.hidden = true;
+		document.getElementById('pinned-mine')!.hidden = false;
+	}
+
+	// The header's search button would repeat the filter box; show it once the box scrolls away.
+	const headerSearch = document.querySelector<HTMLElement>('[data-search-hidden]');
+	if (headerSearch) {
+		new IntersectionObserver(
+			([entry]) => {
+				headerSearch.toggleAttribute('data-search-hidden', entry.isIntersecting);
+			},
+			{ rootMargin: '-56px 0px 0px 0px' },
+		).observe(search);
+	}
+
+	const links = new Map(
+		[...document.querySelectorAll<HTMLElement>('[data-category-link]')].map((li) => [
+			li.dataset.categoryLink!,
+			li,
+		]),
+	);
+
+	// The Everyday / Developer tabs switch in place, keep their own URL, and are remembered.
+	const root = document.documentElement;
+	let current = root.dataset.home ?? 'everyday';
+	const tabs = [...document.querySelectorAll<HTMLAnchorElement>('[data-tab]')];
+	function show(section: string, push: boolean): void {
+		current = section;
+		if (!search.value.trim()) root.dataset.home = section;
+		for (const tab of tabs) tab.setAttribute('aria-selected', String(tab.dataset.tab === section));
+		const href = tabs.find((tab) => tab.dataset.tab === section)!.href;
+		if (push) history.pushState({ section }, '', href);
+		else history.replaceState({ section }, '', href);
+		try {
+			localStorage.setItem('tooli:section', section);
+		} catch {
+			/* storage disabled */
+		}
+	}
+	show(current, false);
+	for (const tab of tabs) {
+		tab.addEventListener('click', (event) => {
+			if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+			event.preventDefault();
+			if (tab.dataset.tab !== current) show(tab.dataset.tab!, true);
+			window.scrollTo({ top: Math.min(window.scrollY, document.getElementById('category-nav')!.offsetTop) });
+		});
+	}
+	window.addEventListener('popstate', () => {
+		const tab = tabs.find((t) => new URL(t.href).pathname === location.pathname);
+		if (tab) show(tab.dataset.tab!, false);
+	});
+
+	search.addEventListener('input', () => {
+		const terms = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+		// A search looks through both halves of the site.
+		root.dataset.home = terms.length ? 'all' : current;
+		let total = 0;
+		for (const section of sections) {
+			let shown = 0;
+			for (const card of section.querySelectorAll<HTMLElement>('[data-tool-card]')) {
+				const match = terms.every((t) => card.dataset.search!.includes(t));
+				card.hidden = !match;
+				if (match) shown++;
+			}
+			section.hidden = shown === 0;
+			links.get(section.id)!.hidden = shown === 0;
+			total += shown;
+		}
+		pinned.hidden = terms.length > 0;
+		empty.hidden = total > 0;
+	});
+
+	// Files dropped or pasted on the home page go to the "Open a file" chooser.
+	const overlay = document.getElementById('drop-overlay')!;
+	const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
+	let depth = 0;
+	async function open(files: File[]): Promise<void> {
+		if (!files.length) return;
+		await putHandoff(files);
+		location.href = `${url('/open')}?${HANDOFF_PARAM}`;
+	}
+	window.addEventListener('dragenter', (event) => {
+		if (!hasFiles(event)) return;
+		depth++;
+		overlay.hidden = false;
+	});
+	window.addEventListener('dragleave', () => {
+		if (--depth > 0) return;
+		depth = 0;
+		overlay.hidden = true;
+	});
+	window.addEventListener('dragover', (event) => {
+		if (hasFiles(event)) event.preventDefault();
+	});
+	window.addEventListener('drop', (event) => {
+		if (!hasFiles(event)) return;
+		event.preventDefault();
+		depth = 0;
+		overlay.hidden = true;
+		void open([...(event.dataTransfer?.files ?? [])]);
+	});
+	document.addEventListener('paste', (event) => {
+		const files = [...(event.clipboardData?.files ?? [])];
+		if (!files.length) return;
+		event.preventDefault();
+		void open(files);
+	});
+</script>

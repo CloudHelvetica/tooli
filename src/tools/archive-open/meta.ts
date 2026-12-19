@@ -5,7 +5,8 @@ export default defineTool({
 	description:
 		'Look inside 7z, RAR, TAR.GZ, ISO, DMG, VHD/VHDX, VMDK and other archives and disk images, then extract just the files you need, with 7-Zip running in your browser.',
 	icon: 'package-open',
-	category: 'files',
+	category: 'productivity',
+	also: ['data'],
 	accepts: [
 		'.7z',
 		'.rar',

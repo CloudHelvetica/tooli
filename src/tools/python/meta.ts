@@ -5,7 +5,8 @@ export default defineTool({
 	description:
 		'Run Python 3.14 with pandas, NumPy and Matplotlib in your browser: analyse your own CSV and Excel files in notebook cells and save charts, with nothing uploaded.',
 	icon: 'notebook-pen',
-	category: 'labs',
+	category: 'data',
+	labs: true,
 	accepts: [
 		'.ipynb',
 		'.py',

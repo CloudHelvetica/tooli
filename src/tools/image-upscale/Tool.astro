@@ -1,0 +1,310 @@
+---
+import NextTools from '~/components/NextTools.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		samples={['sample-object.jpg']}
+		id="drop"
+		accept="image/*,.heic,.heif"
+		label="Choose an image"
+		hint="or drop it, or paste it, anywhere on this page"
+	/>
+	<Notice />
+
+	<section id="editor" class="flex flex-col gap-4" hidden>
+		<div class="tool-row items-end">
+			<Select
+				id="scale"
+				label="Enlarge"
+				value="4"
+				options={[
+					{ value: '2', label: '2× bigger' },
+					{ value: '4', label: '4× bigger' },
+				]}
+				class="w-40"
+			/>
+			<Select
+				id="format"
+				label="Save as"
+				value="png"
+				options={[
+					{ value: 'png', label: 'PNG' },
+					{ value: 'jpeg', label: 'JPEG' },
+					{ value: 'webp', label: 'WebP' },
+				]}
+				class="w-32"
+			/>
+			<Button id="start" variant="primary" icon="scaling">
+				Upscale
+			</Button>
+			<Button id="cancel" icon="x" hidden>
+				Cancel
+			</Button>
+		</div>
+		<div id="progress-box" class="flex flex-col gap-1.5" hidden>
+			<span id="status" class="text-sm text-muted tabular-nums" role="status"></span>
+			<progress id="progress" class="h-1.5 w-full accent-(--accent)" max="1"></progress>
+		</div>
+		<div class="tool-split">
+			<figure class="flex flex-col gap-1.5">
+				<figcaption class="label" id="original-label">
+					Original
+				</figcaption>
+				<div class="card grid place-items-center overflow-hidden p-2">
+					<canvas id="original" class="max-h-[30rem] max-w-full [image-rendering:pixelated]"></canvas>
+				</div>
+			</figure>
+			<figure class="flex flex-col gap-1.5">
+				<figcaption class="label" id="result-label">
+					Upscaled
+				</figcaption>
+				<div class="card grid place-items-center overflow-hidden p-2">
+					<canvas id="result" class="max-h-[30rem] max-w-full"></canvas>
+				</div>
+			</figure>
+		</div>
+		<div class="tool-row items-center">
+			<Button id="save" variant="primary" icon="download" disabled>
+				Download
+			</Button>
+			<span id="summary" class="text-sm text-muted"></span>
+		</div>
+		<NextTools />
+	</section>
+	<p class="text-xs text-muted">
+		The AI model (5 MB) downloads from this site the first time you use the tool, then works offline. Your
+		image is never uploaded. It takes from a few seconds to a few minutes, depending on the image's size and
+		your device. Images larger than 1,024 pixels across are reduced first.
+	</p>
+</div>
+
+<script>
+	import { $, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes, withExtension, withSuffix } from '~/lib/file-utils';
+	import { onFiles, readBytes } from '~/lib/files';
+	import { decodeHeic } from '~/lib/heic';
+	import { isHeic } from '~/lib/heif';
+	import { encodeCanvas, FORMATS, type OutputFormat } from '~/lib/image-encode';
+	import { hideNext, offerNext } from '~/lib/offer-next';
+	import { url } from '~/lib/url';
+	import { inputSize, SCALE, tiles, toPlanar, writeTile } from './logic';
+	import type { WorkerRequest, WorkerResponse } from './worker';
+
+	const original = $<HTMLCanvasElement>('original');
+	const result = $<HTMLCanvasElement>('result');
+	let fileName = 'image';
+	let busy = false;
+	let cancelled = false;
+	let hasAlpha = false;
+	let done = false;
+
+	// ---- The model, loaded once per page
+	let worker: Worker | null = null;
+	let loaded: Promise<void> | null = null;
+	let nextId = 1;
+	const pending = new Map<number, (response: WorkerResponse) => void>();
+
+	function call(request: WorkerRequest, transfer: Transferable[] = []): Promise<WorkerResponse> {
+		return new Promise((resolve) => {
+			pending.set(request.id, resolve);
+			worker!.postMessage(request, transfer);
+		});
+	}
+
+	function progress(text: string, value?: number): void {
+		$('progress-box').hidden = false;
+		setVal('status', text);
+		const bar = $<HTMLProgressElement>('progress');
+		if (value === undefined) bar.removeAttribute('value');
+		else bar.value = value;
+	}
+
+	async function fetchModel(): Promise<ArrayBuffer> {
+		const response = await fetch(url('/vendor/models/realesr-general-x4v3.onnx'));
+		if (!response.ok) throw new Error('The AI model isn’t available on this copy of the site.');
+		const total = Number(response.headers.get('content-length')) || 0;
+		if (!response.body || !total) return response.arrayBuffer();
+		const reader = response.body.getReader();
+		const chunks: Uint8Array[] = [];
+		let received = 0;
+		for (;;) {
+			const { done: finished, value } = await reader.read();
+			if (finished) break;
+			chunks.push(value);
+			received += value.length;
+			progress(
+				`Downloading the AI model: ${formatBytes(received)} of ${formatBytes(total)} (first time only)`,
+				received / total,
+			);
+		}
+		const bytes = new Uint8Array(received);
+		let offset = 0;
+		for (const chunk of chunks) {
+			bytes.set(chunk, offset);
+			offset += chunk.length;
+		}
+		return bytes.buffer;
+	}
+
+	function loadModel(): Promise<void> {
+		loaded ??= (async () => {
+			worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+			worker.addEventListener('message', (event: MessageEvent<WorkerResponse>) => {
+				pending.get(event.data.id)?.(event.data);
+				pending.delete(event.data.id);
+			});
+			progress('Loading the AI model…');
+			const model = await fetchModel();
+			progress('Starting the AI model…');
+			const response = await call({ id: nextId++, type: 'load', model }, [model]);
+			if (!response.ok) throw new Error(`The AI model couldn’t start: ${response.error}`);
+		})().catch((error) => {
+			loaded = null;
+			worker?.terminate();
+			worker = null;
+			throw error;
+		});
+		return loaded;
+	}
+
+	async function decode(file: File): Promise<CanvasImageSource & { width: number; height: number }> {
+		try {
+			return await createImageBitmap(file, { imageOrientation: 'from-image' });
+		} catch {
+			const bytes = await readBytes(file);
+			if (!isHeic(bytes)) throw new Error('This file couldn’t be opened as an image.');
+			return decodeHeic(bytes);
+		}
+	}
+
+	function reset(): void {
+		done = false;
+		result.width = result.height = 0;
+		$<HTMLButtonElement>('save').disabled = true;
+		setVal('summary', '');
+		hideNext();
+	}
+
+	onFiles('drop', async ([file]) => {
+		if (busy || !file) return;
+		clearError();
+		try {
+			const image = await decode(file);
+			const size = inputSize(image.width, image.height);
+			original.width = size.width;
+			original.height = size.height;
+			const ctx = original.getContext('2d', { willReadFrequently: true })!;
+			ctx.clearRect(0, 0, size.width, size.height);
+			ctx.imageSmoothingQuality = 'high';
+			ctx.drawImage(image, 0, 0, size.width, size.height);
+			if ('close' in image) (image as ImageBitmap).close();
+			const data = ctx.getImageData(0, 0, size.width, size.height).data;
+			hasAlpha = false;
+			for (let i = 3; i < data.length; i += 4)
+				if (data[i]! < 255) {
+					hasAlpha = true;
+					break;
+				}
+			fileName = file.name;
+			setVal('original-label', `Original · ${size.width} × ${size.height}${size.scaled ? ' (reduced)' : ''}`);
+			$('editor').hidden = false;
+			reset();
+			$('progress-box').hidden = true;
+		} catch (err) {
+			showError((err as Error).message);
+		}
+	});
+
+	function setBusy(on: boolean): void {
+		busy = on;
+		$('start').hidden = on;
+		$('cancel').hidden = !on;
+		for (const id of ['scale', 'drop-input']) $<HTMLInputElement>(id).disabled = on;
+	}
+
+	on('start', 'click', async () => {
+		if (busy || !original.width) return;
+		setBusy(true);
+		cancelled = false;
+		clearError();
+		reset();
+		try {
+			await loadModel();
+			const w = original.width;
+			const h = original.height;
+			const source = original.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data;
+			const out = new ImageData(w * SCALE, h * SCALE);
+			const list = tiles(w, h);
+			const started = performance.now();
+			for (const [index, tile] of list.entries()) {
+				if (cancelled) throw new Error('Cancelled.');
+				const elapsed = (performance.now() - started) / 1000;
+				const left = index > 1 ? (elapsed / index) * (list.length - index) : NaN;
+				progress(
+					`Upscaling: ${Math.round((index / list.length) * 100)}%${Number.isFinite(left) ? ` · about ${Math.max(1, Math.round(left))} s left` : ''}`,
+					index / list.length,
+				);
+				const input = toPlanar(source, w, tile);
+				const response = await call({
+					id: nextId++,
+					type: 'run',
+					input: input.slice(),
+					width: tile.w,
+					height: tile.h,
+				});
+				if (!response.ok) throw new Error(`Upscaling failed: ${response.error}`);
+				writeTile(response.output!, input, tile, out.data, w * SCALE);
+			}
+			// Alpha isn't upscaled by the model: enlarge it smoothly instead.
+			const big = document.createElement('canvas');
+			big.width = w * SCALE;
+			big.height = h * SCALE;
+			const bctx = big.getContext('2d', { willReadFrequently: true })!;
+			if (hasAlpha) {
+				bctx.imageSmoothingQuality = 'high';
+				bctx.drawImage(original, 0, 0, big.width, big.height);
+				const alpha = bctx.getImageData(0, 0, big.width, big.height).data;
+				for (let i = 3; i < out.data.length; i += 4) out.data[i] = alpha[i]!;
+			} else for (let i = 3; i < out.data.length; i += 4) out.data[i] = 255;
+			bctx.putImageData(out, 0, 0);
+			const factor = Number(val('scale'));
+			result.width = w * factor;
+			result.height = h * factor;
+			const rctx = result.getContext('2d')!;
+			rctx.imageSmoothingQuality = 'high';
+			rctx.drawImage(big, 0, 0, result.width, result.height);
+			big.width = big.height = 0;
+			setVal('result-label', `Upscaled · ${result.width} × ${result.height}`);
+			setVal('summary', `Done in ${Math.round((performance.now() - started) / 1000)} s`);
+			$('progress-box').hidden = true;
+			done = true;
+			$<HTMLButtonElement>('save').disabled = false;
+		} catch (err) {
+			$('progress-box').hidden = true;
+			if (!cancelled) showError((err as Error).message);
+		} finally {
+			setBusy(false);
+		}
+	});
+
+	on('cancel', 'click', () => {
+		cancelled = true;
+		progress('Cancelling…');
+	});
+
+	on('save', 'click', async () => {
+		if (!done) return;
+		const format = val('format') as OutputFormat;
+		const blob = await encodeCanvas(result, format, 92);
+		const name = withExtension(withSuffix(fileName, `-${val('scale')}x`), FORMATS[format].ext);
+		download(name, blob);
+		offerNext([{ name, data: blob, type: blob.type }]);
+	});
+	on('scale', 'change', reset);
+	persist('image-upscale', ['scale', 'format']);
+</script>

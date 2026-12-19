@@ -1,0 +1,211 @@
+---
+import NextTools from '~/components/NextTools.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { STYLES } from './logic';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		samples={['sample.svg', 'sample-qr.png']}
+		id="drop"
+		accept="image/*"
+		label="Choose an image"
+		hint="logos, icons and drawings work best"
+	/>
+	<Notice />
+
+	<section id="editor" class="flex flex-col gap-4" hidden>
+		<div class="tool-row">
+			<Select
+				id="style"
+				label="Style"
+				value="logo"
+				options={Object.entries(STYLES).map(([value, label]) => ({ value, label }))}
+				class="w-60"
+			/>
+			<Select
+				id="colors"
+				label="Colours"
+				value="6"
+				options={['2', '3', '4', '6', '8', '12', '16', '24', '32']}
+				class="w-28"
+			/>
+			<div id="threshold-wrap" class="flex w-40 flex-col gap-1.5">
+				<label class="label" for="threshold">
+					Darkness cut-off
+				</label>
+				<input
+					id="threshold"
+					type="range"
+					min="20"
+					max="235"
+					value="128"
+					class="h-9 w-full accent-(--accent)"
+				/>
+			</div>
+			<div class="flex w-40 flex-col gap-1.5">
+				<label class="label" for="smoothing">
+					Smoothing
+				</label>
+				<input
+					id="smoothing"
+					type="range"
+					min="0"
+					max="100"
+					value="30"
+					class="h-9 w-full accent-(--accent)"
+				/>
+			</div>
+			<Toggle id="background" label="Drop white background" checked />
+		</div>
+		<div class="tool-split">
+			<figure class="flex flex-col gap-1.5">
+				<figcaption class="label">Original</figcaption>
+				<div class="flex min-h-48 items-center justify-center rounded-[0.875rem] border border-line p-3 [background:repeating-conic-gradient(#8882_0_25%,transparent_0_50%)_0_0/16px_16px]">
+					<canvas id="original" class="max-h-[50vh] max-w-full"></canvas>
+				</div>
+			</figure>
+			<figure class="flex flex-col gap-1.5">
+				<figcaption class="label">SVG</figcaption>
+				<div
+					id="result"
+					class="flex min-h-48 items-center justify-center rounded-[0.875rem] border border-line p-3 [background:repeating-conic-gradient(#8882_0_25%,transparent_0_50%)_0_0/16px_16px] [&>img]:max-h-[50vh] [&>img]:max-w-full"
+				></div>
+			</figure>
+		</div>
+		<div class="tool-row items-center">
+			<Button id="save" variant="primary" icon="download">
+				Download SVG
+			</Button>
+			<Button id="copy" icon="copy">
+				Copy SVG code
+			</Button>
+			<span id="status" class="text-sm text-muted" role="status"></span>
+		</div>
+		<NextTools />
+	</section>
+	<p class="text-xs text-muted">
+		Tracing works best on flat artwork with clear edges. Large images are scaled to 1,200 pixels across first,
+		so tracing stays quick.
+	</p>
+</div>
+
+<script>
+	import {
+		$,
+		checked,
+		clearError,
+		copyText,
+		debounce,
+		download,
+		on,
+		persist,
+		setVal,
+		showError,
+		val,
+	} from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
+	import { countPaths, type Style, type TraceOptions } from './logic';
+	import type { TraceRequest, TraceResponse } from './worker';
+
+	const MAX = 1200;
+	const original = $<HTMLCanvasElement>('original');
+	let pixels: ImageData | null = null;
+	let name = 'image';
+	let svg = '';
+	let worker: Worker | null = null;
+	let request = 0;
+	let resultUrl = '';
+
+	function syncOptions(): void {
+		const style = val('style') as Style;
+		$('colors').parentElement!.hidden = style === 'bw' || style === 'detailed';
+		$('threshold-wrap').hidden = style !== 'bw';
+		$('background').closest('label')!.hidden = style !== 'bw';
+	}
+
+	function run(): void {
+		syncOptions();
+		if (!pixels) return;
+		hideNext();
+		worker ??= new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+		const id = ++request;
+		const options: TraceOptions = {
+			style: val('style') as Style,
+			colors: Number(val('colors')),
+			smoothing: Number(val('smoothing')),
+			threshold: Number(val('threshold')),
+			removeBackground: checked('background'),
+		};
+		setVal('status', 'Tracing…');
+		$<HTMLButtonElement>('save').disabled = $<HTMLButtonElement>('copy').disabled = true;
+		worker.onmessage = (event: MessageEvent<TraceResponse>) => {
+			const r = event.data;
+			if (r.id !== request) return;
+			if (!r.ok) {
+				setVal('status', '');
+				showError(r.error);
+				return;
+			}
+			svg = r.svg;
+			if (resultUrl) URL.revokeObjectURL(resultUrl);
+			resultUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+			const img = document.createElement('img');
+			img.alt = 'Traced SVG';
+			img.src = resultUrl;
+			$('result').replaceChildren(img);
+			setVal(
+				'status',
+				`${countPaths(svg).toLocaleString('en-US')} shapes · ${formatBytes(new Blob([svg]).size)}`,
+			);
+			$<HTMLButtonElement>('save').disabled = $<HTMLButtonElement>('copy').disabled = false;
+		};
+		worker.postMessage({
+			id,
+			image: { width: pixels.width, height: pixels.height, data: pixels.data },
+			options,
+		} satisfies TraceRequest);
+	}
+	const runSoon = debounce(run, 250);
+
+	async function open(files: File[]): Promise<void> {
+		const file = files[0];
+		if (!file) return;
+		clearError();
+		try {
+			const bitmap = await createImageBitmap(file);
+			const scale = Math.min(1, MAX / Math.max(bitmap.width, bitmap.height));
+			original.width = Math.max(1, Math.round(bitmap.width * scale));
+			original.height = Math.max(1, Math.round(bitmap.height * scale));
+			const ctx = original.getContext('2d', { willReadFrequently: true })!;
+			ctx.clearRect(0, 0, original.width, original.height);
+			ctx.drawImage(bitmap, 0, 0, original.width, original.height);
+			bitmap.close();
+			pixels = ctx.getImageData(0, 0, original.width, original.height);
+			name = file.name.replace(/\.[^.]+$/, '') || 'image';
+			$('editor').hidden = false;
+			run();
+		} catch {
+			showError(`"${file.name}" isn't an image this browser can open.`);
+		}
+	}
+
+	on('save', 'click', () => {
+		if (!svg) return;
+		const blob = new Blob([svg], { type: 'image/svg+xml' });
+		download(`${name}.svg`, blob);
+		offerNext([{ name: `${name}.svg`, data: blob, type: 'image/svg+xml' }]);
+	});
+	on('copy', 'click', () => svg && copyText(svg));
+	for (const id of ['style', 'colors', 'background']) on(id, 'change', run);
+	for (const id of ['threshold', 'smoothing']) on(id, 'input', runSoon);
+	persist('image-to-svg', ['style', 'colors', 'smoothing', 'background']);
+	syncOptions();
+	onFiles('drop', (files) => void open(files));
+</script>

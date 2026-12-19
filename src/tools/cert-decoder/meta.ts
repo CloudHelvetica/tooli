@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Decode X.509 certificates, chains and CSRs: names, expiry, SANs, key type, usages and fingerprints — and check which certificate signed which.',
 	icon: 'file-badge',
-	category: 'crypto',
+	category: 'security',
 	accepts: [
 		'.pem',
 		'.crt',

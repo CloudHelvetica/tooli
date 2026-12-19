@@ -5,7 +5,8 @@ export default defineTool({
 	description:
 		'Find names, addresses, account numbers, phone numbers and other personal data in any text with an AI model that runs in your browser, then redact it.',
 	icon: 'scan-eye',
-	category: 'crypto',
+	category: 'security',
+	also: ['documents'],
 	network:
 		'The AI model (about 800 MB) downloads once from Hugging Face and stays in your browser. Your text never leaves this tab.',
 	keywords: [

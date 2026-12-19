@@ -5,6 +5,7 @@ export default defineTool({
 	description:
 		'Test JavaScript regular expressions live with highlighted matches, capture groups and replacement.',
 	icon: 'regex',
-	category: 'text',
+	category: 'data',
+	also: ['documents'],
 	keywords: ['regexp', 'regular expression', 'pattern', 'match', 'capture group', 'replace', 'test'],
 });

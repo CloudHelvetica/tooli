@@ -84,6 +84,11 @@
 	[hidden] {
 		display: none !important;
 	}
+	/* Home pages: only the chosen half of the site (Everyday or Developer), unless searching. */
+	html[data-home='everyday'] [data-section='dev'],
+	html[data-home='dev'] [data-section='everyday'] {
+		display: none !important;
+	}
 }
 
 @layer components {

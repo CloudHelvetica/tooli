@@ -6,6 +6,7 @@ export default defineTool({
 		'Convert Excel workbooks (.xlsx) to CSV or JSON, sheet by sheet, and turn CSV or JSON into a real Excel file.',
 	icon: 'sheet',
 	category: 'data',
+	also: ['productivity'],
 	accepts: [
 		'.xlsx',
 		'.xlsm',

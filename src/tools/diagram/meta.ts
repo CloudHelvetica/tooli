@@ -6,6 +6,7 @@ export default defineTool({
 		'Write Mermaid flowcharts, sequence, class, state and ER diagrams, Gantt charts and more with a live preview, then save them as SVG or PNG.',
 	icon: 'workflow',
 	category: 'generators',
+	also: ['documents'],
 	keywords: [
 		'mermaid',
 		'diagram',

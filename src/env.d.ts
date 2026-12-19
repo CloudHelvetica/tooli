@@ -5,3 +5,21 @@ declare module 'virtual:tooli/linux-image' {
 	const image: import('./integrations/linux-image').LinuxImage | null;
 	export default image;
 }
+
+declare module 'turndown-plugin-gfm' {
+	/** Tables, strikethrough and task lists for Turndown. */
+	export const gfm: import('turndown').Plugin;
+}
+
+declare module 'imagetracerjs' {
+	interface TraceImageData {
+		width: number;
+		height: number;
+		data: Uint8ClampedArray;
+	}
+	/** Options are documented at https://github.com/jankovicsandras/imagetracerjs/blob/master/options.md */
+	const ImageTracer: {
+		imagedataToSVG(image: TraceImageData, options?: Record<string, unknown>): string;
+	};
+	export default ImageTracer;
+}

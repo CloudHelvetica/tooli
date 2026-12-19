@@ -268,6 +268,14 @@ export async function readZip(source: ByteSource): Promise<ZipArchive> {
 			}
 		}
 	}
+	if (!zip64 && end.at >= 20 + 56) {
+		// Some writers (PyTorch, for one) add a ZIP64 record even when no field needs it. The
+		// central directory then ends where that record starts, not at the end record.
+		const tail = await source.read(end.at - 20 - 56, 76);
+		const tv = new DataView(tail.buffer, tail.byteOffset, 76);
+		if (tv.getUint32(56, true) === SIG_LOCATOR64 && tv.getUint32(0, true) === SIG_END64)
+			recordStart = end.at - 20 - 56;
+	}
 	if (count > MAX_ENTRIES) throw new Error('This ZIP lists more files than can be shown (over a million).');
 
 	// Data prepended to the archive shifts every offset by the same amount.

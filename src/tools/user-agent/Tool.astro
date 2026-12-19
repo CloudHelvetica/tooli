@@ -1,0 +1,93 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+---
+
+<div class="tool-stack">
+	<TextArea id="input" label="User-Agent" rows={3} placeholder="Mozilla/5.0 (…)" paste clear />
+	<div class="tool-row">
+		<Button id="mine" icon="monitor-smartphone" size="sm">
+			Use my browser's
+		</Button>
+	</div>
+	<Notice />
+	<div id="results" class="tool-split" hidden>
+		<Panel title="Summary">
+			<dl id="summary" class="kv"></dl>
+		</Panel>
+		<Panel title="Notes">
+			<ul id="notes" class="list-disc space-y-1 pl-5 text-sm"></ul>
+			<p id="no-notes" class="text-sm text-muted">
+				Nothing unusual about this one.
+			</p>
+		</Panel>
+	</div>
+	<p class="text-xs text-muted">
+		User-Agent strings are easy to fake and browsers now hide details in them, so treat the result as a good
+		guess.
+	</p>
+</div>
+
+<script>
+	import { $, attempt, live, on, setVal, val } from '~/lib/dom';
+	import { parseUserAgent } from './logic';
+
+	const TYPES = {
+		desktop: 'Desktop',
+		mobile: 'Phone',
+		tablet: 'Tablet',
+		tv: 'TV',
+		console: 'Games console',
+		bot: 'Bot or script',
+		unknown: 'Unknown',
+	};
+
+	function row(dl: HTMLElement, label: string, value: string): void {
+		const dt = document.createElement('dt');
+		dt.textContent = label;
+		const dd = document.createElement('dd');
+		dd.textContent = value || '—';
+		dl.append(dt, dd);
+	}
+
+	live(
+		['input'],
+		() => {
+			const text = val('input');
+			const r = text.trim() ? attempt(() => parseUserAgent(text)) : undefined;
+			if (!text.trim()) $('error').hidden = true;
+			$('results').hidden = !r;
+			if (!r) return;
+			const dl = $('summary');
+			dl.replaceChildren();
+			const joined = (p: { name: string; version: string } | null) =>
+				p ? `${p.name} ${p.version}`.trim() : '';
+			row(dl, 'Browser', joined(r.browser));
+			row(dl, 'Engine', joined(r.engine));
+			row(dl, 'System', joined(r.os));
+			row(dl, 'Device', TYPES[r.device.type]);
+			if (r.device.vendor || r.device.model) row(dl, 'Model', `${r.device.vendor} ${r.device.model}`.trim());
+			if (r.bot) row(dl, 'Bot', r.bot);
+			$('notes').replaceChildren(
+				...r.notes.map((n) => {
+					const li = document.createElement('li');
+					li.textContent = n;
+					return li;
+				}),
+			);
+			$('no-notes').hidden = r.notes.length > 0;
+		},
+		{ debounce: 100 },
+	);
+
+	on('mine', 'click', () => {
+		setVal('input', navigator.userAgent);
+		$('input').dispatchEvent(new Event('input'));
+	});
+	if (!val('input')) {
+		setVal('input', navigator.userAgent);
+		$('input').dispatchEvent(new Event('input'));
+	}
+</script>

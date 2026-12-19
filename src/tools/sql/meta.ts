@@ -6,6 +6,7 @@ export default defineTool({
 		'Query CSV, Parquet, JSON, Excel and SQLite files with SQL, join them together and export the results, with DuckDB running in your browser.',
 	icon: 'database',
 	category: 'data',
+	also: ['productivity'],
 	accepts: [
 		'.csv',
 		'.tsv',

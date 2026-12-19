@@ -4,7 +4,7 @@ export default defineTool({
 	title: 'Line Tools',
 	description: 'Sort, deduplicate, trim, shuffle, number and wrap lines of text.',
 	icon: 'list-filter',
-	category: 'text',
+	category: 'documents',
 	keywords: [
 		'sort lines',
 		'unique',

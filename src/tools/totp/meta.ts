@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'Get live two-factor codes (TOTP and HOTP) from a setup key, otpauth:// link or QR code, or create a new 2FA secret — all on your device.',
 	icon: 'timer',
-	category: 'crypto',
+	category: 'security',
 	keywords: [
 		'totp',
 		'hotp',

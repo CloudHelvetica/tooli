@@ -5,7 +5,7 @@ export default defineTool({
 	description:
 		'See and remove the hidden author names, company, editing history, comment authors and printer details in Word, Excel, PowerPoint and OpenDocument files.',
 	icon: 'user-round-x',
-	category: 'files',
+	category: 'documents',
 	accepts: [
 		'.docx',
 		'.xlsx',

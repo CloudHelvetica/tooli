@@ -5,7 +5,8 @@ export default defineTool({
 	description:
 		'Make favicon.ico, Apple and Android icons, a maskable icon and site.webmanifest from a picture, an SVG, letters or an emoji.',
 	icon: 'app-window',
-	category: 'generators',
+	category: 'images',
+	also: ['web'],
 	accepts: ['image/*', '.svg'],
 	keywords: [
 		'favicon',
