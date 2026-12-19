@@ -167,10 +167,14 @@ async function build(root: string, log: (message: string) => void): Promise<Linu
 
 		log('building the Linux sandbox image');
 		const modules = new Map<string, Uint8Array>();
+		const graphics: string[] = [];
 		for (const entry of readCpio(gunzipSync(readFileSync(files.kernelInitramfs)))) {
+			if (/drivers\/(input|gpu|video|char\/agp)\//.test(entry.name))
+				graphics.push(entry.name.split('/').pop()!);
 			const match = /\/([^/]+)\.ko$/.exec(entry.name);
 			if (match && MODULES.includes(match[1]!)) modules.set(match[1]!, entry.data);
 		}
+		log(`input and graphics modules in Alpine's initramfs: ${graphics.join(' ') || 'none'}`);
 		const cpio = writeCpio(initrdEntries(gunzipSync(readFileSync(files.rootfs)), modules, guestDir));
 
 		rmSync(join(cache, 'out'), { recursive: true, force: true });
