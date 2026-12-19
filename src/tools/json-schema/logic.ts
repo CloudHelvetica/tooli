@@ -25,6 +25,8 @@ export interface InferOptions {
 export interface Inferred {
 	schema: string;
 	typescript: string;
+	zod: string;
+	go: string;
 	samples: number;
 	/** Declarations in the TypeScript. */
 	types: number;
@@ -521,6 +523,256 @@ function buildTypes(root: Shape, ctx: Context): string {
 	return `${blocks.join('\n\n')}\n`;
 }
 
+// Zod ---------------------------------------------------------------------------------------
+
+const ZOD_FORMATS: Record<string, string> = {
+	'date-time': '.datetime({ offset: true })',
+	date: '.date()',
+	email: '.email()',
+	uri: '.url()',
+	uuid: '.uuid()',
+	ipv4: '.ip({ version: "v4" })',
+};
+
+/** The names of the named objects a shape refers to, directly or through arrays. */
+function references(shape: Shape, ctx: Context, out: Set<string>): void {
+	if (shape.objects) {
+		const name = ctx.names.get(shape.objects);
+		if (name) out.add(name);
+		else for (const prop of shape.objects.props.values()) references(prop.shape, ctx, out);
+	}
+	if (shape.arrays) references(shape.arrays.items, ctx, out);
+}
+
+/** Named objects ordered so each comes after the ones it uses, as `const`s need. */
+function dependencyOrder(ctx: Context): ObjectInfo[] {
+	const byName = new Map(ctx.order.map((info) => [ctx.names.get(info)!, info]));
+	const done = new Set<ObjectInfo>();
+	const out: ObjectInfo[] = [];
+	const visit = (info: ObjectInfo) => {
+		if (done.has(info)) return;
+		done.add(info);
+		const refs = new Set<string>();
+		for (const prop of info.props.values()) references(prop.shape, ctx, refs);
+		for (const ref of refs) {
+			const dep = byName.get(ref);
+			if (dep) visit(dep);
+		}
+		out.push(info);
+	};
+	for (const info of ctx.order) visit(info);
+	return out;
+}
+
+const schemaName = (name: string) => `${name}Schema`;
+
+function zodType(shape: Shape, depth: number, ctx: Context): string {
+	const parts: string[] = [];
+	if (shape.objects) {
+		const info = shape.objects;
+		const named = ctx.names.get(info);
+		parts.push(
+			info.props.size === 0
+				? 'z.record(z.string(), z.unknown())'
+				: named
+					? schemaName(named)
+					: zodObject(info, depth, ctx),
+		);
+	}
+	if (shape.arrays) {
+		const item = shape.arrays.items;
+		parts.push(`z.array(${typeList(item, true).length === 0 ? 'z.unknown()' : zodType(item, depth, ctx)})`);
+	}
+	if (shape.strings) {
+		const values = enumValues(shape, ctx);
+		if (values) parts.push(`z.enum([${values.map((v) => JSON.stringify(v)).join(', ')}])`);
+		else parts.push(`z.string()${(shape.strings.format && ZOD_FORMATS[shape.strings.format]) || ''}`);
+	}
+	if (shape.numbers) parts.push('z.number()');
+	else if (shape.integers) parts.push('z.number().int()');
+	if (shape.booleans) parts.push('z.boolean()');
+	if (parts.length === 0) return shape.nulls ? 'z.null()' : 'z.unknown()';
+	const base = parts.length === 1 ? parts[0]! : `z.union([${parts.join(', ')}])`;
+	return shape.nulls ? `${base}.nullable()` : base;
+}
+
+function zodObject(info: ObjectInfo, depth: number, ctx: Context): string {
+	const pad = INDENT.repeat(depth + 1);
+	const lines = [...info.props].map(([key, prop]) => {
+		const name = IDENTIFIER.test(key) ? key : JSON.stringify(key);
+		const optional = prop.present < info.count ? '.optional()' : '';
+		return `${pad}${name}: ${zodType(prop.shape, depth + 1, ctx)}${optional},`;
+	});
+	const object = `z.object({\n${lines.join('\n')}\n${INDENT.repeat(depth)}})`;
+	return ctx.options.readonly ? `${object}.readonly()` : object;
+}
+
+function buildZod(root: Shape, ctx: Context): string {
+	const { rootName } = ctx.options;
+	const blocks = ["import { z } from 'zod';"];
+	for (const info of dependencyOrder(ctx)) {
+		const name = ctx.names.get(info)!;
+		blocks.push(
+			`export const ${schemaName(name)} = ${zodObject(info, 0, ctx)};\nexport type ${name} = z.infer<typeof ${schemaName(name)}>;`,
+		);
+	}
+	const rootIsObject = root.objects && ctx.names.get(root.objects) === rootName;
+	if (!rootIsObject)
+		blocks.push(
+			`export const ${schemaName(rootName)} = ${zodType(root, 0, ctx)};\nexport type ${rootName} = z.infer<typeof ${schemaName(rootName)}>;`,
+		);
+	return `${blocks.join('\n\n')}\n`;
+}
+
+// Go ------------------------------------------------------------------------------------------
+
+const GO_INITIALISMS = new Set([
+	'ACL',
+	'API',
+	'ASCII',
+	'CPU',
+	'CSS',
+	'DNS',
+	'EOF',
+	'GUID',
+	'HTML',
+	'HTTP',
+	'HTTPS',
+	'ID',
+	'IP',
+	'JSON',
+	'LHS',
+	'QPS',
+	'RAM',
+	'RHS',
+	'RPC',
+	'SLA',
+	'SMTP',
+	'SQL',
+	'SSH',
+	'TCP',
+	'TLS',
+	'TTL',
+	'UDP',
+	'UI',
+	'UID',
+	'UUID',
+	'URI',
+	'URL',
+	'UTF8',
+	'VM',
+	'XML',
+	'XMPP',
+	'XSRF',
+	'XSS',
+]);
+
+/** An exported Go identifier: "user_id" → "UserID", "2fa" → "X2fa". */
+export function goName(text: string): string {
+	const words = text
+		.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2')
+		.split(/[^\p{L}\p{N}]+/u)
+		.filter(Boolean)
+		.map((w) =>
+			GO_INITIALISMS.has(w.toUpperCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1),
+		);
+	let name = words.join('').replace(/[^\p{L}\p{N}_]/gu, '');
+	if (!name) name = 'Field';
+	if (/^\p{N}/u.test(name)) name = `X${name}`;
+	return name;
+}
+
+interface GoContext {
+	ctx: Context;
+	imports: Set<string>;
+}
+
+function goType(shape: Shape, depth: number, g: GoContext, optional: boolean): string {
+	const kinds = typeList(shape, true).filter((t) => t !== 'null');
+	const nullable = shape.nulls > 0 || optional;
+	if (kinds.length !== 1) return 'any';
+	let t: string;
+	switch (kinds[0]) {
+		case 'object': {
+			const info = shape.objects!;
+			const named = g.ctx.names.get(info);
+			t = info.props.size === 0 ? 'map[string]any' : named ? goName(named) : goStruct(info, depth, g);
+			// Optional or nullable structs become pointers, so absence is distinguishable.
+			return nullable && info.props.size > 0 ? `*${t}` : t;
+		}
+		case 'array': {
+			const item = shape.arrays!.items;
+			return `[]${typeList(item, true).length === 0 ? 'any' : goType(item, depth, g, false)}`;
+		}
+		case 'string':
+			if (shape.strings?.format === 'date-time') {
+				g.imports.add('time');
+				t = 'time.Time';
+			} else t = 'string';
+			break;
+		case 'integer':
+			t = 'int64';
+			break;
+		case 'number':
+			t = 'float64';
+			break;
+		case 'boolean':
+			t = 'bool';
+			break;
+		default:
+			t = 'any';
+	}
+	return shape.nulls ? `*${t}` : t;
+}
+
+function goFields(info: ObjectInfo, depth: number, g: GoContext): string[] {
+	const pad = '\t'.repeat(depth + 1);
+	const used = new Set<string>();
+	const rows = [...info.props].map(([key, prop]) => {
+		let name = goName(key);
+		for (let n = 2; used.has(name); n++) name = `${goName(key)}${n}`;
+		used.add(name);
+		const optional = prop.present < info.count;
+		const type = goType(prop.shape, depth + 1, g, optional);
+		const tag = `\`json:"${key.replace(/[`"\\]/g, '')}${optional ? ',omitempty' : ''}"\``;
+		return [name, type, tag] as const;
+	});
+	// gofmt aligns names, types and tags in columns (for single-line types).
+	const nameWidth = Math.max(0, ...rows.map(([n]) => n.length));
+	const typeWidth = Math.max(0, ...rows.filter(([, t]) => !t.includes('\n')).map(([, t]) => t.length));
+	return rows.map(([name, type, tag]) =>
+		type.includes('\n')
+			? `${pad}${name.padEnd(nameWidth)} ${type} ${tag}`
+			: `${pad}${name.padEnd(nameWidth)} ${type.padEnd(typeWidth)} ${tag}`,
+	);
+}
+
+function goStruct(info: ObjectInfo, depth: number, g: GoContext): string {
+	return `struct {\n${goFields(info, depth, g).join('\n')}\n${'\t'.repeat(depth)}}`;
+}
+
+function buildGo(root: Shape, ctx: Context): string {
+	const g: GoContext = { ctx, imports: new Set() };
+	const { rootName } = ctx.options;
+	const blocks: string[] = [];
+	const rootIsObject = root.objects && ctx.names.get(root.objects) === rootName;
+	if (!rootIsObject) blocks.push(`type ${goName(rootName)} ${goType(root, 0, g, false).replace(/^\*/, '')}`);
+	for (const info of ctx.order) {
+		blocks.push(`type ${goName(ctx.names.get(info)!)} ${goStruct(info, 0, g)}`);
+	}
+	const body = blocks.join('\n\n');
+	const imports = [...g.imports].sort();
+	const header = [
+		'package main',
+		...(imports.length
+			? [
+					`import ${imports.length === 1 ? `"${imports[0]}"` : `(\n${imports.map((i) => `\t"${i}"`).join('\n')}\n)`}`,
+				]
+			: []),
+	];
+	return `${header.join('\n\n')}\n\n${body}\n`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Entry point
 
@@ -571,6 +823,8 @@ export function inferFromSamples(samples: readonly JsonValue[], options: InferOp
 	return {
 		schema: `${JSON.stringify(schema, null, 2)}\n`,
 		typescript,
+		zod: buildZod(root, ctx),
+		go: buildGo(root, ctx),
 		samples: samples.length,
 		types: typescript.match(/^export /gm)?.length ?? 0,
 		definitions: Object.keys((schema.$defs as object | undefined) ?? {}).length,

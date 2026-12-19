@@ -1,0 +1,114 @@
+---
+import NextTools from '~/components/NextTools.astro';
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { SYMBOLOGIES } from './logic';
+---
+
+<div class="tool-split">
+	<div class="tool-stack">
+		<Select
+			id="type"
+			label="Type"
+			value="ean13"
+			options={Object.entries(SYMBOLOGIES).map(([value, s]) => ({ value, label: s.label }))}
+		/>
+		<Input id="input" label="Data" value={SYMBOLOGIES.ean13.sample} mono />
+		<p id="hint" class="-mt-2 text-xs text-muted"></p>
+		<div class="tool-row">
+			<Input id="height" label="Height" type="number" min="10" max="200" value="60" class="w-28" />
+			<Input id="scale" label="PNG size (px per bar)" type="number" min="1" max="10" value="3" class="w-44" />
+			<Toggle id="text" label="Show text" checked />
+		</div>
+		<Notice />
+	</div>
+	<div class="tool-stack">
+		<!-- Always black on white: scanners need the contrast. -->
+		<div class="rounded-[0.875rem] border border-line bg-white p-4">
+			<div id="preview" class="mx-auto flex max-w-md justify-center [&>svg]:h-auto [&>svg]:w-full"></div>
+		</div>
+		<div class="tool-row items-center">
+			<Button id="download-svg" icon="download">
+				Download SVG
+			</Button>
+			<Button id="download-png" icon="image">
+				Download PNG
+			</Button>
+			<span id="info" class="text-xs text-muted"></span>
+		</div>
+		<NextTools />
+	</div>
+</div>
+
+<script>
+	import { $, attempt, download, live, on, persist, setVal, toast, val, checked } from '~/lib/dom';
+	import { hideNext, offerNext } from '~/lib/offer-next';
+	import { barcodeSvg, SYMBOLOGIES, type Symbology } from './logic';
+
+	let svg = '';
+	let name = 'barcode';
+	let lastType = val('type');
+
+	persist('barcode', ['type', 'height', 'scale', 'text']);
+	if (val('type') !== 'ean13') setVal('input', SYMBOLOGIES[val('type') as Symbology].sample);
+	lastType = val('type');
+
+	live(['type', 'input', 'height', 'scale', 'text'], () => {
+		const type = val('type') as Symbology;
+		const s = SYMBOLOGIES[type];
+		if (type !== lastType) {
+			setVal('input', s.sample);
+			lastType = type;
+		}
+		setVal('hint', s.hint);
+		const code = attempt(() => s.encode(val('input')));
+		const options = {
+			scale: Math.min(10, Math.max(1, Number(val('scale')) || 3)),
+			height: Math.min(200, Math.max(10, Number(val('height')) || 60)),
+			showText: checked('text'),
+		};
+		svg = code ? barcodeSvg(code, type, options) : '';
+		name = code ? `barcode-${code.text.replace(/[^\w-]+/g, '_').slice(0, 40)}` : 'barcode';
+		const preview = $('preview');
+		preview.replaceChildren();
+		if (svg) preview.append(new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement);
+		for (const id of ['download-svg', 'download-png']) $<HTMLButtonElement>(id).disabled = !svg;
+		setVal(
+			'info',
+			code && code.text !== val('input').replace(/[\s-]/g, '').toUpperCase() && type !== 'code128'
+				? `Encoded as ${code.text}`
+				: '',
+		);
+		hideNext();
+	});
+
+	on('download-svg', 'click', () => {
+		if (!svg) return;
+		const blob = new Blob([svg], { type: 'image/svg+xml' });
+		download(`${name}.svg`, blob);
+		offerNext([{ name: `${name}.svg`, data: blob }]);
+	});
+
+	on('download-png', 'click', () => {
+		if (!svg) return;
+		const img = new Image();
+		img.onload = () => {
+			const canvas = document.createElement('canvas');
+			canvas.width = img.width;
+			canvas.height = img.height;
+			const ctx = canvas.getContext('2d');
+			if (!ctx) return toast('Canvas is not available in this browser');
+			ctx.imageSmoothingEnabled = false;
+			ctx.drawImage(img, 0, 0);
+			canvas.toBlob((blob) => {
+				if (!blob) return toast('Could not create the PNG');
+				download(`${name}.png`, blob);
+				offerNext([{ name: `${name}.png`, data: blob }]);
+			}, 'image/png');
+		};
+		img.src = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+	});
+</script>

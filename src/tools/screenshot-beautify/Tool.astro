@@ -1,0 +1,220 @@
+---
+import NextTools from '~/components/NextTools.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import { ASPECTS, BACKGROUNDS } from './logic';
+
+const range = (id: string, label: string, min: number, max: number, value: number) => ({
+	id,
+	label,
+	min,
+	max,
+	value,
+});
+const sliders = [
+	range('padding', 'Padding', 0, 30, 8),
+	range('radius', 'Corners', 0, 40, 12),
+	range('shadow', 'Shadow', 0, 100, 50),
+];
+---
+
+<div class="tool-stack">
+	<FileDrop
+		samples={['sample.jpg']}
+		id="drop"
+		accept="image/*"
+		label="Choose a screenshot"
+		hint="or drop it, or paste with Ctrl+V / ⌘V, anywhere on this page"
+	/>
+	<Notice />
+
+	<section id="editor" class="flex flex-col gap-4" hidden>
+		<div class="tool-row">
+			<Select
+				id="background"
+				label="Background"
+				value="violet"
+				options={Object.entries(BACKGROUNDS).map(([value, b]) => ({ value, label: b.label }))}
+				class="w-40"
+			/>
+			<Select
+				id="frame"
+				label="Window"
+				value="mac"
+				options={[
+					{ value: 'none', label: 'None' },
+					{ value: 'mac', label: 'Light window' },
+					{ value: 'mac-dark', label: 'Dark window' },
+					{ value: 'browser', label: 'Browser' },
+				]}
+				class="w-40"
+			/>
+			<Select id="aspect" label="Shape" value="0" options={ASPECTS} class="w-52" />
+			{sliders.map((s) => (
+				<div class="flex w-36 flex-col gap-1.5">
+					<label class="label" for={s.id}>
+						{s.label}
+					</label>
+					<input
+						id={s.id}
+						type="range"
+						min={s.min}
+						max={s.max}
+						value={s.value}
+						class="h-9 w-full accent-(--accent)"
+					/>
+				</div>
+			))}
+		</div>
+		<div class="flex justify-center rounded-[0.875rem] border border-line p-3 [background:repeating-conic-gradient(#8882_0_25%,transparent_0_50%)_0_0/16px_16px]">
+			<canvas id="canvas" class="h-auto max-h-[65vh] max-w-full"></canvas>
+		</div>
+		<div class="tool-row items-center">
+			<Button id="save" variant="primary" icon="download">
+				Download PNG
+			</Button>
+			<Button id="copy" icon="copy">
+				Copy image
+			</Button>
+			<span id="info" class="text-sm text-muted"></span>
+		</div>
+		<NextTools />
+	</section>
+</div>
+
+<script>
+	import { $, clearError, download, on, persist, setVal, showError, toast, val } from '~/lib/dom';
+	import { onFiles } from '~/lib/files';
+	import { hideNext, offerNext } from '~/lib/offer-next';
+	import { BACKGROUNDS, gradientLine, layout, type Frame } from './logic';
+
+	const canvas = $<HTMLCanvasElement>('canvas');
+	let image: { bitmap: ImageBitmap; name: string } | null = null;
+
+	function roundRect(
+		ctx: CanvasRenderingContext2D,
+		x: number,
+		y: number,
+		w: number,
+		h: number,
+		r: number,
+	): void {
+		ctx.beginPath();
+		ctx.roundRect(x, y, w, h, r);
+	}
+
+	function draw(): void {
+		if (!image) return;
+		const { bitmap } = image;
+		const frame = val('frame') as Frame;
+		const scale = Math.max(1, bitmap.width / 1200);
+		const l = layout(bitmap.width, bitmap.height, {
+			padding: Number(val('padding')) / 100,
+			aspect: Number(val('aspect')),
+			frame,
+		});
+		canvas.width = l.width;
+		canvas.height = l.height;
+		const ctx = canvas.getContext('2d')!;
+		ctx.clearRect(0, 0, l.width, l.height);
+		const bg = BACKGROUNDS[val('background')] ?? BACKGROUNDS.violet!;
+		if (bg.stops.length === 1) {
+			ctx.fillStyle = bg.stops[0]!;
+			ctx.fillRect(0, 0, l.width, l.height);
+		} else if (bg.stops.length > 1) {
+			const g = ctx.createLinearGradient(...gradientLine(l.width, l.height, bg.angle));
+			bg.stops.forEach((c, i) => g.addColorStop(i / (bg.stops.length - 1), c));
+			ctx.fillStyle = g;
+			ctx.fillRect(0, 0, l.width, l.height);
+		}
+		const radius = Number(val('radius')) * scale;
+		const shadow = Number(val('shadow')) / 100;
+		// Shadow under the whole window.
+		if (shadow > 0) {
+			ctx.save();
+			ctx.shadowColor = `rgba(0,0,0,${0.15 + shadow * 0.35})`;
+			ctx.shadowBlur = 60 * shadow * scale;
+			ctx.shadowOffsetY = 20 * shadow * scale;
+			ctx.fillStyle = '#000';
+			roundRect(ctx, l.x, l.y, l.w, l.h, radius);
+			ctx.fill();
+			ctx.restore();
+		}
+		ctx.save();
+		roundRect(ctx, l.x, l.y, l.w, l.h, radius);
+		ctx.clip();
+		if (l.bar) {
+			const dark = frame === 'mac-dark';
+			ctx.fillStyle = dark ? '#2b2b2f' : '#ececef';
+			ctx.fillRect(l.x, l.y, l.w, l.bar);
+			const r = l.bar * 0.17;
+			['#ff5f57', '#febc2e', '#28c840'].forEach((c, i) => {
+				ctx.fillStyle = c;
+				ctx.beginPath();
+				ctx.arc(l.x + l.bar * 0.55 + i * r * 3.2, l.y + l.bar / 2, r, 0, Math.PI * 2);
+				ctx.fill();
+			});
+			if (frame === 'browser') {
+				const left = l.x + l.bar * 0.55 + r * 9;
+				ctx.fillStyle = '#ffffff';
+				roundRect(
+					ctx,
+					left,
+					l.y + l.bar * 0.2,
+					Math.min(l.w * 0.6, l.w - (left - l.x) - l.bar),
+					l.bar * 0.6,
+					l.bar * 0.3,
+				);
+				ctx.fill();
+			}
+		}
+		ctx.drawImage(bitmap, l.x, l.y + l.bar);
+		ctx.restore();
+		setVal('info', `${l.width} × ${l.height} px`);
+		hideNext();
+	}
+
+	function toPng(): Promise<Blob> {
+		return new Promise((resolve, reject) =>
+			canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not create the PNG'))), 'image/png'),
+		);
+	}
+
+	const outName = () => `${image?.name.replace(/\.[^.]+$/, '') || 'screenshot'}-framed.png`;
+
+	async function open(files: File[]): Promise<void> {
+		const file = files[0];
+		if (!file) return;
+		clearError();
+		try {
+			const bitmap = await createImageBitmap(file);
+			image?.bitmap.close();
+			image = { bitmap, name: file.name };
+			$('editor').hidden = false;
+			draw();
+		} catch {
+			showError(`"${file.name}" isn't an image this browser can open.`);
+		}
+	}
+
+	on('save', 'click', async () => {
+		if (!image) return;
+		const blob = await toPng();
+		download(outName(), blob);
+		offerNext([{ name: outName(), data: blob, type: 'image/png' }]);
+	});
+	on('copy', 'click', async () => {
+		if (!image) return;
+		try {
+			await navigator.clipboard.write([new ClipboardItem({ 'image/png': toPng() })]);
+			toast('Image copied');
+		} catch {
+			toast("This browser won't copy images: use Download instead");
+		}
+	});
+	for (const id of ['background', 'frame', 'aspect', 'padding', 'radius', 'shadow']) on(id, 'input', draw);
+	persist('screenshot-beautify', ['background', 'frame', 'aspect', 'padding', 'radius', 'shadow']);
+	onFiles('drop', (files) => void open(files));
+</script>

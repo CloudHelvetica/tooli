@@ -1,0 +1,276 @@
+---
+import NextTools from '~/components/NextTools.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import { AUDIO_ACCEPTS, VIDEO_ACCEPTS } from '~/lib/media-info';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept={[...AUDIO_ACCEPTS, ...VIDEO_ACCEPTS].join(',')}
+		label="Choose an audio file"
+		hint="or drop MP3, WAV, M4A, Ogg or a video anywhere on this page"
+	>
+		<p id="file-info" class="text-sm font-medium break-all" hidden></p>
+	</FileDrop>
+	<Notice />
+	<p id="loading" class="text-sm text-muted" role="status" hidden>
+		Decoding the audio…
+	</p>
+
+	<section id="editor" class="card flex flex-col gap-4 p-4" hidden>
+		<div class="tool-row">
+			<Select
+				id="mode"
+				label="Remove"
+				value="all"
+				options={[
+					{ value: 'all', label: 'Long pauses everywhere' },
+					{ value: 'edges', label: 'Silence at the start and end only' },
+				]}
+				class="w-full sm:w-72"
+			/>
+			<Select
+				id="min"
+				label="Pauses longer than"
+				value="0.6"
+				options={[
+					{ value: '0.3', label: '0.3 s' },
+					{ value: '0.6', label: '0.6 s' },
+					{ value: '1', label: '1 s' },
+					{ value: '2', label: '2 s' },
+				]}
+				class="w-40"
+			/>
+			<Select
+				id="keep"
+				label="Leave a gap of"
+				value="0.3"
+				options={[
+					{ value: '0', label: 'None' },
+					{ value: '0.15', label: '0.15 s' },
+					{ value: '0.3', label: '0.3 s' },
+					{ value: '0.5', label: '0.5 s' },
+				]}
+				class="w-36"
+			/>
+			<div class="flex w-56 flex-col gap-1.5">
+				<div class="flex items-center justify-between">
+					<label class="label" for="threshold">
+						Silence is quieter than
+					</label>
+					<output id="threshold-value" for="threshold" class="text-xs font-semibold tabular-nums"></output>
+				</div>
+				<input
+					id="threshold"
+					type="range"
+					min="-70"
+					max="-20"
+					step="1"
+					value="-45"
+					class="h-9 w-full accent-(--accent)"
+				/>
+			</div>
+		</div>
+		<canvas
+			id="wave"
+			class="h-28 w-full rounded-lg bg-surface-2"
+			aria-label="Waveform: removed parts are shaded"
+		></canvas>
+		<p id="summary" class="text-sm font-medium"></p>
+		<div class="tool-row items-end">
+			<Select
+				id="format"
+				label="Save as"
+				value="wav"
+				options={[
+					{ value: 'wav', label: 'WAV' },
+					{ value: 'm4a', label: 'M4A (AAC, smaller)' },
+				]}
+				class="w-48"
+			/>
+			<Button id="save" variant="primary" icon="download">
+				Save
+			</Button>
+			<Button id="play" icon="play">
+				Listen
+			</Button>
+			<span id="status" class="text-sm text-muted" role="status"></span>
+		</div>
+		<audio id="player" controls class="w-full" hidden></audio>
+		<NextTools />
+	</section>
+</div>
+
+<script>
+	import { $, clearError, download, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { nextFrame, onFiles } from '~/lib/files';
+	import { formatLength } from '~/lib/media-time';
+	import { hideNext, offerNext } from '~/lib/offer-next';
+	import { autoThreshold, encodeWav, keepRanges, levels, splice, totalLength, type Range } from './logic';
+
+	const WINDOW = 0.01;
+	let audio: {
+		name: string;
+		channels: Float32Array[];
+		rate: number;
+		duration: number;
+		dbs: Float32Array;
+	} | null = null;
+	let ranges: Range[] = [];
+	let playerUrl = '';
+
+	function options() {
+		return {
+			thresholdDb: Number(val('threshold')),
+			minSilence: Number(val('min')),
+			mode: val('mode') as 'edges' | 'all',
+			keepPause: Number(val('keep')),
+		};
+	}
+
+	function drawWave(): void {
+		const canvas = $<HTMLCanvasElement>('wave');
+		const dpr = window.devicePixelRatio || 1;
+		canvas.width = Math.round(canvas.clientWidth * dpr);
+		canvas.height = Math.round(canvas.clientHeight * dpr);
+		const ctx = canvas.getContext('2d')!;
+		ctx.clearRect(0, 0, canvas.width, canvas.height);
+		if (!audio) return;
+		const { width, height } = canvas;
+		const styles = getComputedStyle(document.documentElement);
+		const accent = styles.getPropertyValue('--accent').trim() || '#5b5bd6';
+		const muted = styles.getPropertyValue('--muted').trim() || '#888';
+		// Removed parts, shaded.
+		ctx.fillStyle = 'rgba(127,127,127,0.25)';
+		let at = 0;
+		for (const r of [...ranges, { start: audio.duration, end: audio.duration }]) {
+			if (r.start > at)
+				ctx.fillRect((at / audio.duration) * width, 0, ((r.start - at) / audio.duration) * width, height);
+			at = r.end;
+		}
+		const data = audio.dbs;
+		const keepAt = (t: number) => ranges.some((r) => t >= r.start && t < r.end);
+		for (let x = 0; x < width; x++) {
+			const i = Math.floor((x / width) * data.length);
+			const db = Math.max(-70, data[i]!);
+			const h = ((db + 70) / 70) * height;
+			ctx.fillStyle = keepAt((x / width) * audio.duration) ? accent : muted;
+			ctx.fillRect(x, (height - h) / 2, 1, Math.max(1, h));
+		}
+		// Threshold line, as a level from the centre.
+		const t = ((Number(val('threshold')) + 70) / 70) * height;
+		ctx.strokeStyle = 'rgba(220,60,60,0.7)';
+		ctx.setLineDash([4 * dpr, 4 * dpr]);
+		ctx.beginPath();
+		ctx.moveTo(0, (height - t) / 2);
+		ctx.lineTo(width, (height - t) / 2);
+		ctx.moveTo(0, (height + t) / 2);
+		ctx.lineTo(width, (height + t) / 2);
+		ctx.stroke();
+	}
+
+	function refresh(): void {
+		setVal('threshold-value', `${val('threshold')} dB`);
+		$('keep').parentElement!.hidden = val('mode') === 'edges';
+		$('min').parentElement!.hidden = val('mode') === 'edges';
+		stalePlayer();
+		if (!audio) return;
+		ranges = keepRanges(audio.dbs, WINDOW, audio.duration, options());
+		const kept = totalLength(ranges);
+		setVal(
+			'summary',
+			ranges.length
+				? `${formatLength(audio.duration)} → ${formatLength(Math.max(0.1, kept))} · removes ${formatLength(Math.max(0, audio.duration - kept))} (${Math.round((1 - kept / audio.duration) * 100)}%)`
+				: 'Everything is below the threshold: lower it to keep some sound.',
+		);
+		$<HTMLButtonElement>('save').disabled = !ranges.length;
+		$<HTMLButtonElement>('play').disabled = !ranges.length;
+		drawWave();
+	}
+
+	function stalePlayer(): void {
+		if (playerUrl) URL.revokeObjectURL(playerUrl);
+		playerUrl = '';
+		$('player').hidden = true;
+		hideNext();
+	}
+
+	async function open(files: File[]): Promise<void> {
+		const file = files[0];
+		if (!file) return;
+		clearError();
+		$('loading').hidden = false;
+		try {
+			const { decode } = await import('./encode');
+			const buffer = await decode(file);
+			const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i));
+			const dbs = levels(channels, buffer.sampleRate, WINDOW);
+			audio = { name: file.name, channels, rate: buffer.sampleRate, duration: buffer.duration, dbs };
+			setVal('threshold', String(autoThreshold(dbs)));
+			setVal('file-info', `${file.name} · ${formatLength(buffer.duration)}`);
+			$('file-info').hidden = false;
+			$('editor').hidden = false;
+			const { canEncodeAac } = await import('./encode');
+			const m4a = $<HTMLSelectElement>('format').querySelector<HTMLOptionElement>('option[value=m4a]')!;
+			m4a.disabled = !(await canEncodeAac());
+			if (m4a.disabled && val('format') === 'm4a') setVal('format', 'wav');
+			refresh();
+		} catch (err) {
+			showError(`${file.name}: ${(err as Error).message}`);
+		} finally {
+			$('loading').hidden = true;
+		}
+	}
+
+	async function render(): Promise<{ blob: Blob; name: string }> {
+		const out = splice(audio!.channels, audio!.rate, ranges);
+		const base = audio!.name.replace(/\.[^.]+$/, '') || 'audio';
+		if (val('format') === 'm4a') {
+			const { encodeM4a } = await import('./encode');
+			return { blob: await encodeM4a(out, audio!.rate), name: `${base}-trimmed.m4a` };
+		}
+		return {
+			blob: new Blob([encodeWav(out, audio!.rate) as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }),
+			name: `${base}-trimmed.wav`,
+		};
+	}
+
+	on('play', 'click', async () => {
+		if (!audio || !ranges.length) return;
+		stalePlayer();
+		const out = splice(audio.channels, audio.rate, ranges);
+		playerUrl = URL.createObjectURL(
+			new Blob([encodeWav(out, audio.rate) as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }),
+		);
+		const player = $<HTMLAudioElement>('player');
+		player.src = playerUrl;
+		player.hidden = false;
+		void player.play();
+	});
+
+	on('save', 'click', async () => {
+		if (!audio || !ranges.length) return;
+		setVal('status', 'Saving…');
+		await nextFrame();
+		try {
+			const { blob, name } = await render();
+			download(name, blob);
+			offerNext([new File([blob], name, { type: blob.type })]);
+			setVal('status', '');
+		} catch (err) {
+			setVal('status', '');
+			showError((err as Error).message);
+		}
+	});
+
+	for (const id of ['mode', 'min', 'keep']) on(id, 'change', refresh);
+	on('threshold', 'input', refresh);
+	persist('audio-silence', ['mode', 'min', 'keep', 'format']);
+	new ResizeObserver(() => drawWave()).observe($('wave'));
+	refresh();
+	onFiles('drop', (files) => void open(files));
+</script>
