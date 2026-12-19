@@ -5,6 +5,7 @@
  * The hidden <input type="file"> gets the id `${id}-input`.
  */
 import Icon from '~/components/Icon.astro';
+import { url } from '~/lib/url';
 
 interface Props {
 	id: string;
@@ -16,6 +17,11 @@ interface Props {
 	/** Text beside the button, e.g. "or drop JPEG, PNG or WebP files anywhere". */
 	hint?: string;
 	class?: string;
+	/**
+	 * Files in public/samples/ (e.g. ["sample.pdf"]) offered as "Try a sample", so the tool can be
+	 * seen working before choosing a file of one's own. `onFiles` loads them like picked files.
+	 */
+	samples?: string[];
 }
 
 const {
@@ -25,6 +31,7 @@ const {
 	label = multiple ? 'Choose files' : 'Choose a file',
 	hint = multiple ? 'or drop them anywhere on this page' : 'or drop it anywhere on this page',
 	class: className = '',
+	samples = [],
 } = Astro.props;
 ---
 
@@ -48,5 +55,14 @@ const {
 		</label>
 		<span class="text-muted">{hint}</span>
 	</div>
+	{samples.length > 0 && (
+		<button
+			type="button"
+			class="text-xs text-muted underline underline-offset-4 hover:text-accent"
+			data-samples={JSON.stringify(samples.map((name) => url(`/samples/${name}`)))}
+		>
+			No file to hand? Try {samples.length > 1 ? 'sample files' : 'a sample file'}
+		</button>
+	)}
 	<slot />
 </div>

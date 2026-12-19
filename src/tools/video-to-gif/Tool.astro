@@ -13,6 +13,7 @@ const speedLabel = (s: number) => (s === 1 ? 'Normal (1×)' : `${s}×${s < 1 ? '
 
 <div class="tool-stack">
 	<FileDrop
+		samples={['sample.mp4']}
 		id="drop"
 		accept={VIDEO_ACCEPTS.join(',')}
 		label="Choose a video"

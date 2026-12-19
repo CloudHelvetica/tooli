@@ -10,11 +10,15 @@ interface Props {
 }
 
 const { tool } = Astro.props;
+const related = toolsByCategory
+	.find((c) => c.id === tool.category)!
+	.tools.filter((t) => t.slug !== tool.slug);
 ---
 
 <Base title={tool.title} description={tool.description}>
 	<div class="mx-auto flex max-w-7xl gap-8 px-4">
 		<nav
+			id="sidebar"
 			aria-label="All tools"
 			class="hidden lg:block w-56 shrink-0 sticky top-14 h-[calc(100dvh-3.5rem)] overflow-y-auto py-6 pr-2 text-sm"
 		>
@@ -49,7 +53,10 @@ const { tool } = Astro.props;
 						<a href={url('/')} class="hover:text-fg">
 							Tools
 						</a>{' '}
-						/ {CATEGORIES[tool.category].label}
+						/{' '}
+						<a href={`${url('/')}#${tool.category}`} class="hover:text-fg">
+							{CATEGORIES[tool.category].label}
+						</a>
 					</p>
 					<h1 class="text-2xl font-bold tracking-tight">{tool.title}</h1>
 					<p class="mt-1 text-muted">{tool.description}</p>
@@ -83,6 +90,27 @@ const { tool } = Astro.props;
 					</a>
 				))}
 			</footer>
+			{related.length > 0 && (
+				<section class="mt-10 border-t border-line pt-6" aria-labelledby="related-title">
+					<h2 id="related-title" class="label mb-3 uppercase flex items-center gap-1.5">
+						<Icon name={CATEGORIES[tool.category].icon} class="size-3.5" />
+						More {CATEGORIES[tool.category].label} tools
+					</h2>
+					<ul class="flex flex-wrap gap-2">
+						{related.map((t) => (
+							<li>
+								<a href={url(t.slug)} class="btn btn-sm">
+									<Icon name={t.icon} class="size-3.5" />
+									{t.title}
+								</a>
+							</li>
+						))}
+					</ul>
+					<a href={url('/')} class="mt-4 inline-block text-sm text-accent underline underline-offset-4">
+						All tools
+					</a>
+				</section>
+			)}
 		</main>
 	</div>
 </Base>
@@ -95,6 +123,13 @@ const { tool } = Astro.props;
 	const star = document.getElementById('favorite')!;
 
 	pushRecent(slug);
+
+	// Bring the current tool into view in the sidebar, which is its own scroll box.
+	const sidebar = document.getElementById('sidebar')!;
+	const current = sidebar.querySelector<HTMLElement>('[aria-current=page]');
+	if (current && current.offsetTop > sidebar.clientHeight * 0.6) {
+		sidebar.scrollTop = current.offsetTop - sidebar.clientHeight / 3;
+	}
 	star.setAttribute('aria-pressed', String(getList('favorites').includes(slug)));
 	star.addEventListener('click', () => {
 		star.setAttribute('aria-pressed', String(toggleInList('favorites', slug)));

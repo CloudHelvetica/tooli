@@ -9,9 +9,11 @@ import { SITE } from '~/site';
 interface Props {
 	title?: string;
 	description?: string;
+	/** The page has its own search box: the header's appears only once that one scrolls away. */
+	hideHeaderSearch?: boolean;
 }
 
-const { title, description = SITE.description } = Astro.props;
+const { title, description = SITE.description, hideHeaderSearch = false } = Astro.props;
 const fullTitle = title ? `${title} — ${SITE.name}` : `${SITE.name} — ${SITE.tagline}`;
 const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : undefined;
 ---
@@ -48,7 +50,7 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
 		>
 			Skip to content
 		</a>
-		<Header />
+		<Header hideSearch={hideHeaderSearch} />
 		<div id="main" class="flex-1">
 			<slot />
 		</div>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with a vector editor. A sample file from Tooli. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" width="200.000000" height="200.000000" viewBox="0 0 200.000000 200.000000" version="1.1" id="svg1" sodipodi:docname="sample.svg">
+  <metadata id="metadata1">
+    <title>Tooli sample</title>
+  </metadata>
+  <defs id="defs1">
+    <linearGradient id="gradient1" x1="0.000000" y1="0.000000" x2="1.000000" y2="1.000000">
+      <stop offset="0.000000" style="stop-color:#5b5bd6;stop-opacity:1.000000" id="stop1" />
+      <stop offset="1.000000" style="stop-color:#8e8ef0;stop-opacity:1.000000" id="stop2" />
+    </linearGradient>
+  </defs>
+  <g id="layer1">
+    <rect id="rect1" x="10.000000" y="10.000000" width="180.000000" height="180.000000" rx="40.000000" ry="40.000000" style="fill:url(#gradient1);stroke:none" />
+    <path id="path1" d="M 60.000000 100.000000 L 90.000000 130.000000 L 145.000000 70.000000" style="fill:none;stroke:#ffffff;stroke-width:16.000000;stroke-linecap:round;stroke-linejoin:round" />
+  </g>
+</svg>

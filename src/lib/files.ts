@@ -28,6 +28,15 @@ export function onFiles(id: string, handler: (files: File[]) => void): void {
 		if (files.length) handler(files);
 	});
 
+	const sampleButton = zone.querySelector<HTMLButtonElement>('[data-samples]');
+	sampleButton?.addEventListener('click', async () => {
+		try {
+			handler(await loadSamples(JSON.parse(sampleButton.dataset.samples!) as string[]));
+		} catch {
+			toast("Couldn't load the sample file.");
+		}
+	});
+
 	const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
 	let depth = 0;
 	const reset = () => {
@@ -59,6 +68,27 @@ export function onFiles(id: string, handler: (files: File[]) => void): void {
 		event.preventDefault();
 		handler(files);
 	});
+}
+
+const SAMPLE_TYPES: Record<string, string> = {
+	pdf: 'application/pdf',
+	jpg: 'image/jpeg',
+	png: 'image/png',
+	svg: 'image/svg+xml',
+	mp4: 'video/mp4',
+};
+
+/** Fetch sample files from our own origin (precached, so they work offline) as `File`s. */
+async function loadSamples(urls: string[]): Promise<File[]> {
+	return Promise.all(
+		urls.map(async (url) => {
+			const response = await fetch(url);
+			if (!response.ok) throw new Error(`${url}: ${response.status}`);
+			const name = url.split('/').at(-1)!;
+			const type = SAMPLE_TYPES[name.split('.').at(-1)!] ?? response.headers.get('content-type') ?? '';
+			return new File([await response.blob()], name, { type });
+		}),
+	);
 }
 
 /** Read a file's bytes. */

@@ -10,17 +10,18 @@
  * The folder name is the URL slug. Nothing else needs registering.
  */
 
+/** In the order they appear on the home page and in the sidebar: the most used first. */
 export const CATEGORIES = {
-	encoding: { label: 'Encode & Decode', icon: 'binary' },
+	pdf: { label: 'PDF', icon: 'file-text' },
+	files: { label: 'Images & Files', icon: 'file-image' },
+	media: { label: 'Audio & Video', icon: 'clapperboard' },
 	data: { label: 'Data & Formats', icon: 'braces' },
 	text: { label: 'Text', icon: 'type' },
 	crypto: { label: 'Crypto & Security', icon: 'shield-check' },
 	generators: { label: 'Generators', icon: 'sparkles' },
+	encoding: { label: 'Encode & Decode', icon: 'binary' },
 	web: { label: 'Web & Network', icon: 'globe' },
 	time: { label: 'Date & Time', icon: 'clock' },
-	files: { label: 'Files & Images', icon: 'file-image' },
-	pdf: { label: 'PDF', icon: 'file-text' },
-	media: { label: 'Audio & Video', icon: 'clapperboard' },
 	labs: { label: 'Experimental', icon: 'flask-conical' },
 } as const;
 
