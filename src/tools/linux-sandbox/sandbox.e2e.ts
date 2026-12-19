@@ -262,9 +262,10 @@ describe.skipIf(builds.length !== 1)('Linux sandbox image', () => {
 		const state = await emulator.save_state();
 		await emulator.destroy();
 		screen = '';
-		const started = new Promise((resolve) => emulator.add_listener('emulator-started', resolve));
 		boot(state);
-		await started;
+		// Input typed before the restored machine runs is lost.
+		for (let i = 0; i < 600 && !emulator.is_running(); i++) await new Promise((r) => setTimeout(r, 100));
+		expect(emulator.is_running()).toBe(true);
 		channel.setTime(Date.now() / 1000);
 		await run('cat /root/kept.txt', /\r\nkept\r\n/);
 		await channel.request('FILE', '644', '/root/after-resume', [new TextEncoder().encode('yes\n')]);
