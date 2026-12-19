@@ -1,0 +1,189 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		samples={['sample.jpg']}
+		id="drop"
+		accept="image/*"
+		label="Choose an image"
+		hint="or drop or paste one anywhere"
+	/>
+	<Notice />
+
+	<div id="result" class="tool-stack" hidden>
+		<div class="tool-row items-end">
+			<Select id="count" label="Colours" value="6" options={['3', '4', '5', '6', '8', '10', '12']} />
+			<Button id="eyedropper" icon="pipette" hidden>
+				Pick from screen
+			</Button>
+		</div>
+
+		<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+			<figure class="card relative overflow-hidden p-2">
+				<canvas
+					id="preview"
+					class="mx-auto block max-h-[28rem] max-w-full cursor-crosshair rounded-lg"
+				></canvas>
+				<figcaption class="mt-2 flex items-center gap-2 text-xs text-muted">
+					<span id="hover-swatch" class="size-4 rounded border border-line"></span>
+					<span id="hover-value" class="mono">
+						Click the image to pick a colour
+					</span>
+				</figcaption>
+			</figure>
+			<section id="swatches" class="grid content-start gap-2 sm:grid-cols-2" aria-label="Palette"></section>
+		</div>
+
+		<section id="picked-panel" class="card flex-col gap-3 p-4 hidden data-has:flex">
+			<h2 class="text-sm font-semibold">Picked colours</h2>
+			<div id="picked" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"></div>
+		</section>
+
+		<div class="tool-row items-end">
+			<Select
+				id="format"
+				label="Copy as"
+				options={[
+					{ value: 'hex', label: 'HEX list' },
+					{ value: 'css', label: 'CSS variables' },
+					{ value: 'tailwind', label: 'Tailwind theme' },
+					{ value: 'scss', label: 'SCSS variables' },
+					{ value: 'json', label: 'JSON' },
+				]}
+			/>
+		</div>
+		<TextArea id="export" label="Palette" rows={8} readonly copy />
+	</div>
+
+	<template id="swatch-template">
+		<button
+			type="button"
+			class="card flex items-stretch overflow-hidden text-left hover:ring-2 hover:ring-accent/50"
+		>
+			<span class="w-16 shrink-0" data-chip></span>
+			<span class="flex min-w-0 flex-1 flex-col gap-0.5 p-2.5 text-xs">
+				<span class="flex items-baseline justify-between gap-2">
+					<span class="mono text-sm font-semibold" data-hex></span>
+					<span class="text-muted tabular-nums" data-share></span>
+				</span>
+				<span class="text-muted" data-name></span>
+				<span class="mono truncate text-muted" data-rgb></span>
+				<span class="mono truncate text-muted" data-hsl></span>
+			</span>
+			<Icon name="copy" class="m-2.5 size-3.5 shrink-0 text-muted" />
+		</button>
+	</template>
+</div>
+
+<script>
+	import { $, copyText, live, on, persist, setVal, showError, clearError, val } from '~/lib/dom';
+	import { onFiles } from '~/lib/files';
+	import { imagePixels } from '~/lib/image-pixels';
+	import { parseColor, toHex, toHslString, toRgbString, type Rgba } from '../color/logic';
+	import { colourName, exportPalette, extractPalette, type ExportFormat, type Swatch } from './logic';
+
+	let pixels: { data: Uint8ClampedArray; width: number; height: number } | null = null;
+	let swatches: Swatch[] = [];
+	const canvas = $<HTMLCanvasElement>('preview');
+	const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+
+	function swatchButton(color: Rgba, share?: number): HTMLElement {
+		const node = $<HTMLTemplateElement>('swatch-template').content.firstElementChild!.cloneNode(
+			true,
+		) as HTMLElement;
+		const hex = toHex(color, false);
+		(node.querySelector('[data-chip]') as HTMLElement).style.background = hex;
+		node.querySelector('[data-hex]')!.textContent = hex;
+		node.querySelector('[data-share]')!.textContent =
+			share === undefined ? '' : `${Math.max(1, Math.round(share * 100))}%`;
+		node.querySelector('[data-name]')!.textContent = colourName(color);
+		node.querySelector('[data-rgb]')!.textContent = toRgbString(color);
+		node.querySelector('[data-hsl]')!.textContent = toHslString(color);
+		node.title = `Copy ${hex}`;
+		node.addEventListener('click', () => void copyText(hex, `Copied ${hex}`));
+		return node;
+	}
+
+	function renderPalette() {
+		if (!pixels) return;
+		swatches = extractPalette(pixels.data, Number(val('count')));
+		$('swatches').replaceChildren(...swatches.map((s) => swatchButton(s.color, s.share)));
+		renderExport();
+	}
+
+	function renderExport() {
+		setVal('export', swatches.length ? exportPalette(swatches, val('format') as ExportFormat) : '');
+	}
+
+	onFiles('drop', async ([file]) => {
+		try {
+			pixels = await imagePixels(file);
+			clearError();
+		} catch (error) {
+			showError(error instanceof Error ? error.message : String(error));
+			return;
+		}
+		canvas.width = pixels.width;
+		canvas.height = pixels.height;
+		ctx.putImageData(
+			new ImageData(pixels.data as Uint8ClampedArray<ArrayBuffer>, pixels.width, pixels.height),
+			0,
+			0,
+		);
+		$('result').hidden = false;
+		$('picked').replaceChildren();
+		delete $('picked-panel').dataset.has;
+		renderPalette();
+	});
+
+	// ---- Picking from the image
+	function colourAt(event: MouseEvent): Rgba | null {
+		const rect = canvas.getBoundingClientRect();
+		const x = Math.floor(((event.clientX - rect.left) / rect.width) * canvas.width);
+		const y = Math.floor(((event.clientY - rect.top) / rect.height) * canvas.height);
+		if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return null;
+		const [r, g, b] = ctx.getImageData(x, y, 1, 1).data;
+		return { r, g, b, a: 1 };
+	}
+	function addPicked(color: Rgba) {
+		$('picked').prepend(swatchButton(color));
+		$('picked-panel').dataset.has = '';
+		void copyText(toHex(color, false), `Copied ${toHex(color, false)}`);
+	}
+	canvas.addEventListener('mousemove', (event) => {
+		const color = colourAt(event);
+		if (!color) return;
+		$('hover-swatch').style.background = toHex(color, false);
+		setVal('hover-value', `${toHex(color, false)} · ${toRgbString(color)}`);
+	});
+	canvas.addEventListener('click', (event) => {
+		const color = colourAt(event);
+		if (color) addPicked(color);
+	});
+
+	// The EyeDropper API picks from anywhere on screen (Chrome and Edge on desktop).
+	type EyeDropperClass = new () => { open(): Promise<{ sRGBHex: string }> };
+	const EyeDropper = (globalThis as unknown as { EyeDropper?: EyeDropperClass }).EyeDropper;
+	if (EyeDropper) {
+		$('eyedropper').hidden = false;
+		on('eyedropper', 'click', async () => {
+			try {
+				const { sRGBHex } = await new EyeDropper().open();
+				addPicked(parseColor(sRGBHex));
+			} catch {
+				/* cancelled */
+			}
+		});
+	}
+
+	persist('image-palette', ['count', 'format']);
+	on('count', 'change', renderPalette);
+	live(['format'], renderExport);
+</script>

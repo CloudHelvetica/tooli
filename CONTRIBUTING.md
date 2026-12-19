@@ -17,6 +17,10 @@ Linux sandbox into `.cache/linux-image` and builds its boot image there; later r
 download fails, the site still builds and that page says the image is missing (in CI it fails the
 build). Behind an HTTP proxy, set `NODE_USE_ENV_PROXY=1` so Node's `fetch` uses it.
 
+The first build also downloads the models that machine-learning tools run in the browser (the
+Background Remover's, 43 MB) into `.cache/models`; see `src/integrations/models.ts`. They are
+served under `vendor/models` and cached by the service worker on first use, not up front.
+
 ## Anatomy of a tool
 
 ```sh
@@ -94,7 +98,8 @@ import TextArea from '~/components/ui/TextArea.astro';
 | `copyText(text)` / `toast(msg)`   | Clipboard and confirmation                                    |
 | `download(name, content)`         | Save a file                                                   |
 
-**File tools** put a `<FileDrop id="drop" accept="…" multiple />` on the page and call
+**File tools** put a `<FileDrop id="drop" accept="…" multiple />` on the page (give it `samples={['sample.pdf']}`
+to offer files from `public/samples/` as "Try a sample file") and call
 `onFiles('drop', handler)`: files can be picked, dropped anywhere on the page, or pasted. Files are read
 with the File API and never uploaded. Set `accepts` in `meta.ts` too: the tool is then offered on the
 /open page, in the installed app's _Open with_ menu and in the Android share sheet, and `onFiles`
@@ -117,6 +122,7 @@ receives files sent from there without extra code. Shared modules:
 | `~/lib/pdf-stamp`       | Drawing text and images upright on pages, whatever their /Rotate and crop box: `pageFrame`, `drawViewText`, `drawViewImage`, standard fonts and the characters they can't show |
 | `~/lib/pdf-annotations` | `bakeAppearance`: draw an annotation's or form field's appearance into its page, for flattening                                                                                |
 | `~/lib/stamp-preview`   | `StampPreview`: render one page with a change applied, to preview it before saving                                                                                             |
+| `~/lib/image-pixels`    | `imagePixels`: an image file's RGBA pixels, scaled down if very large (browser only)                                                                                           |
 | `~/lib/heif`            | Read HEIF/HEIC structure: `isHeic`, `readHeif`, `withPrimaryItem`, `photoDetails`                                                                                              |
 | `~/lib/heic`            | `decodeHeic`, `loadHeicDecoder`: lazy HEIC decoding with heic-to (browser only)                                                                                                |
 | `~/lib/image-encode`    | `FORMATS`, `encoderQuality`, `encodeImage`, `encodeCanvas`                                                                                                                     |

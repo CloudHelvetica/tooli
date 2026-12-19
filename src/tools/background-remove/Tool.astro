@@ -1,0 +1,308 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import NextTools from '~/components/NextTools.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		samples={['sample-object.jpg']}
+		id="drop"
+		accept="image/*,.heic,.heif"
+		label="Choose a photo"
+		hint="or drop or paste one anywhere"
+	/>
+	<Notice />
+
+	<div id="progress-box" class="card flex flex-col gap-2 p-4" hidden>
+		<p id="status" class="text-sm" aria-live="polite"></p>
+		<progress id="progress" class="h-2 w-full accent-[var(--color-accent)]" max="1" value="0"></progress>
+	</div>
+
+	<div id="editor" class="tool-stack" hidden>
+		<div class="tool-row items-end">
+			<Select
+				id="background"
+				label="Background"
+				options={[
+					{ value: 'none', label: 'Transparent' },
+					{ value: 'color', label: 'Colour' },
+					{ value: 'blur', label: 'Blurred original' },
+				]}
+			/>
+			<div id="color-field" class="flex flex-col gap-1.5" hidden>
+				<label class="label" for="color">
+					Colour
+				</label>
+				<input id="color" type="color" value="#ffffff" class="input h-9 w-16 p-1" />
+			</div>
+			<div class="flex min-w-48 flex-col gap-1.5">
+				<label class="label" for="edge">
+					Edges: <span id="edge-label">as found</span>
+				</label>
+				<input
+					id="edge"
+					type="range"
+					min="-1"
+					max="1"
+					step="0.25"
+					value="0"
+					class="accent-[var(--color-accent)]"
+				/>
+			</div>
+			<Toggle id="crop" label="Crop to the subject" />
+		</div>
+
+		<div class="grid gap-4 md:grid-cols-2">
+			<figure class="flex flex-col gap-1.5">
+				<figcaption class="label">Original</figcaption>
+				<div class="card grid place-items-center overflow-hidden p-2">
+					<canvas id="original" class="max-h-[30rem] max-w-full"></canvas>
+				</div>
+			</figure>
+			<figure class="flex flex-col gap-1.5">
+				<figcaption class="label">Result</figcaption>
+				<div class="card grid place-items-center overflow-hidden p-2 [background-image:repeating-conic-gradient(var(--color-surface-2)_0_25%,transparent_0_50%)] [background-size:20px_20px]">
+					<canvas id="result" class="max-h-[30rem] max-w-full"></canvas>
+				</div>
+			</figure>
+		</div>
+
+		<div class="tool-row items-center">
+			<Button id="save" variant="primary" icon="download">
+				Download
+			</Button>
+			<span id="summary" class="text-sm text-muted"></span>
+		</div>
+		<NextTools />
+	</div>
+	<p class="text-xs text-muted">
+		The AI model (43 MB) downloads from this site the first time you use the tool, then works offline. Your
+		photo is never uploaded. Works best on a clear subject such as a person, pet or product.
+	</p>
+</div>
+
+<script>
+	import { $, download, live, on, persist, setVal, showError, clearError, val, checked } from '~/lib/dom';
+	import { formatBytes, withExtension, withSuffix } from '~/lib/file-utils';
+	import { nextFrame, onFiles, readBytes } from '~/lib/files';
+	import { decodeHeic } from '~/lib/heic';
+	import { isHeic } from '~/lib/heif';
+	import { offerNext } from '~/lib/offer-next';
+	import { url } from '~/lib/url';
+	import { adjustMask, maskBounds, MODEL_SIZE, toMask, toModelInput } from './logic';
+	import type { WorkerRequest, WorkerResponse } from './worker';
+
+	const MAX_SIDE = 4096;
+	const original = $<HTMLCanvasElement>('original');
+	const result = $<HTMLCanvasElement>('result');
+	let fileName = 'image';
+	let mask: Uint8ClampedArray | null = null;
+	let busy = false;
+
+	// ---- The model, loaded once per page
+	let worker: Worker | null = null;
+	let loaded: Promise<void> | null = null;
+	let nextId = 1;
+	const pending = new Map<number, (response: WorkerResponse) => void>();
+
+	function call(request: WorkerRequest, transfer: Transferable[] = []): Promise<WorkerResponse> {
+		return new Promise((resolve) => {
+			pending.set(request.id, resolve);
+			worker!.postMessage(request, transfer);
+		});
+	}
+
+	function progress(text: string, value?: number) {
+		$('progress-box').hidden = false;
+		setVal('status', text);
+		const bar = $<HTMLProgressElement>('progress');
+		if (value === undefined) bar.removeAttribute('value');
+		else bar.value = value;
+	}
+
+	async function fetchModel(): Promise<ArrayBuffer> {
+		const response = await fetch(url('/vendor/models/silueta.onnx'));
+		if (!response.ok) throw new Error('The AI model isn’t available in this copy of Tooli.');
+		const total = Number(response.headers.get('content-length')) || 0;
+		if (!response.body || !total) return response.arrayBuffer();
+		const reader = response.body.getReader();
+		const chunks: Uint8Array[] = [];
+		let received = 0;
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			chunks.push(value);
+			received += value.length;
+			progress(
+				`Downloading the AI model: ${formatBytes(received)} of ${formatBytes(total)} (first time only)`,
+				received / total,
+			);
+		}
+		const bytes = new Uint8Array(received);
+		let offset = 0;
+		for (const chunk of chunks) {
+			bytes.set(chunk, offset);
+			offset += chunk.length;
+		}
+		return bytes.buffer;
+	}
+
+	function loadModel(): Promise<void> {
+		loaded ??= (async () => {
+			worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+			worker.addEventListener('message', (event: MessageEvent<WorkerResponse>) => {
+				pending.get(event.data.id)?.(event.data);
+				pending.delete(event.data.id);
+			});
+			progress('Loading the AI model…');
+			const model = await fetchModel();
+			progress('Starting the AI model…');
+			const response = await call({ id: nextId++, type: 'load', model }, [model]);
+			if (!response.ok) throw new Error(`The AI model couldn’t start: ${response.error}`);
+		})().catch((error) => {
+			loaded = null;
+			worker?.terminate();
+			worker = null;
+			throw error;
+		});
+		return loaded;
+	}
+
+	// ---- Images
+	async function decode(file: File): Promise<CanvasImageSource & { width: number; height: number }> {
+		try {
+			return await createImageBitmap(file, { imageOrientation: 'from-image' });
+		} catch {
+			const bytes = await readBytes(file);
+			if (!isHeic(bytes)) throw new Error('This file couldn’t be opened as an image.');
+			progress('Decoding HEIC…');
+			return decodeHeic(bytes);
+		}
+	}
+
+	onFiles('drop', async ([file]) => {
+		if (busy) return;
+		busy = true;
+		clearError();
+		try {
+			const image = await decode(file);
+			fileName = file.name;
+			const scale = Math.min(1, MAX_SIDE / Math.max(image.width, image.height));
+			original.width = Math.round(image.width * scale);
+			original.height = Math.round(image.height * scale);
+			original.getContext('2d')!.drawImage(image, 0, 0, original.width, original.height);
+			if ('close' in image) (image as ImageBitmap).close();
+			$('editor').hidden = false;
+			mask = null;
+			result.width = result.height = 0;
+
+			await loadModel();
+			progress('Finding the subject…');
+			await nextFrame();
+			const small = document.createElement('canvas');
+			small.width = small.height = MODEL_SIZE;
+			const sctx = small.getContext('2d', { willReadFrequently: true })!;
+			sctx.drawImage(original, 0, 0, MODEL_SIZE, MODEL_SIZE);
+			const input = toModelInput(sctx.getImageData(0, 0, MODEL_SIZE, MODEL_SIZE).data);
+			const response = await call({ id: nextId++, type: 'run', input }, [input.buffer]);
+			if (!response.ok || !response.output)
+				throw new Error(`The AI model failed: ${response.ok ? 'no output' : response.error}`);
+			mask = toMask(response.output);
+			$('progress-box').hidden = true;
+			render();
+		} catch (error) {
+			$('progress-box').hidden = true;
+			showError(error instanceof Error ? error.message : String(error));
+		} finally {
+			busy = false;
+		}
+	});
+
+	// ---- Compositing
+	function scaledMask(): HTMLCanvasElement {
+		const adjusted = adjustMask(mask!, Number(val('edge')));
+		const rgba = new Uint8ClampedArray(MODEL_SIZE * MODEL_SIZE * 4);
+		for (let i = 0; i < adjusted.length; i++) rgba[i * 4 + 3] = adjusted[i];
+		const small = document.createElement('canvas');
+		small.width = small.height = MODEL_SIZE;
+		small.getContext('2d')!.putImageData(new ImageData(rgba, MODEL_SIZE, MODEL_SIZE), 0, 0);
+		const big = document.createElement('canvas');
+		big.width = original.width;
+		big.height = original.height;
+		const ctx = big.getContext('2d')!;
+		ctx.imageSmoothingQuality = 'high';
+		ctx.drawImage(small, 0, 0, big.width, big.height);
+		return big;
+	}
+
+	function render() {
+		if (!mask) return;
+		const background = val('background');
+		$('color-field').hidden = background !== 'color';
+		const edge = Number(val('edge'));
+		setVal('edge-label', edge === 0 ? 'as found' : edge > 0 ? 'sharper' : 'softer');
+
+		const alpha = scaledMask();
+		const cut = document.createElement('canvas');
+		cut.width = original.width;
+		cut.height = original.height;
+		const cctx = cut.getContext('2d')!;
+		cctx.drawImage(original, 0, 0);
+		cctx.globalCompositeOperation = 'destination-in';
+		cctx.drawImage(alpha, 0, 0);
+
+		let box = { x: 0, y: 0, width: cut.width, height: cut.height };
+		if (checked('crop')) {
+			const data = alpha
+				.getContext('2d', { willReadFrequently: true })!
+				.getImageData(0, 0, alpha.width, alpha.height).data;
+			const a = new Uint8ClampedArray(alpha.width * alpha.height);
+			for (let i = 0; i < a.length; i++) a[i] = data[i * 4 + 3];
+			const bounds = maskBounds(a, alpha.width, alpha.height);
+			if (bounds) {
+				const pad = Math.round(Math.max(bounds.width, bounds.height) * 0.04);
+				const x = Math.max(0, bounds.x - pad);
+				const y = Math.max(0, bounds.y - pad);
+				box = {
+					x,
+					y,
+					width: Math.min(cut.width, bounds.x + bounds.width + pad) - x,
+					height: Math.min(cut.height, bounds.y + bounds.height + pad) - y,
+				};
+			}
+		}
+
+		result.width = box.width;
+		result.height = box.height;
+		const ctx = result.getContext('2d')!;
+		if (background === 'color') {
+			ctx.fillStyle = val('color');
+			ctx.fillRect(0, 0, box.width, box.height);
+		} else if (background === 'blur') {
+			ctx.filter = `blur(${Math.round(Math.max(original.width, original.height) / 60)}px)`;
+			ctx.drawImage(original, -box.x, -box.y);
+			ctx.filter = 'none';
+		}
+		ctx.drawImage(cut, -box.x, -box.y);
+		setVal('summary', `${box.width} × ${box.height} px`);
+	}
+
+	on('save', 'click', async () => {
+		if (!mask) return;
+		const png = val('background') === 'none';
+		const type = png ? 'image/png' : 'image/jpeg';
+		const blob = await new Promise<Blob | null>((resolve) => result.toBlob(resolve, type, 0.92));
+		if (!blob) return showError('The image couldn’t be saved. It may be too large.');
+		const name = withExtension(withSuffix(fileName, '-cutout'), png ? 'png' : 'jpg');
+		download(name, blob, type);
+		setVal('summary', `${result.width} × ${result.height} px · ${formatBytes(blob.size)}`);
+		offerNext([new File([blob], name, { type })]);
+	});
+
+	persist('background-remove', ['background', 'color', 'edge', 'crop']);
+	live(['background', 'color', 'edge', 'crop'], render, { debounce: 30 });
+</script>

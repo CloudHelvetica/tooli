@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
 import { LINUX_IMAGE_DIR, linuxImage } from './src/integrations/linux-image';
 import { serviceWorker } from './src/integrations/service-worker';
+import { models, MODELS_DIR } from './src/integrations/models';
 import { vendorAssets } from './src/integrations/vendor-assets';
 
 // `SITE_URL` / `BASE_PATH` let any host (GitHub Pages, Netlify, a subfolder…)
@@ -20,6 +21,8 @@ export default defineConfig({
 		sitemap(),
 		// The Linux sandbox's kernel and RAM disk, built from Alpine Linux; see the integration.
 		linuxImage(),
+		// Models for tools that use machine learning, downloaded at build time; see the integration.
+		models(),
 		// Files libraries fetch at run time, served from our own origin so they work offline.
 		vendorAssets({
 			// pdf.js's data, so PDFs render offline.
@@ -36,6 +39,8 @@ export default defineConfig({
 			'vendor/tesseract/tesseract-core-simd-lstm.wasm': `${TESSERACT_CORE}/tesseract-core-simd-lstm.wasm`,
 			'vendor/tesseract/tesseract-core-lstm.js': `${TESSERACT_CORE}/tesseract-core-lstm.js`,
 			'vendor/tesseract/tesseract-core-lstm.wasm': `${TESSERACT_CORE}/tesseract-core-lstm.wasm`,
+			// Machine-learning models, such as the Background Remover's (see src/integrations/models.ts).
+			'vendor/models': MODELS_DIR,
 			'vendor/tesseract/eng.traineddata.gz':
 				'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
 		}),

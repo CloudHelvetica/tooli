@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { S_IFCHR, S_IFDIR, S_IFLNK, S_IFREG, readCpio, writeCpio, type CpioEntry } from '../lib/cpio';
 import { readTar } from '../lib/tar';
+import { download, sha256 } from './download';
 
 /**
  * Builds the Linux sandbox's boot image (src/tools/linux-sandbox): Alpine Linux's 32-bit
@@ -79,20 +80,6 @@ export interface LinuxImage {
 }
 
 const VIRTUAL_ID = 'virtual:tooli/linux-image';
-
-const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
-
-async function download(url: string, expected: string, file: string, log: (message: string) => void) {
-	if (existsSync(file) && sha256(readFileSync(file)) === expected) return;
-	log(`downloading ${url}`);
-	const response = await fetch(url, { signal: AbortSignal.timeout(10 * 60_000) });
-	if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-	const data = new Uint8Array(await response.arrayBuffer());
-	const actual = sha256(data);
-	if (actual !== expected) throw new Error(`${url}: checksum ${actual} does not match ${expected}`);
-	mkdirSync(dirname(file), { recursive: true });
-	writeFileSync(file, data);
-}
 
 /** Alpine's root filesystem as cpio entries, with our files added and parent folders made. */
 function initrdEntries(rootfs: Uint8Array, modules: Map<string, Uint8Array>, guestDir: string): CpioEntry[] {
