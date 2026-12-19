@@ -5,6 +5,7 @@ import { LINUX_IMAGE_DIR, linuxImage } from './src/integrations/linux-image';
 import { serviceWorker } from './src/integrations/service-worker';
 import { models, MODELS_DIR } from './src/integrations/models';
 import { PRECOMPRESSED_DIR, precompress } from './src/integrations/precompress';
+import { PYODIDE_DIR, pyodidePackages } from './src/integrations/pyodide';
 import { vendorAssets } from './src/integrations/vendor-assets';
 
 // `SITE_URL` / `BASE_PATH` let any host (GitHub Pages, Netlify, a subfolder…)
@@ -24,6 +25,8 @@ export default defineConfig({
 		linuxImage(),
 		// Models for tools that use machine learning, downloaded at build time; see the integration.
 		models(),
+		// Python packages (numpy, pandas, matplotlib…) for the Python notebook; see the integration.
+		pyodidePackages(),
 		// Large WebAssembly files, gzipped ahead of time and inflated in the browser; see the integration.
 		precompress({
 			'pandoc.wasm.gz': 'node_modules/pandoc-wasm/src/pandoc.wasm',
@@ -64,6 +67,14 @@ export default defineConfig({
 			'vendor/wiregasm/wiregasm.data.gz': 'node_modules/@goodtools/wiregasm/dist/wiregasm.data.gz',
 			// The document converter: pandoc (GPL-2.0-or-later, the official build, unmodified) and the
 			// Typst compiler with its fonts (Libertinus Serif and New Computer Modern: OFL; DejaVu: free licence).
+			// The Python notebook: Pyodide (MPL-2.0) served unmodified, plus the packages extracted by
+			// src/integrations/pyodide.ts.
+			...Object.fromEntries(
+				['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json'].map(
+					(file) => [`vendor/pyodide/${file}`, `node_modules/pyodide/${file}`],
+				),
+			),
+			'vendor/pyodide': PYODIDE_DIR,
 			'vendor/pandoc/pandoc.wasm.gz': `${PRECOMPRESSED_DIR}/pandoc.wasm.gz`,
 			'vendor/typst/typst_ts_web_compiler_bg.wasm.gz': `${PRECOMPRESSED_DIR}/typst_ts_web_compiler_bg.wasm.gz`,
 			...Object.fromEntries(

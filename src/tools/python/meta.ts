@@ -1,0 +1,46 @@
+import { defineTool } from '~/lib/tool';
+
+export default defineTool({
+	title: 'Python Notebook',
+	description:
+		'Run Python 3.14 with pandas, NumPy and Matplotlib in your browser: analyse your own CSV and Excel files in notebook cells and save charts, with nothing uploaded.',
+	icon: 'notebook-pen',
+	category: 'labs',
+	accepts: [
+		'.ipynb',
+		'.py',
+		'.csv',
+		'.tsv',
+		'.json',
+		'.xlsx',
+		'.txt',
+		'text/csv',
+		'application/x-ipynb+json',
+		'text/x-python',
+	],
+	multiple: true,
+	keywords: [
+		'python',
+		'jupyter',
+		'notebook',
+		'ipynb',
+		'pyodide',
+		'pandas',
+		'numpy',
+		'matplotlib',
+		'data analysis',
+		'dataframe',
+		'plot',
+		'chart',
+		'repl',
+		'run python online',
+		'python interpreter',
+		'wasm',
+	],
+	credits: [
+		{ name: 'Pyodide', url: 'https://pyodide.org/' },
+		{ name: 'pandas', url: 'https://pandas.pydata.org/' },
+		{ name: 'NumPy', url: 'https://numpy.org/' },
+		{ name: 'Matplotlib', url: 'https://matplotlib.org/' },
+	],
+});
