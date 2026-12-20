@@ -1,0 +1,287 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+
+const choice =
+	'flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm font-semibold transition-colors hover:border-accent/50 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent';
+---
+
+<div class="tool-stack">
+	<fieldset class="flex flex-col gap-1.5" data-noprint>
+		<legend class="sr-only">What to do</legend>
+		<div class="grid grid-cols-2 gap-2 sm:w-96">
+			<label class={choice}>
+				<input type="radio" name="mode" value="split" checked class="accent-(--accent)" />
+				<Icon name="split" class="size-4" /> Split a secret
+			</label>
+			<label class={choice}>
+				<input type="radio" name="mode" value="rebuild" class="accent-(--accent)" />
+				<Icon name="merge" class="size-4" /> Rebuild it
+			</label>
+		</div>
+	</fieldset>
+
+	<section id="split-panel" class="tool-stack" data-noprint>
+		<TextArea
+			id="secret"
+			label="Secret"
+			rows={3}
+			placeholder="A password, recovery phrase or key"
+			paste
+			clear
+		/>
+		<div class="tool-row items-end">
+			<Input id="threshold" label="Shares needed" type="number" min="2" max="50" value="3" class="w-36" />
+			<Input id="count" label="Shares to make" type="number" min="2" max="50" value="5" class="w-36" />
+			<Input
+				id="label"
+				label="Label on each card (optional)"
+				placeholder="e.g. Password manager"
+				class="min-w-48 flex-1"
+			/>
+		</div>
+		<p id="summary" class="text-sm text-muted"></p>
+		<div class="tool-row">
+			<Button id="split" variant="primary" icon="split">
+				Split
+			</Button>
+		</div>
+	</section>
+
+	<section id="rebuild-panel" class="tool-stack" hidden data-noprint>
+		<TextArea id="shares-in" label="Shares, in any order" rows={5} placeholder="TSS1-3-…" paste clear />
+		<div class="tool-row">
+			<Button id="scan" icon="camera">
+				Scan a share
+			</Button>
+			<Button id="scan-stop" icon="square" hidden>
+				Stop camera
+			</Button>
+		</div>
+		<div id="camera" class="card overflow-hidden bg-black" hidden>
+			<video id="video" class="mx-auto max-h-[50dvh] w-full object-contain" playsinline muted></video>
+		</div>
+		<p id="found" class="text-sm" aria-live="polite"></p>
+		<div id="rebuilt" hidden>
+			<TextArea id="secret-out" label="Secret" rows={3} readonly copy />
+		</div>
+	</section>
+
+	<Notice />
+
+	<section id="out" class="tool-stack" hidden>
+		<div class="tool-row items-center" data-noprint>
+			<Button id="print" variant="primary" icon="printer">
+				Print cards
+			</Button>
+			<Button id="download" icon="download">
+				Download as text
+			</Button>
+			<span class="text-sm text-muted">
+				Give each share to a different person or keep it in a different place.
+			</span>
+		</div>
+		<div id="cards" class="grid gap-3 sm:grid-cols-2"></div>
+	</section>
+</div>
+
+<style is:global>
+	@media print {
+		body * {
+			visibility: hidden;
+		}
+		#cards,
+		#cards * {
+			visibility: visible;
+		}
+		#cards {
+			position: absolute;
+			inset: 0 0 auto 0;
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			gap: 0;
+		}
+		#cards .share-card {
+			break-inside: avoid;
+			border: 1px dashed #999;
+			border-radius: 0;
+			box-shadow: none;
+			color: #000;
+			background: #fff;
+		}
+		#cards [data-noprint] {
+			display: none;
+		}
+	}
+</style>
+
+<script>
+	import { $, clearError, copyText, download, live, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { cameraError, drawQr, scanQr } from '~/lib/qr-camera';
+	import { collect, combineShares, findShares, splitSecret, type Share } from './logic';
+
+	const mode = () => document.querySelector<HTMLInputElement>('input[name=mode]:checked')!.value;
+	for (const radio of document.querySelectorAll<HTMLInputElement>('input[name=mode]')) {
+		radio.addEventListener('change', () => {
+			$('split-panel').hidden = mode() !== 'split';
+			$('rebuild-panel').hidden = mode() !== 'rebuild';
+			$('out').hidden = true;
+			clearError();
+			stopCamera();
+		});
+	}
+
+	// ---- Split
+
+	persist('secret-split', ['threshold', 'count']);
+	live(['threshold', 'count'], () => {
+		const k = Number(val('threshold'));
+		const n = Number(val('count'));
+		setVal(
+			'summary',
+			k >= 2 && n >= k
+				? `Any ${k} of the ${n} shares rebuild the secret. ${k - 1 === 1 ? 'One share alone reveals' : `${k - 1} or fewer reveal`} nothing about it.`
+				: '',
+		);
+	});
+
+	let current: Share[] = [];
+
+	function card(share: Share, total: number, label: string): HTMLElement {
+		const node = document.createElement('article');
+		node.className = 'share-card card flex flex-col gap-2 p-4';
+		const head = document.createElement('header');
+		head.className = 'flex items-baseline justify-between gap-2';
+		const title = document.createElement('h3');
+		title.className = 'font-semibold';
+		title.textContent = `Secret share ${share.number} of ${total}`;
+		const sub = document.createElement('span');
+		sub.className = 'text-xs text-muted';
+		sub.textContent = label;
+		head.append(title, sub);
+		const box = document.createElement('div');
+		box.className = 'mx-auto w-44 rounded-lg bg-white p-2';
+		const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+		svg.setAttribute('class', 'block aspect-square w-full');
+		svg.setAttribute('role', 'img');
+		svg.setAttribute('aria-label', `QR code of share ${share.number}`);
+		drawQr(svg, share.text, 'M');
+		box.append(svg);
+		const text = document.createElement('p');
+		text.className = 'mono text-xs break-all';
+		text.textContent = share.text;
+		const note = document.createElement('p');
+		note.className = 'text-xs text-muted';
+		note.textContent = `Any ${share.threshold} shares from set ${share.setId} rebuild the secret, at tooli.tools/secret-split. Fewer reveal nothing.`;
+		const copy = document.createElement('button');
+		copy.type = 'button';
+		copy.className = 'btn btn-sm self-start';
+		copy.dataset.noprint = '';
+		copy.textContent = 'Copy share';
+		copy.addEventListener('click', () => void copyText(share.text, `Share ${share.number} copied`));
+		node.append(head, box, text, note, copy);
+		return node;
+	}
+
+	on('split', 'click', async () => {
+		clearError();
+		try {
+			current = await splitSecret(val('secret'), Number(val('count')), Number(val('threshold')));
+		} catch (error) {
+			$('out').hidden = true;
+			return showError((error as Error).message);
+		}
+		const label = val('label').trim();
+		$('cards').replaceChildren(...current.map((s) => card(s, current.length, label)));
+		$('out').hidden = false;
+	});
+
+	on('print', 'click', () => window.print());
+	on('download', 'click', () => {
+		const label = val('label').trim();
+		const lines = [
+			`${label ? `${label}: ` : ''}secret split into ${current.length} shares. Any ${current[0]!.threshold} rebuild it at https://tooli.tools/secret-split`,
+			'Keep each share in a different place: whoever holds this file holds every share.',
+			'',
+			...current.map((s) => `Share ${s.number}: ${s.text}`),
+			'',
+		];
+		download(`secret-shares-${current[0]!.setId}.txt`, lines.join('\n'));
+	});
+
+	// ---- Rebuild
+
+	let rebuildRun = 0;
+	async function rebuild(): Promise<boolean> {
+		const run = ++rebuildRun;
+		const shares = findShares(val('shares-in'));
+		const progress = collect(shares);
+		$('rebuilt').hidden = true;
+		setVal('secret-out', '');
+		clearError();
+		if (!progress) {
+			$('found').textContent = val('shares-in').trim()
+				? 'No shares found. Each one starts with “TSS1-”.'
+				: '';
+			return false;
+		}
+		const have = progress.shares.length;
+		const notes = [
+			`Found share${have === 1 ? '' : 's'} ${progress.shares.map((s) => s.number).join(', ')} of set ${progress.setId}.`,
+			have < progress.threshold ? `${progress.threshold - have} more needed.` : '',
+			progress.duplicates ? `${progress.duplicates} repeated.` : '',
+			progress.otherSets ? `${progress.otherSets} from another split ignored.` : '',
+		];
+		$('found').textContent = notes.filter(Boolean).join(' ');
+		if (have < progress.threshold) return false;
+		try {
+			const secret = await combineShares(shares);
+			if (run !== rebuildRun) return false;
+			setVal('secret-out', secret);
+			$('rebuilt').hidden = false;
+			return true;
+		} catch (error) {
+			if (run === rebuildRun) showError((error as Error).message);
+			return false;
+		}
+	}
+	live(['shares-in'], () => void rebuild(), { debounce: 150 });
+
+	let stopScan: (() => void) | null = null;
+	function stopCamera(): void {
+		stopScan?.();
+		stopScan = null;
+		$('camera').hidden = true;
+		$('scan').hidden = false;
+		$('scan-stop').hidden = true;
+	}
+
+	on('scan', 'click', async () => {
+		clearError();
+		$('camera').hidden = false;
+		$('scan').hidden = true;
+		$('scan-stop').hidden = false;
+		try {
+			const scanner = await scanQr($<HTMLVideoElement>('video'), async (text) => {
+				const [share] = findShares(text);
+				if (!share) return false;
+				const box = $<HTMLTextAreaElement>('shares-in');
+				if (!box.value.includes(share.text)) {
+					box.value = `${box.value.trim()}\n${share.text}`.trim();
+					navigator.vibrate?.(40);
+				}
+				return rebuild();
+			});
+			stopScan = scanner.stop;
+			await scanner.done;
+			stopCamera();
+		} catch (error) {
+			stopCamera();
+			showError(cameraError(error));
+		}
+	});
+	on('scan-stop', 'click', stopCamera);
+</script>
