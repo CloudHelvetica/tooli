@@ -196,7 +196,8 @@ await test('The first message loads the model and shows progress in the chat', a
 await test('Stop ends the answer and keeps what was written', async (page) => {
 	await ask(page, 'Hello?');
 	await page.locator('.msg-ai .body').filter({ hasText: 'notice' }).waitFor();
-	await page.click('#stop');
+	// The page scrolls as words arrive, so Playwright never sees the button as "stable".
+	await page.locator('#stop').dispatchEvent('click');
 	await answered(page);
 	expect((await lastAnswer(page).innerText()).includes('(Stopped.)'), 'the answer should say it was stopped');
 	expect(await page.isVisible('#send'), 'Send should come back');
