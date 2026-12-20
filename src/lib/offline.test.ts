@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { megabytes, packStatus, startsSelected } from './offline';
+import { isTransient, megabytes, packStatus, retryDelay, startsSelected } from './offline';
 import { assetKey, packFor, type Pack } from './offline-packs';
 
 const pack: Pack = {
@@ -50,5 +50,20 @@ describe('megabytes', () => {
 		expect(megabytes(1000)).toBe('less than 1 MB');
 		expect(megabytes(12.4 * 1024 * 1024)).toBe('12 MB');
 		expect(megabytes(1300 * 1024 * 1024)).toBe('1,300 MB');
+	});
+});
+
+describe('retries', () => {
+	it('retries rate limits and server errors only', () => {
+		expect(isTransient(503)).toBe(true);
+		expect(isTransient(429)).toBe(true);
+		expect(isTransient(404)).toBe(false);
+	});
+	it('backs off, or follows Retry-After', () => {
+		expect([1, 2, 3, 4].map((n) => retryDelay(n))).toEqual([1000, 2000, 4000, 8000]);
+		expect(retryDelay(9)).toBe(30000);
+		expect(retryDelay(1, '5')).toBe(5000);
+		expect(retryDelay(1, '600')).toBe(60000);
+		expect(retryDelay(2, 'soon')).toBe(2000);
 	});
 });
