@@ -1,0 +1,108 @@
+#!/bin/sh
+# desktop: starts a graphical desktop (Xorg, the JWM window manager and an xterm) on the
+# machine's screen, which the page shows under "Screen". Installs what it needs with apk the
+# first time; that takes a while on this emulated PC.
+log=/var/log/desktop.log
+if pidof Xorg > /dev/null; then
+	echo "The desktop is already running; it's under Screen on the page."
+	/usr/lib/tooli/get view screen
+	exit 0
+fi
+
+# Drivers for the keyboard, mouse and graphics card (see DESKTOP_MODULES in linux-image.ts).
+for module in /lib/modules/tooli/desktop/*.ko; do
+	[ -e "$module" ] && insmod "$module" 2> /dev/null
+done
+
+if ! command -v Xorg > /dev/null || ! command -v jwm > /dev/null; then
+	echo "Installing the desktop (Xorg, JWM, xterm). This takes a few minutes here..."
+	apk add xorg-server xf86-input-evdev xf86-video-vesa xinit jwm xterm \
+		font-misc-misc font-cursor-misc font-dejavu > "$log.apk" 2>&1
+	# apk also fails when a package's script does, though the packages are in; go by what's there.
+	if ! command -v Xorg > /dev/null || ! command -v jwm > /dev/null || ! command -v xterm > /dev/null; then
+		grep -i -E "error|unable|missing" "$log.apk" | tail -n 10 >&2
+		echo "desktop: couldn't install the desktop; see $log.apk" >&2
+		exit 1
+	fi
+	grep -i -E "error" "$log.apk" | grep -v "errors;" | sed 's/^/  (apk) /' | tail -n 5
+fi
+
+# Without udev, X is told about the keyboard and mouse itself: from /proc/bus/input/devices,
+# the event device of the one with a "kbd" handler and of the one that moves (relative axes).
+device() {
+	awk -v want="$1" '
+		/^H: Handlers=/ { handlers = $0 }
+		/^B: (REL|EV)=/ { bits = bits " " $0 }
+		/^$/ {
+			if ((want == "kbd" && handlers ~ /kbd/) || (want == "mouse" && bits ~ /B: REL=/)) {
+				n = split(handlers, words, /[ =]/)
+				for (i = 1; i <= n; i++) if (words[i] ~ /^event[0-9]+$/) { print "/dev/input/" words[i]; exit }
+			}
+			handlers = ""; bits = ""
+		}' /proc/bus/input/devices
+}
+keyboard=$(device kbd)
+mouse=$(device mouse)
+if [ -z "$keyboard" ] || [ -z "$mouse" ]; then
+	echo "desktop: the keyboard or mouse isn't there (keyboard: ${keyboard:-none}, mouse: ${mouse:-none})." >&2
+	exit 1
+fi
+driver=vesa
+[ -e /dev/dri/card0 ] && driver=modesetting
+
+mkdir -p /etc/X11
+cat > /etc/X11/xorg.conf << CONF
+Section "ServerFlags"
+	Option "AutoAddDevices" "false"
+	Option "AutoEnableDevices" "false"
+EndSection
+Section "Device"
+	Identifier "card"
+	Driver "$driver"
+EndSection
+Section "Screen"
+	Identifier "screen"
+	Device "card"
+	DefaultDepth 24
+	SubSection "Display"
+		Modes "1024x768"
+	EndSubSection
+EndSection
+Section "InputDevice"
+	Identifier "keyboard"
+	Driver "evdev"
+	Option "Device" "$keyboard"
+EndSection
+Section "InputDevice"
+	Identifier "mouse"
+	Driver "evdev"
+	Option "Device" "$mouse"
+EndSection
+Section "ServerLayout"
+	Identifier "layout"
+	Screen "screen"
+	InputDevice "keyboard" "CoreKeyboard"
+	InputDevice "mouse" "CorePointer"
+EndSection
+CONF
+
+cat > /root/.xinitrc << 'RC'
+cd /root
+xterm -geometry 90x30+40+40 &
+exec jwm
+RC
+
+echo "Starting the desktop..."
+HOME=/root setsid startx /root/.xinitrc -- :0 vt1 -nolisten tcp > "$log" 2>&1 < /dev/null &
+for _ in $(seq 1 600); do
+	[ -e /tmp/.X11-unix/X0 ] && break
+	if ! kill -0 $! 2> /dev/null; then
+		tail -n 15 "$log" >&2
+		echo "desktop: X stopped; see $log" >&2
+		exit 1
+	fi
+	sleep 0.5
+done
+/usr/lib/tooli/get view screen
+echo "The desktop is running under Screen on the page (click it to use the mouse, Esc to let go)."
+echo "Stop it with: pkill Xorg"
