@@ -38,6 +38,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 			</Button>
 		</div>
 		<p id="model-detail" class="text-sm text-muted" aria-live="polite"></p>
+		<Notice id="gpu-note" variant="info" />
 		<div id="progress-box" class="flex flex-col gap-1.5" hidden>
 			<p id="status" class="text-sm" aria-live="polite"></p>
 			<progress id="progress" class="h-2 w-full accent-[var(--color-accent)]" max="1"></progress>
@@ -314,6 +315,27 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		height: 0.375rem;
 		accent-color: var(--accent);
 	}
+	/* Native bars ignore accent-color in Chrome: draw them in the site's colours. */
+	progress,
+	:global(.msg-ai .status progress) {
+		appearance: none;
+		border: none;
+		border-radius: 999px;
+		overflow: hidden;
+		background: var(--line);
+	}
+	progress::-webkit-progress-bar,
+	:global(.msg-ai .status progress::-webkit-progress-bar) {
+		background: var(--line);
+	}
+	progress::-webkit-progress-value,
+	:global(.msg-ai .status progress::-webkit-progress-value) {
+		background: var(--accent);
+	}
+	progress::-moz-progress-bar,
+	:global(.msg-ai .status progress::-moz-progress-bar) {
+		background: var(--accent);
+	}
 	:global(.msg-ai .status progress[hidden]) {
 		display: none;
 	}
@@ -361,6 +383,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		fitHistory,
 		formatPassages,
 		formatSize,
+		gpuAdvice,
 		isEmptyNote,
 		notesPrompt,
 		planParts,
@@ -1351,7 +1374,18 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 
 	// ---- Start ----------------------------------------------------------------------------------
 
+	/** Without WebGPU (e.g. Firefox on Linux) everything runs on the CPU: say so, and how to fix it. */
+	async function checkGpu(): Promise<void> {
+		const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+		const adapter = await gpu?.requestAdapter().catch(() => null);
+		if (adapter) return;
+		const note = $('gpu-note');
+		note.querySelector('[data-notice-body]')!.textContent = gpuAdvice(navigator.userAgent);
+		note.hidden = false;
+	}
+
 	(async () => {
+		void checkGpu();
 		void markDownloaded();
 		void showModelDetail();
 		// Each visit starts a new chat; earlier ones are in the list above the transcript.

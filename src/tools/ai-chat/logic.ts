@@ -498,3 +498,27 @@ export function formatSize(bytes: number): string {
 export function prefillChunk(promptTokens: number): number {
 	return Math.max(256, Math.min(2048, Math.floor(4_194_304 / Math.max(1, promptTokens))));
 }
+
+/**
+ * Why there is no WebGPU and what to do about it, from the browser's user agent. Without it the
+ * model runs on the CPU, which is several times slower.
+ */
+export function gpuAdvice(userAgent: string): string {
+	const slow =
+		'No GPU here, so models run on the CPU: answers are several times slower. The 0.8B model is the quickest.';
+	const firefox = /Firefox\//.test(userAgent);
+	const linux = /Linux|X11/.test(userAgent) && !/Android/.test(userAgent);
+	if (firefox && linux) {
+		return `${slow} Firefox doesn’t turn on WebGPU on Linux yet (only on Windows and Mac). To use your graphics card, open about:config, set dom.webgpu.enabled to true and reload, or use Chrome or Edge.`;
+	}
+	if (firefox) {
+		return `${slow} Update Firefox (WebGPU arrived in Firefox 141 on Windows and 145 on Mac), or use Chrome or Edge.`;
+	}
+	if (/Safari\//.test(userAgent) && !/Chrome|Chromium|Edg\//.test(userAgent)) {
+		return `${slow} WebGPU needs Safari 26 or later.`;
+	}
+	if (/Chrome|Chromium|Edg\//.test(userAgent) && linux) {
+		return `${slow} On Linux, Chrome turns on WebGPU only for some graphics cards and drivers; chrome://gpu shows why. You can try turning on chrome://flags/#enable-unsafe-webgpu and chrome://flags/#enable-vulkan.`;
+	}
+	return `${slow} This browser or graphics driver doesn’t offer WebGPU; updating either may help.`;
+}

@@ -106,6 +106,7 @@ async function open(config = {}) {
 	const context = await browser.newContext({
 		serviceWorkers: 'block',
 		viewport: { width: 1200, height: 1000 },
+		...(config.userAgent ? { userAgent: config.userAgent } : {}),
 	});
 	await context.route(
 		(url) => url.origin !== origin,
@@ -207,6 +208,15 @@ await test('Stop while the model loads cancels the question', async (page) => {
 	await page.waitForFunction(() => !document.querySelector('.msg-ai'));
 	expect(await page.isVisible('#send'), 'Send should come back');
 });
+
+const firefoxNote = async (page) => {
+	// Headless Chromium has no WebGPU adapter, like Firefox on Linux.
+	await page.locator('#gpu-note').waitFor();
+	const text = await page.textContent('#gpu-note');
+	expect(text.includes('dom.webgpu.enabled'), `no Firefox advice: ${text}`);
+};
+firefoxNote.config = { userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0' };
+await test('Without WebGPU, explains why it is slow and how to fix it', firefoxNote);
 
 await test('Files: finds the passage and cites it', async (page) => {
 	await page.setInputFiles('#drop-input', {
