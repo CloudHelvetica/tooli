@@ -45,6 +45,7 @@ jobs:
           npm install --no-save playwright
           npx playwright install --with-deps chromium
           npm run test:e2e
+          npm run test:ai-chat
 
   mcp:
     name: MCP server

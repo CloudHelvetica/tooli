@@ -137,8 +137,9 @@ async function load(request: Extract<Request, { type: 'load' }>): Promise<Loaded
 		);
 	}
 	const key = `${info.id}|${device}|${request.vision}`;
+	// One load at a time: a second request waits for the first, and reuses it if it's the same model.
+	while (loading) await loading.catch(() => undefined);
 	if (state?.key === key) return { device: state.device, vision: state.vision };
-	if (loading) await loading.catch(() => undefined);
 	if (state) {
 		await state.model.dispose().catch(() => undefined);
 		state = undefined;
@@ -195,6 +196,7 @@ async function load(request: Extract<Request, { type: 'load' }>): Promise<Loaded
 }
 
 async function generate(request: Extract<Request, { type: 'generate' }>): Promise<Generated> {
+	while (loading) await loading.catch(() => undefined);
 	if (!state) throw new Error('Load a model first.');
 	const { tokenizer, processor, model } = state;
 	const { options } = request;

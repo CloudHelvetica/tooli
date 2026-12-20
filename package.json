@@ -15,6 +15,7 @@
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"test:e2e": "node scripts/smoke.mjs",
+		"test:ai-chat": "node scripts/ai-chat-e2e.mjs",
 		"test:sandbox": "vitest run --config vitest.sandbox.config.ts",
 		"format": "prettier -w .",
 		"format:check": "prettier -c .",
