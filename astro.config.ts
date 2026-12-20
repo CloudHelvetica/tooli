@@ -55,7 +55,7 @@ export default defineConfig({
 				'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz',
 			// 7-Zip in WebAssembly (LGPL with the unRAR restriction; see its License.txt), for the archive tools.
 			'vendor/7zip/7zz.wasm': 'node_modules/7z-wasm/7zz.wasm',
-			// ONNX Runtime for Transformers.js (AI PII Redactor): the version it bundles, not ours.
+			// ONNX Runtime for Transformers.js (AI PII Redactor, AI Chat): the version it bundles, not ours.
 			'vendor/ort/ort-wasm-simd-threaded.asyncify.mjs':
 				'node_modules/@huggingface/transformers/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs',
 			'vendor/ort/ort-wasm-simd-threaded.asyncify.wasm':
