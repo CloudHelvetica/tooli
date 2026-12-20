@@ -99,7 +99,16 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 <script>
 	import { $, clearError, showError } from '~/lib/dom';
 	import { canPrompt, installHelp, isInstalled, onInstallChange, promptInstall } from '~/lib/install';
-	import { megabytes, packStatus, startsSelected, type PackStatus } from '~/lib/offline';
+	import {
+		DownloadError,
+		isTransient,
+		MAX_ATTEMPTS,
+		megabytes,
+		packStatus,
+		retryDelay,
+		startsSelected,
+		type PackStatus,
+	} from '~/lib/offline';
 	import {
 		ASSET_CACHE,
 		assetKey,
@@ -229,28 +238,70 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 	}
 
 	/** Fetches one file into the asset cache, reporting bytes as they arrive. */
+	const sleep = (ms: number, signal: AbortSignal) =>
+		new Promise<void>((resolve, reject) => {
+			const timer = setTimeout(resolve, ms);
+			signal.addEventListener(
+				'abort',
+				() => {
+					clearTimeout(timer);
+					reject(new DOMException('Cancelled', 'AbortError'));
+				},
+				{ once: true },
+			);
+		});
+
+	/**
+	 * Fetches one file into the asset cache, reporting bytes as they arrive (and taking them back if
+	 * an attempt fails part way). Rate limits, server errors and dropped connections are retried.
+	 */
 	async function save(
 		cache: Cache,
 		[path, , hash]: PackFile,
 		signal: AbortSignal,
 		onBytes: (n: number) => void,
+		onRetry: (attempt: number) => void,
 	) {
-		const response = await fetch(BASE + path, {
-			headers: { [DOWNLOAD_HEADER]: '1' },
-			signal,
-			cache: 'no-cache',
-		});
-		if (!response.ok || !response.body)
-			throw new Error(`Couldn't download ${path} (HTTP ${response.status}).`);
-		const [counted, stored] = response.body.tee();
-		const reader = counted.getReader();
-		const store = cache.put(assetKey(BASE, path, hash), new Response(stored, { headers: response.headers }));
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			onBytes(value.byteLength);
+		for (let attempt = 1; ; attempt++) {
+			let counted = 0;
+			let status = 0;
+			let retryAfter: string | null = null;
+			try {
+				const response = await fetch(BASE + path, {
+					headers: { [DOWNLOAD_HEADER]: '1' },
+					signal,
+					cache: 'no-cache',
+				});
+				status = response.status;
+				retryAfter = response.headers.get('retry-after');
+				if (response.ok && response.body) {
+					const [count, stored] = response.body.tee();
+					const reader = count.getReader();
+					const store = cache.put(
+						assetKey(BASE, path, hash),
+						new Response(stored, { headers: response.headers }),
+					);
+					for (;;) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						counted += value.byteLength;
+						onBytes(value.byteLength);
+					}
+					await store;
+					return;
+				}
+				if (!isTransient(status)) throw new DownloadError(path, status);
+			} catch (error) {
+				onBytes(-counted);
+				if (error instanceof DownloadError) throw error;
+				if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+				if (error instanceof DOMException && error.name === 'QuotaExceededError') throw error;
+				// Anything else is a dropped connection: worth another try.
+			}
+			if (attempt >= MAX_ATTEMPTS) throw new DownloadError(path, status);
+			onRetry(attempt);
+			await sleep(retryDelay(attempt, retryAfter), signal);
 		}
-		await store;
 	}
 
 	/** Runs the AI PII Redactor once on a word, which makes Transformers.js download and cache its model. */
@@ -288,6 +339,20 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 		});
 	}
 
+	/** One message for the files that failed for good. */
+	function downloadFailure(failed: DownloadError[]): Error {
+		// A missing file means this page is older than the site: the site was updated since it loaded.
+		if (failed.some((error) => error.status === 404)) {
+			return new Error('Tooli was updated while this page was open. Reload the page, then download again.');
+		}
+		const first = failed[0]!.message;
+		return new Error(
+			failed.length === 1
+				? `${first} Everything else was saved. Press Download again to fetch it.`
+				: `${failed.length} files didn't download, for example: ${first} Everything else was saved. Press Download again to fetch the rest.`,
+		);
+	}
+
 	async function download(manifest: OfflineManifest) {
 		clearError();
 		clearError('done');
@@ -308,16 +373,38 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 			const cache = await caches.open(ASSET_CACHE);
 			// A few files at a time: faster than one by one, without flooding the connection.
 			const queue = [...files];
+			const failed: DownloadError[] = [];
+			let retrying = '';
+			const show = () => {
+				progress.value = total ? loaded / total : 0;
+				text.textContent = `Downloading… ${megabytes(loaded)} of ${megabytes(total)}${retrying}`;
+			};
 			const worker = async () => {
 				for (let file = queue.shift(); file; file = queue.shift()) {
-					await save(cache, file, signal, (n) => {
-						loaded += n;
-						progress.value = total ? loaded / total : 0;
-						text.textContent = `Downloading… ${megabytes(loaded)} of ${megabytes(total)}`;
-					});
+					try {
+						await save(
+							cache,
+							file,
+							signal,
+							(n) => {
+								loaded += n;
+								show();
+							},
+							(attempt) => {
+								retrying = ` (the server is busy, trying again: attempt ${attempt + 1} of ${MAX_ATTEMPTS})`;
+								show();
+							},
+						);
+						retrying = '';
+					} catch (error) {
+						// One file that won't come shouldn't stop the rest; they are listed at the end.
+						if (!(error instanceof DownloadError)) throw error;
+						failed.push(error);
+					}
 				}
 			};
 			await Promise.all([worker(), worker(), worker()]);
+			if (failed.length) throw downloadFailure(failed);
 			if (withPii) {
 				await savePiiModel(signal, (fraction, status) => {
 					progress.value = fraction;

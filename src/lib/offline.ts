@@ -31,3 +31,31 @@ export function megabytes(bytes: number): string {
 	if (mb < 1) return 'less than 1 MB';
 	return `${Math.round(mb).toLocaleString('en')} MB`;
 }
+
+/** Tries per file: GitHub Pages answers a burst of requests with the odd 503. */
+export const MAX_ATTEMPTS = 6;
+
+/** Statuses worth trying again: rate limits and server errors, not a missing file. */
+export function isTransient(status: number): boolean {
+	return status === 408 || status === 429 || status >= 500;
+}
+
+/**
+ * How long to wait before attempt `attempt + 1` (counted from 1): the server's Retry-After if it
+ * sent one (seconds, capped at a minute), otherwise 1, 2, 4, 8… seconds.
+ */
+export function retryDelay(attempt: number, retryAfter?: string | null): number {
+	const seconds = Number(retryAfter);
+	if (retryAfter && Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds, 60) * 1000;
+	return Math.min(2 ** (attempt - 1), 30) * 1000;
+}
+
+/** Raised for a file that failed for good, so the download can go on with the others. */
+export class DownloadError extends Error {
+	constructor(
+		readonly path: string,
+		readonly status: number,
+	) {
+		super(`Couldn't download ${path} (${status ? `HTTP ${status}` : 'network error'}).`);
+	}
+}
