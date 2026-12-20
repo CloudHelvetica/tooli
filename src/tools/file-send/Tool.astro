@@ -1,0 +1,756 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+
+const choice =
+	'flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm font-semibold transition-colors hover:border-accent/50 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent';
+const qrBox = 'rounded-[0.875rem] border border-line bg-white p-3';
+---
+
+<div class="tool-stack">
+	<section id="connect" class="tool-stack">
+		<fieldset class="flex flex-col gap-1.5">
+			<legend class="sr-only">How to connect</legend>
+			<div class="grid grid-cols-2 gap-2 sm:w-[28rem]">
+				<label class={choice}>
+					<input type="radio" name="how" value="code" checked class="accent-(--accent)" />
+					<Icon name="key-round" class="size-4" /> With a code
+				</label>
+				<label class={choice}>
+					<input type="radio" name="how" value="invite" class="accent-(--accent)" />
+					<Icon name="wifi-off" class="size-4" /> Without a relay
+				</label>
+			</div>
+		</fieldset>
+
+		<!-- With a code: both devices meet through public relays, then connect directly. -->
+		<div id="code-panel" class="tool-split">
+			<Panel title="Start here">
+				<p class="text-sm text-muted">
+					Get a code, then enter it on the other device. Either device can send.
+				</p>
+				<div class="tool-row">
+					<Button id="create-code" variant="primary" icon="plus">
+						Create a code
+					</Button>
+				</div>
+				<div id="code-out" class="flex flex-col gap-3" hidden>
+					<div class="flex flex-wrap items-center gap-2">
+						<output id="code" class="mono text-lg font-semibold break-all text-fg"></output>
+						<Button id="copy-code" size="sm" variant="ghost" icon="copy">
+							Copy
+						</Button>
+						<Button id="copy-code-link" size="sm" variant="ghost" icon="link">
+							Copy link
+						</Button>
+					</div>
+					<div class={`${qrBox} w-48`}>
+						<svg
+							id="code-qr"
+							role="img"
+							aria-label="QR code that opens this page with the code filled in"
+							class="block aspect-square w-full"
+						></svg>
+					</div>
+					<p class="text-xs text-muted">
+						On a phone, scan this with the camera app. On a laptop, type the code.
+					</p>
+				</div>
+			</Panel>
+			<Panel title="Have a code?">
+				<form id="join-form" class="flex flex-col gap-3">
+					<div class="flex flex-col gap-1.5">
+						<label class="label" for="join-code">
+							Code from the other device
+						</label>
+						<input
+							id="join-code"
+							class="input mono"
+							placeholder="482-amber-falcon-river"
+							autocomplete="off"
+							autocapitalize="off"
+							spellcheck="false"
+						/>
+					</div>
+					<div class="tool-row">
+						<Button id="join" type="submit" variant="primary" icon="plug">
+							Connect
+						</Button>
+					</div>
+				</form>
+			</Panel>
+		</div>
+
+		<!-- Without a relay: the devices swap an invite and a reply by QR code, link or any chat. -->
+		<div id="invite-panel" class="tool-split" hidden>
+			<Panel title="Start here">
+				<p class="text-sm text-muted">
+					Make an invite and get it to the other device: scan it, or send the link in any chat. Then paste or
+					scan the reply it shows.
+				</p>
+				<div class="tool-row">
+					<Button id="create-invite" variant="primary" icon="plus">
+						Create an invite
+					</Button>
+				</div>
+				<div id="invite-out" class="flex flex-col gap-3" hidden>
+					<div class={`${qrBox} w-full max-w-80`}>
+						<svg
+							id="invite-qr"
+							role="img"
+							aria-label="Invite QR code"
+							class="block aspect-square w-full"
+						></svg>
+					</div>
+					<div class="tool-row">
+						<Button id="copy-invite-link" size="sm" icon="link">
+							Copy invite link
+						</Button>
+						<Button id="copy-invite" size="sm" variant="ghost" icon="copy">
+							Copy as text
+						</Button>
+					</div>
+					<div class="flex flex-col gap-1.5">
+						<label class="label" for="reply-in">
+							Their reply
+						</label>
+						<textarea
+							id="reply-in"
+							class="input mono min-h-20"
+							rows="3"
+							placeholder="TS1.…"
+							spellcheck="false"
+						></textarea>
+					</div>
+					<div class="tool-row">
+						<Button id="use-reply" variant="primary" icon="plug">
+							Connect
+						</Button>
+						<Button id="scan-reply" icon="camera">
+							Scan reply
+						</Button>
+					</div>
+				</div>
+			</Panel>
+			<Panel title="Got an invite?">
+				<div class="flex flex-col gap-1.5">
+					<label class="label" for="invite-in">
+						Invite from the other device
+					</label>
+					<textarea
+						id="invite-in"
+						class="input mono min-h-20"
+						rows="3"
+						placeholder="TS1.…"
+						spellcheck="false"
+					></textarea>
+				</div>
+				<div class="tool-row">
+					<Button id="use-invite" variant="primary" icon="reply">
+						Make a reply
+					</Button>
+					<Button id="scan-invite" icon="camera">
+						Scan invite
+					</Button>
+				</div>
+				<div id="reply-out" class="flex flex-col gap-3" hidden>
+					<p class="text-sm">Now show this reply to the other device, or send it back:</p>
+					<div class={`${qrBox} w-full max-w-80`}>
+						<svg id="reply-qr" role="img" aria-label="Reply QR code" class="block aspect-square w-full"></svg>
+					</div>
+					<div class="tool-row">
+						<Button id="copy-reply" size="sm" icon="copy">
+							Copy reply
+						</Button>
+					</div>
+				</div>
+			</Panel>
+		</div>
+
+		<div id="camera" class="card relative overflow-hidden bg-black" hidden>
+			<video id="video" class="mx-auto max-h-[50dvh] w-full object-contain" playsinline muted></video>
+			<div class="absolute right-3 top-3">
+				<Button id="camera-stop" size="sm" icon="x">
+					Stop camera
+				</Button>
+			</div>
+		</div>
+
+		<p id="status" class="flex items-center gap-2 text-sm text-muted" aria-live="polite" hidden>
+			<Icon name="loader-circle" class="size-4 animate-spin" />
+			<span id="status-text"></span>
+			<Button id="cancel-connect" size="sm" variant="ghost">
+				Cancel
+			</Button>
+		</p>
+
+		<details class="text-sm">
+			<summary class="cursor-pointer text-muted">Advanced: relays</summary>
+			<div class="mt-2 flex flex-col gap-1.5">
+				<label class="label" for="relays">
+					Nostr relays to meet through, one per line (blank for public defaults)
+				</label>
+				<textarea
+					id="relays"
+					class="input mono"
+					rows="3"
+					placeholder="wss://relay.example.com"
+					spellcheck="false"
+				></textarea>
+				<p class="text-xs text-muted">
+					Codes only. Relays see when two devices meet, never your files or the code. Both devices need the
+					same list.
+				</p>
+			</div>
+		</details>
+	</section>
+
+	<section id="connected" class="tool-stack" hidden>
+		<div class="card flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
+			<Icon name="link-2" class="size-5 text-success" />
+			<div class="flex min-w-0 flex-1 flex-col">
+				<p class="font-semibold">
+					Connected to <span id="peer-name">the other device</span>
+				</p>
+				<p id="route" class="text-xs text-muted"></p>
+			</div>
+			<p id="safety" class="text-sm" hidden>
+				<span class="text-muted">Both screens should show:</span>{' '}
+				<strong id="safety-words" class="mono"></strong>
+			</p>
+			<Button id="disconnect" size="sm" icon="unplug">
+				Disconnect
+			</Button>
+		</div>
+
+		<FileDrop id="drop" multiple label="Choose files to send" hint="or drop them anywhere on this page" />
+
+		<div class="flex flex-col gap-2">
+			<TextArea id="message" label="Send text or a link" rows={2} mono={false} paste clear />
+			<div class="tool-row">
+				<Button id="send-text" icon="send">
+					Send text
+				</Button>
+			</div>
+		</div>
+	</section>
+
+	<section id="activity" class="flex flex-col gap-3" aria-live="polite" aria-label="Transfers"></section>
+
+	<p id="queued" class="text-sm text-muted" hidden></p>
+	<Notice />
+</div>
+
+<script>
+	import { $, clearError, copyText, download, on, persist, showError, toast, val } from '~/lib/dom';
+	import { onFiles } from '~/lib/files';
+	import { formatBytes } from '~/lib/file-utils';
+	import { cameraError, drawQr, scanQr } from '~/lib/qr-camera';
+	import { deviceName, makeCode, packInvite, parseCode, rateText, routeText, unpackInvite } from './logic';
+	import { Session, type Transfer } from './session';
+	import { answerInvite, codeLink, createInvite, type InviteSide, type Link } from './transport';
+
+	const page = `${location.origin}${location.pathname}`;
+	let session: Session | null = null;
+	let attempt: AbortController | null = null;
+	let invite: InviteSide | null = null;
+	let pending: File[] = [];
+	let stopCamera: (() => void) | null = null;
+
+	// ---- Connecting
+
+	const how = () => document.querySelector<HTMLInputElement>('input[name=how]:checked')!.value;
+	for (const radio of document.querySelectorAll<HTMLInputElement>('input[name=how]')) {
+		radio.addEventListener('change', () => {
+			$('code-panel').hidden = how() !== 'code';
+			$('invite-panel').hidden = how() !== 'invite';
+			resetAttempt();
+		});
+	}
+	const setHow = (value: string) => {
+		document.querySelector<HTMLInputElement>(`input[name=how][value=${value}]`)!.checked = true;
+		$('code-panel').hidden = value !== 'code';
+		$('invite-panel').hidden = value !== 'invite';
+	};
+
+	function status(text: string | null): void {
+		$('status').hidden = text === null;
+		$('status-text').textContent = text ?? '';
+	}
+
+	function resetAttempt(): void {
+		attempt?.abort();
+		attempt = null;
+		invite?.close();
+		invite = null;
+		stopCamera?.();
+		status(null);
+		for (const id of ['code-out', 'invite-out', 'reply-out']) $(id).hidden = true;
+	}
+
+	const relays = () =>
+		val('relays')
+			.split(/\s+/)
+			.filter((u) => /^wss?:\/\/\S+$/.test(u));
+
+	async function connectWithCode(code: string): Promise<void> {
+		clearError();
+		attempt?.abort();
+		const controller = new AbortController();
+		attempt = controller;
+		status('Waiting for the other device…');
+		try {
+			const link = await codeLink({
+				code,
+				relays: relays(),
+				signal: controller.signal,
+				onStatus: (text) => status(text),
+			});
+			if (controller.signal.aborted) return link.close();
+			await connected(link);
+		} catch (error) {
+			if (controller.signal.aborted) return;
+			status(null);
+			showError(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	on('create-code', 'click', () => {
+		const code = makeCode();
+		const link = `${page}#join=${code}`;
+		$('code').textContent = code;
+		$('code-out').hidden = false;
+		drawQr($('code-qr') as unknown as SVGSVGElement, link, 'M');
+		$('copy-code').onclick = () => void copyText(code);
+		$('copy-code-link').onclick = () => void copyText(link, 'Link copied');
+		void connectWithCode(code);
+	});
+
+	$('join-form').addEventListener('submit', (event) => {
+		event.preventDefault();
+		try {
+			const code = parseCode(val('join-code'));
+			$('code-out').hidden = true;
+			void connectWithCode(code);
+		} catch (error) {
+			showError((error as Error).message);
+		}
+	});
+
+	on('cancel-connect', 'click', resetAttempt);
+
+	// ---- Invites
+
+	async function waitForLink(side: InviteSide): Promise<void> {
+		try {
+			const link = await side.link;
+			if (invite !== side) return link.close();
+			await connected(link);
+		} catch (error) {
+			if (invite !== side) return;
+			status(null);
+			showError(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	on('create-invite', 'click', async () => {
+		resetAttempt();
+		clearError();
+		status('Making an invite…');
+		try {
+			const side = await createInvite();
+			invite = side;
+			const text = await packInvite({ type: 'offer', sdp: side.description.sdp! });
+			const link = `${page}#invite=${text}`;
+			drawQr($('invite-qr') as unknown as SVGSVGElement, link);
+			$('copy-invite-link').onclick = () => void copyText(link, 'Invite link copied');
+			$('copy-invite').onclick = () => void copyText(text, 'Invite copied');
+			$('invite-out').hidden = false;
+			status(null);
+			void waitForLink(side);
+		} catch (error) {
+			status(null);
+			showError(error instanceof Error ? error.message : String(error));
+		}
+	});
+
+	async function useReply(text: string): Promise<void> {
+		clearError();
+		if (!invite) return showError('Create an invite first.');
+		try {
+			const reply = await unpackInvite(text);
+			if (reply.type !== 'answer') {
+				throw new Error(
+					'That’s an invite, not a reply. Paste it on the other device, under “Got an invite?”.',
+				);
+			}
+			status('Connecting…');
+			await invite.accept(reply);
+		} catch (error) {
+			status(null);
+			showError(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	async function useInvite(text: string): Promise<void> {
+		clearError();
+		try {
+			const offer = await unpackInvite(text);
+			if (offer.type !== 'offer') {
+				throw new Error('That’s a reply, not an invite. Paste it on the device that made the invite.');
+			}
+			invite?.close();
+			status('Making a reply…');
+			const side = await answerInvite(offer);
+			invite = side;
+			const reply = await packInvite({ type: 'answer', sdp: side.description.sdp! });
+			drawQr($('reply-qr') as unknown as SVGSVGElement, reply);
+			$('copy-reply').onclick = () => void copyText(reply, 'Reply copied');
+			$('reply-out').hidden = false;
+			status('Waiting for the other device to use the reply…');
+			void waitForLink(side);
+		} catch (error) {
+			status(null);
+			showError(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	on('use-reply', 'click', () => void useReply(val('reply-in')));
+	on('use-invite', 'click', () => void useInvite(val('invite-in')));
+
+	async function scan(target: 'reply-in' | 'invite-in'): Promise<void> {
+		clearError();
+		stopCamera?.();
+		$('camera').hidden = false;
+		try {
+			const scanner = await scanQr($<HTMLVideoElement>('video'), (text) => {
+				if (!text.includes('TS1.')) return false;
+				($(target) as HTMLTextAreaElement).value = text;
+				return true;
+			});
+			stopCamera = () => {
+				scanner.stop();
+				$('camera').hidden = true;
+				stopCamera = null;
+			};
+			await scanner.done;
+			if (!stopCamera) return;
+			stopCamera();
+			if (target === 'reply-in') void useReply(val('reply-in'));
+			else void useInvite(val('invite-in'));
+		} catch (error) {
+			$('camera').hidden = true;
+			showError(cameraError(error));
+		}
+	}
+	on('scan-reply', 'click', () => void scan('reply-in'));
+	on('scan-invite', 'click', () => void scan('invite-in'));
+	on('camera-stop', 'click', () => stopCamera?.());
+
+	// ---- Connected
+
+	async function connected(link: Link): Promise<void> {
+		status(null);
+		clearError();
+		attempt = null;
+		invite = null;
+		$('connect').hidden = true;
+		$('connected').hidden = false;
+		$('peer-name').textContent = 'the other device';
+		session = new Session(link, {
+			change: render,
+			text: showText,
+			hello: (name) => ($('peer-name').textContent = name),
+			close: disconnected,
+		});
+		session.hello(deviceName(navigator.userAgent));
+		toast('Connected');
+		navigator.vibrate?.(60);
+		const details = await link.details();
+		if (details.words.length) {
+			$('safety-words').textContent = details.words.join(' ');
+			$('safety').hidden = false;
+		}
+		const route = routeText(details.local, details.remote);
+		$('route').textContent = route
+			? `Connected ${route}. Files go straight between the devices, encrypted.`
+			: '';
+		if (pending.length) {
+			session.offer(pending);
+			pending = [];
+			$('queued').hidden = true;
+		}
+	}
+
+	function disconnected(): void {
+		session = null;
+		$('connected').hidden = true;
+		$('connect').hidden = false;
+		resetAttempt();
+		showError('Disconnected. Connect again to send more. Files you received can still be saved below.');
+		for (const b of $('activity').querySelectorAll<HTMLButtonElement>('[data-live]')) b.disabled = true;
+	}
+
+	on('disconnect', 'click', () => session?.close());
+
+	onFiles('drop', (files) => {
+		if (session && !session.closed) {
+			session.offer(files);
+			return;
+		}
+		pending.push(...files);
+		const total = pending.reduce((s, f) => s + f.size, 0);
+		$('queued').textContent =
+			`${pending.length} file${pending.length === 1 ? '' : 's'} (${formatBytes(total)}) will be offered as soon as you connect.`;
+		$('queued').hidden = false;
+	});
+
+	on('send-text', 'click', async () => {
+		const text = val('message');
+		if (!text.trim() || !session) return;
+		try {
+			await session.sendText(text);
+			($('message') as HTMLTextAreaElement).value = '';
+		} catch (error) {
+			showError(error instanceof Error ? error.message : String(error));
+		}
+	});
+
+	// ---- Activity
+
+	const cards = new Map<string, HTMLElement>();
+	const paintAt = new Map<string, number>();
+
+	function el<K extends keyof HTMLElementTagNameMap>(
+		tag: K,
+		className = '',
+		text = '',
+	): HTMLElementTagNameMap[K] {
+		const node = document.createElement(tag);
+		if (className) node.className = className;
+		if (text) node.textContent = text;
+		return node;
+	}
+
+	function button(label: string, onClick: () => void, primary = false): HTMLButtonElement {
+		const b = el('button', `btn btn-sm${primary ? ' btn-primary' : ''}`, label);
+		b.type = 'button';
+		b.addEventListener('click', onClick);
+		return b;
+	}
+
+	function showText(text: string, direction: 'in' | 'out'): void {
+		const card = el('article', 'card flex flex-col gap-2 p-4');
+		const head = el('header', 'flex items-center gap-2');
+		head.append(el('span', 'chip', direction === 'in' ? 'Text received' : 'Text sent'));
+		const actions = el('span', 'ml-auto flex gap-1');
+		actions.append(button('Copy', () => void copyText(text)));
+		if (/^https?:\/\/\S+$/.test(text.trim())) {
+			const a = el('a', 'btn btn-sm', 'Open link');
+			a.href = text.trim();
+			a.target = '_blank';
+			a.rel = 'noopener noreferrer';
+			actions.append(a);
+		}
+		head.append(actions);
+		card.append(head, el('pre', 'output max-h-48 overflow-auto whitespace-pre-wrap break-words', text));
+		$('activity').prepend(card);
+		if (direction === 'in') navigator.vibrate?.(40);
+	}
+
+	const canPickFolder = 'showDirectoryPicker' in window;
+
+	async function accept(t: Transfer, toFolder: boolean): Promise<void> {
+		let dir: FileSystemDirectoryHandle | null = null;
+		if (toFolder) {
+			try {
+				dir = await (
+					window as unknown as {
+						showDirectoryPicker(o: object): Promise<FileSystemDirectoryHandle>;
+					}
+				).showDirectoryPicker({ mode: 'readwrite', id: 'tooli-file-send' });
+			} catch (error) {
+				if ((error as DOMException).name === 'AbortError') return;
+				return showError(error instanceof Error ? error.message : String(error));
+			}
+		}
+		session?.accept(t.id, dir);
+	}
+
+	function render(t: Transfer): void {
+		// Progress repaints at most every 150 ms; state changes always paint.
+		const now = performance.now();
+		const busy = t.state === 'sending' || t.state === 'receiving';
+		if (busy && cards.has(t.id) && now - (paintAt.get(t.id) ?? 0) < 150 && t.done < t.total) return;
+		paintAt.set(t.id, now);
+
+		let card = cards.get(t.id);
+		if (!card) {
+			card = el('article', 'card flex flex-col gap-3 p-4');
+			cards.set(t.id, card);
+			$('activity').prepend(card);
+			if (t.direction === 'in') navigator.vibrate?.([40, 60, 40]);
+		}
+		const count = `${t.files.length} file${t.files.length === 1 ? '' : 's'}`;
+		const head = el('header', 'flex flex-wrap items-center gap-2');
+		const label =
+			t.direction === 'out'
+				? {
+						waiting: 'Waiting for them to accept',
+						sending: 'Sending',
+						done: 'Sent',
+						declined: 'Declined',
+						cancelled: 'Cancelled',
+						failed: 'Failed',
+						asking: '',
+						receiving: '',
+					}[t.state]
+				: {
+						asking: 'Wants to send you',
+						receiving: 'Receiving',
+						done: 'Received',
+						declined: 'You declined',
+						cancelled: 'Cancelled',
+						failed: 'Failed',
+						waiting: '',
+						sending: '',
+					}[t.state];
+		head.append(
+			el(
+				'span',
+				`chip${t.state === 'failed' ? ' text-danger' : t.state === 'done' ? ' text-success' : ''}`,
+				label,
+			),
+			el('span', 'text-sm font-semibold', `${count} · ${formatBytes(t.total)}`),
+		);
+		const actions = el('span', 'ml-auto flex flex-wrap gap-1');
+		head.append(actions);
+
+		const list = el('ul', 'flex flex-col gap-0.5 text-sm');
+		const shown = t.files.slice(0, 6);
+		shown.forEach((f, i) => {
+			const li = el('li', 'flex min-w-0 items-center gap-2');
+			const name = el('span', 'truncate', f.name);
+			li.append(name, el('span', 'shrink-0 text-xs text-muted', formatBytes(f.size)));
+			const result = t.results[i];
+			if (result) li.append(button('Save', () => download(result.name, result.blob)));
+			list.append(li);
+		});
+		if (t.files.length > shown.length)
+			list.append(el('li', 'text-xs text-muted', `and ${t.files.length - shown.length} more`));
+
+		const parts: HTMLElement[] = [head, list];
+
+		if (busy) {
+			const bar = el('progress', 'w-full');
+			bar.max = Math.max(1, t.total);
+			bar.value = t.done;
+			const line = el(
+				'p',
+				'text-xs text-muted',
+				[
+					`${formatBytes(t.done)} of ${formatBytes(t.total)}`,
+					rateText(t.done, t.total, (now - t.started) / 1000),
+				]
+					.filter(Boolean)
+					.join(' · '),
+			);
+			parts.push(bar, line);
+			const cancel = button('Cancel', () => session?.cancel(t.id));
+			cancel.dataset.live = '';
+			actions.append(cancel);
+		}
+
+		if (t.state === 'waiting') {
+			const cancel = button('Cancel', () => session?.cancel(t.id));
+			cancel.dataset.live = '';
+			actions.append(cancel);
+		}
+
+		if (t.state === 'asking') {
+			let folder: HTMLInputElement | null = null;
+			if (canPickFolder) {
+				const row = el('label', 'inline-flex items-center gap-2 text-sm');
+				folder = el('input', 'size-4 accent-(--accent)');
+				folder.type = 'checkbox';
+				folder.checked = t.total > 500 * 1024 * 1024;
+				row.append(folder, el('span', '', 'Save straight to a folder (best for big files)'));
+				parts.push(row);
+			} else if (t.total > 1024 * 1024 * 1024) {
+				parts.push(
+					el(
+						'p',
+						'text-xs text-muted',
+						'This browser keeps received files in memory until you save them. Very large files may not fit.',
+					),
+				);
+			}
+			const yes = button('Accept', () => void accept(t, folder?.checked ?? false), true);
+			const no = button('Decline', () => session?.decline(t.id));
+			yes.dataset.live = no.dataset.live = '';
+			actions.append(yes, no);
+		}
+
+		if (t.state === 'done' && t.direction === 'in') {
+			if (t.results.length > 1) {
+				actions.append(
+					button(
+						'Save all',
+						async () => {
+							for (const r of t.results) {
+								download(r.name, r.blob);
+								await new Promise((resolve) => setTimeout(resolve, 400));
+							}
+						},
+						true,
+					),
+				);
+			}
+			const note = t.saved.length ? 'Saved to the folder you picked. ' : '';
+			parts.push(el('p', 'text-xs text-success', `${note}Checked: every file arrived intact (SHA-256).`));
+		}
+
+		if (t.error && t.state !== 'done') parts.push(el('p', 'text-sm text-danger', t.error));
+		card.replaceChildren(...parts);
+	}
+
+	// Leaving mid-transfer loses it; ask first.
+	window.addEventListener('beforeunload', (event) => {
+		if (
+			session &&
+			[...session.transfers.values()].some((t) => t.state === 'sending' || t.state === 'receiving')
+		) {
+			event.preventDefault();
+		}
+	});
+
+	// ---- Links that open this page: #join=CODE or #invite=TS1.…
+
+	persist('file-send', ['relays']);
+	function openFromLink(): void {
+		const hash = location.hash;
+		if (!hash.includes('join=') && !hash.includes('invite=')) return;
+		history.replaceState(null, '', location.pathname + location.search);
+		if (session) return showError('Already connected. Disconnect first to use another code or invite.');
+		if (/[#&]join=/.test(hash)) {
+			try {
+				const code = parseCode(hash);
+				setHow('code');
+				($('join-code') as HTMLInputElement).value = code;
+				void connectWithCode(code);
+			} catch (error) {
+				showError((error as Error).message);
+			}
+		} else {
+			setHow('invite');
+			($('invite-in') as HTMLTextAreaElement).value = hash.slice(hash.indexOf('TS1.'));
+			void useInvite(hash);
+		}
+	}
+	openFromLink();
+	window.addEventListener('hashchange', openFromLink);
+</script>
