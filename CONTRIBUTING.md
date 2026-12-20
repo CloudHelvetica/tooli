@@ -20,7 +20,7 @@ build). It also downloads the Alpine packages that the sandbox's `apk add` insta
 when they change. Behind an HTTP proxy, set `NODE_USE_ENV_PROXY=1` so Node's `fetch` uses it.
 
 The first build also downloads the models that machine-learning tools run in the browser (the
-Background Remover's, 43 MB) into `.cache/models`; see `src/integrations/models.ts`. They are
+Background Remover's, 47 MB) into `.cache/models`; see `src/integrations/models.ts`. They are
 served under `vendor/models` and cached by the service worker on first use, not up front.
 
 ## Anatomy of a tool

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildOnnx, readCheckpoint, type Tensor } from './esrgan';
+import { quantizeWeights } from './onnx-proto';
 
 // A tiny SRVGGNetCompact-shaped checkpoint (conv 3→2, PReLU, conv 2→48) written by Python's pickle
 // the way torch.save writes one: a stored ZIP holding data.pkl and one file per storage.
@@ -80,5 +81,31 @@ describe('Real-ESRGAN conversion', () => {
 		let diff = 0;
 		for (let i = 0; i < want.length; i++) diff = Math.max(diff, Math.abs(got[i]! - want[i]!));
 		expect(diff).toBeLessThan(1e-4);
+	});
+	it('stores weights as int8 that run to nearly the same result', async () => {
+		const w = await readCheckpoint(bytes());
+		const onnx = buildOnnx(w);
+		const small = quantizeWeights(onnx, 16);
+		// Most of the model is the two convolutions' weights, now a byte each instead of four.
+		expect(small.length).toBeLessThan(onnx.length * 0.6);
+		const ort = await import('onnxruntime-web');
+		const H = 5;
+		const W = 4;
+		const input = new Float32Array(3 * H * W).map((_, i) => ((i * 37) % 100) / 100);
+		const run = async (model: Uint8Array) => {
+			const session = await ort.InferenceSession.create(model);
+			const result = await session.run({ image: new ort.Tensor('float32', input, [1, 3, H, W]) });
+			return result.residual!.data as Float32Array;
+		};
+		const want = await run(onnx);
+		const got = await run(small);
+		let diff = 0;
+		let scale = 0;
+		for (let i = 0; i < want.length; i++) {
+			diff = Math.max(diff, Math.abs(got[i]! - want[i]!));
+			scale = Math.max(scale, Math.abs(want[i]!));
+		}
+		expect(diff).toBeGreaterThan(0);
+		expect(diff / scale).toBeLessThan(0.03);
 	});
 });

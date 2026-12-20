@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { download } from './download';
 import { buildOnnx, readCheckpoint } from './esrgan';
+import { quantizeWeights } from './onnx-proto';
 
 /**
  * Machine-learning models that tools run in the browser, too large to keep in the repository.
@@ -16,10 +17,13 @@ export const MODELS: Record<
 	string,
 	{ url: string; sha256: string; convert?: (bytes: Uint8Array) => Promise<Uint8Array> }
 > = {
-	// Background Remover: rembg's "silueta", U²-Net (Apache-2.0) distilled to 43 MB.
-	'silueta.onnx': {
-		url: 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx',
-		sha256: '75da6c8d2f8096ec743d071951be73b4a8bc7b3e51d9a6625d63644f90ffeedb',
+	// Background Remover: IS-Net "general use" (DIS, Apache-2.0) as rembg publishes it, 1024 × 1024
+	// input. Its 178 MB of float weights are stored as int8 (see onnx-proto.ts): 47 MB, and its
+	// masks stay within a few levels of 255 of the original's.
+	'isnet-general-use-int8.onnx': {
+		url: 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx',
+		sha256: '60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a',
+		convert: async (bytes) => quantizeWeights(bytes),
 	},
 	// Image Upscaler: Real-ESRGAN's realesr-general-x4v3 (BSD-3-Clause), 4.9 MB. Published only as
 	// PyTorch weights, so the build converts it to ONNX (see esrgan.ts) next to the download.
