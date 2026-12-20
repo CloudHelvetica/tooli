@@ -299,6 +299,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 	import DOMPurify from 'dompurify';
 	import { $, clearError, copyText, download, persist, showError, toast, val, checked } from '~/lib/dom';
 	import { onFiles, readBytes } from '~/lib/files';
+	import { MODEL_CACHE, modelFilesSaved, modelLoadError } from '~/lib/hf-models';
 	import { blobSource } from '~/lib/unzip';
 	import { url } from '~/lib/url';
 	import { renderMarkdown } from '../markdown/logic';
@@ -330,7 +331,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		type SearchIndex,
 		type Turn,
 	} from './logic';
-	import { model as modelInfo, MODELS, type ModelId } from './models';
+	import { model as modelInfo, MODELS, textFiles, type ModelId } from './models';
 	import { deleteAllChats, deleteChat, listChats, newChatId, saveChat, type Chat } from './store';
 	import type { Generated, Loaded, Message, Request, WorkerMessage } from './worker';
 
@@ -405,9 +406,8 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 
 	function explain(error: unknown): string {
 		const message = error instanceof Error ? error.message : String(error);
-		if (/failed to fetch|networkerror|load failed|could not locate file|unauthorized/i.test(message)) {
-			return `The model could not be downloaded from Hugging Face. Check your connection and try again. (${message})`;
-		}
+		const download = modelLoadError(message, navigator.onLine);
+		if (download) return download;
 		if (/memory|allocat|out of range|device lost|createBuffer|mapAsync/i.test(message)) {
 			return `Your device ran out of memory for this model. Try a smaller model or context size, or close other tabs. (${message})`;
 		}
@@ -492,23 +492,10 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 
 	// ---- Downloaded models (Transformers.js keeps them in Cache Storage) ------------------------
 
-	const MODEL_CACHE = 'transformers-cache';
-
 	async function downloadedModels(): Promise<Set<ModelId>> {
 		const found = new Set<ModelId>();
-		try {
-			if (!(await caches.has(MODEL_CACHE))) return found;
-			const keys = await (await caches.open(MODEL_CACHE)).keys();
-			for (const info of MODELS) {
-				if (
-					info.repo &&
-					keys.some((k) => k.url.includes(info.repo!) && k.url.includes('decoder_model_merged'))
-				) {
-					found.add(info.id);
-				}
-			}
-		} catch {
-			// Cache Storage unavailable (private mode in some browsers).
+		for (const info of MODELS) {
+			if (info.repo && (await modelFilesSaved(info.repo, textFiles(info)))) found.add(info.id);
 		}
 		return found;
 	}

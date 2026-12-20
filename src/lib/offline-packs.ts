@@ -53,7 +53,12 @@ export const PACKS: PackDefinition[] = [
 		detail: "Wireshark's dissectors",
 		match: ['vendor/wiregasm/'],
 	},
-	{ id: 'ai-runtime', label: 'AI PII Redactor engine', detail: 'ONNX Runtime', match: ['vendor/ort/'] },
+	{
+		id: 'ai-runtime',
+		label: 'AI engine',
+		detail: 'ONNX Runtime, for AI Chat with Files and the AI PII Redactor',
+		match: ['vendor/ort/'],
+	},
 	{ id: 'linux', label: 'Linux Sandbox', detail: 'Alpine Linux and its packages', match: ['vendor/linux'] },
 	{ id: 'other', label: 'Other files', detail: 'Everything else tools load on demand', match: [''] },
 ];

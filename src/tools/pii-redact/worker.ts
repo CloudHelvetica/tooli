@@ -6,6 +6,7 @@
  * tab. ONNX Runtime's WebAssembly comes from this site, not a CDN.
  */
 import { env, pipeline, type TokenClassificationPipeline } from '@huggingface/transformers';
+import { fetchFor, modelFilesSaved } from '~/lib/hf-models';
 import { chunkText, entitiesFrom, spansFromPath, tokenOffsets, viterbi, type Entity } from './logic';
 
 export const MODEL = 'openai/privacy-filter';
@@ -61,6 +62,8 @@ function load(id: number, base: string, cpu: boolean) {
 			};
 			onnx.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
 		}
+		// A saved model loads offline even though optional files it lacks were never cached.
+		env.fetch = fetchFor(await modelFilesSaved(MODEL));
 		const files = new Map<string, { loaded: number; total: number }>();
 		const pipe = (await pipeline('token-classification', MODEL, {
 			device,

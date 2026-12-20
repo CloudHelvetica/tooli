@@ -17,7 +17,8 @@ import {
 	type PreTrainedTokenizer,
 	type Processor,
 } from '@huggingface/transformers';
-import { model as modelInfo, type ModelId } from './models';
+import { fetchFor, modelFilesSaved } from '~/lib/hf-models';
+import { model as modelInfo, textFiles, type ModelId } from './models';
 
 /** A message for the chat template: text, or text with pictures. */
 export type WorkerMessage = {
@@ -142,6 +143,8 @@ async function load(request: Extract<Request, { type: 'load' }>): Promise<Loaded
 		state = undefined;
 	}
 	setWasm(request.base, device);
+	// A saved model loads offline even though optional files it lacks were never cached.
+	env.fetch = fetchFor(await modelFilesSaved(info.repo, textFiles(info)));
 
 	const dtypes = { ...(device === 'webgpu' ? info.gpu : info.cpu)! };
 	if (!request.vision) delete dtypes.vision_encoder;

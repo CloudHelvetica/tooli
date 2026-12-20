@@ -14,7 +14,7 @@
 
 export type ModelId = 'qwen3.5-0.8b' | 'qwen3.5-2b' | 'qwen3.5-4b' | 'chrome';
 
-type Dtype = 'q4' | 'q4f16' | 'fp16' | 'quantized';
+type Dtype = 'fp32' | 'q4' | 'q4f16' | 'fp16' | 'quantized';
 
 export interface ModelInfo {
 	id: ModelId;
@@ -98,3 +98,17 @@ export const model = (id: string): ModelInfo => MODELS.find((m) => m.id === id) 
 
 /** Context sizes offered, in tokens. */
 export const CONTEXT_SIZES = [4096, 8192, 16_384, 32_768, 65_536, 131_072];
+
+/**
+ * The files a model needs for text chat, as paths in its repository, to check whether it is saved.
+ * The GPU and the CPU use the same weights for text, so one download serves both.
+ */
+export function textFiles(info: ModelInfo): string[] {
+	const files = ['config.json', 'tokenizer.json', 'tokenizer_config.json'];
+	for (const [part, dtype] of Object.entries(info.gpu ?? {})) {
+		if (part === 'vision_encoder') continue;
+		const name = dtype === 'fp32' ? part : `${part}_${dtype}`;
+		files.push(`onnx/${name}.onnx`, `onnx/${name}.onnx_data`);
+	}
+	return files;
+}
