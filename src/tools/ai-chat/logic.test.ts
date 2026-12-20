@@ -18,6 +18,7 @@ import {
 	isEmptyNote,
 	pageAt,
 	planParts,
+	prefillChunk,
 	selectContext,
 	splitText,
 	splitThinking,
@@ -398,5 +399,14 @@ describe('file reading', () => {
 		expect(page.text).toContain('# Hi');
 		expect(page.text).toContain('**bold**');
 		expect(page.text).not.toContain('x()');
+	});
+});
+
+describe('prefillChunk', () => {
+	it('reads long prompts in smaller pieces, within limits', () => {
+		expect(prefillChunk(1000)).toBe(2048);
+		expect(prefillChunk(4096)).toBe(1024);
+		expect(prefillChunk(16_384)).toBe(256);
+		expect(prefillChunk(131_072)).toBe(256);
 	});
 });

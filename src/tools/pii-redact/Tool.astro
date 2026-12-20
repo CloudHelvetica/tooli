@@ -121,6 +121,7 @@ import { CATEGORIES } from './logic';
 </style>
 
 <script>
+	import { modelLoadError } from '~/lib/hf-models';
 	import { $, checked, clearError, download, live, persist, showError, val, setVal } from '~/lib/dom';
 	import { onFiles } from '~/lib/files';
 	import { url } from '~/lib/url';
@@ -181,7 +182,7 @@ import { CATEGORIES } from './logic';
 		});
 	}
 
-	const isDownloadError = (message: string) => /fetch|network/i.test(message);
+	const isDownloadError = (message: string) => modelLoadError(message, true) !== undefined;
 
 	/** Run on WebGPU if there is one, and on the CPU if WebGPU fails (some GPUs and drivers can't run it). */
 	async function detectAnywhere(text: string): Promise<{ entities: Entity[]; device: string }> {
@@ -201,9 +202,8 @@ import { CATEGORIES } from './logic';
 
 	function explain(error: unknown): string {
 		const message = error instanceof Error ? error.message : String(error);
-		if (isDownloadError(message)) {
-			return `The model could not be downloaded from Hugging Face. Check your connection and try again. (${message})`;
-		}
+		const download = modelLoadError(message, navigator.onLine);
+		if (download) return download;
 		if (/memory|allocation|out of range/i.test(message)) {
 			return `Your browser ran out of memory running the model. Try a shorter text, or a browser with WebGPU such as Chrome or Edge. (${message})`;
 		}

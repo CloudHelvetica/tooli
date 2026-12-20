@@ -17,7 +17,9 @@ import {
 	type PreTrainedTokenizer,
 	type Processor,
 } from '@huggingface/transformers';
-import { model as modelInfo, type ModelId } from './models';
+import { fetchFor, modelFilesSaved } from '~/lib/hf-models';
+import { prefillChunk } from './logic';
+import { model as modelInfo, textFiles, type ModelId } from './models';
 
 /** A message for the chat template: text, or text with pictures. */
 export type WorkerMessage = {
@@ -142,6 +144,8 @@ async function load(request: Extract<Request, { type: 'load' }>): Promise<Loaded
 		state = undefined;
 	}
 	setWasm(request.base, device);
+	// A saved model loads offline even though optional files it lacks were never cached.
+	env.fetch = fetchFor(await modelFilesSaved(info.repo, textFiles(info)));
 
 	const dtypes = { ...(device === 'webgpu' ? info.gpu : info.cpu)! };
 	if (!request.vision) delete dtypes.vision_encoder;
@@ -198,7 +202,7 @@ async function generate(request: Extract<Request, { type: 'generate' }>): Promis
 		throw new Error('Turn on “Understand pictures” in the settings to ask about images.');
 	}
 	const templateOptions = { add_generation_prompt: true, enable_thinking: options.thinking } as never;
-	let inputs: Record<string, unknown> & { input_ids: { dims: number[] } };
+	let inputs: Record<string, unknown> & { input_ids: Sliceable; attention_mask?: Sliceable };
 	if (processor) {
 		const text = (
 			processor as unknown as { apply_chat_template(m: unknown, o: unknown): string }
@@ -226,25 +230,40 @@ async function generate(request: Extract<Request, { type: 'generate' }>): Promis
 			post({ id: request.id, delta: cleanSpecial(delta), tokens });
 		},
 	} as never);
-	post({ id: request.id, status: `Reading ${promptTokens.toLocaleString()} tokens…` });
 	const sampling =
 		options.temperature > 0
 			? { do_sample: true, temperature: options.temperature, top_p: options.topP, top_k: 20 }
 			: { do_sample: false };
-	const output = (await model.generate({
-		...inputs,
-		...sampling,
-		repetition_penalty: 1.05,
-		max_new_tokens: options.maxNewTokens,
-		streamer,
-		stopping_criteria: stopper,
-	})) as { dims: number[]; slice(...a: unknown[]): unknown };
+	// Read a long prompt in pieces, so memory grows with the prompt rather than with its square.
+	// Pictures are read in one go: their tokens must not be split.
+	let past: Cache | undefined;
+	if (!request.images.length) past = await prefill(request.id, inputs, stopper);
+	let output: { sequences: Sliceable; past_key_values?: Cache } | undefined;
+	if (!stopper.interrupted) {
+		if (!past) post({ id: request.id, status: `Reading ${promptTokens.toLocaleString()} tokens…` });
+		try {
+			output = (await model.generate({
+				...inputs,
+				...sampling,
+				past_key_values: past,
+				repetition_penalty: 1.05,
+				max_new_tokens: options.maxNewTokens,
+				streamer,
+				stopping_criteria: stopper,
+				return_dict_in_generate: true,
+			})) as typeof output;
+		} finally {
+			await disposeCache(past);
+		}
+		await disposeCache(output?.past_key_values);
+	} else {
+		await disposeCache(past);
+	}
 	const stopped = stopper.interrupted;
 	stopper = undefined;
-	const generated = (output as unknown as { slice(a: null, b: [number, null]): unknown }).slice(null, [
-		promptTokens,
-		null,
-	]);
+	if (!output) return { text: '', promptTokens, newTokens: 0, seconds: 0, stopped };
+	const sequences = output.sequences;
+	const generated = sequences.slice(null, [promptTokens, null]);
 	const text = cleanSpecial(
 		tokenizer.batch_decode(generated as never, { skip_special_tokens: true })[0] ?? '',
 	);
@@ -252,10 +271,62 @@ async function generate(request: Extract<Request, { type: 'generate' }>): Promis
 	return {
 		text,
 		promptTokens,
-		newTokens: output.dims.at(-1)! - promptTokens,
+		newTokens: sequences.dims.at(-1)! - promptTokens,
 		seconds: (now - (first || started)) / 1000,
 		stopped,
 	};
+}
+
+interface Sliceable {
+	dims: number[];
+	slice(...ranges: (null | [number, number | null])[]): Sliceable;
+}
+
+type Cache = { dispose?(): Promise<void> };
+
+async function disposeCache(cache: Cache | undefined): Promise<void> {
+	await cache?.dispose?.().catch(() => undefined);
+}
+
+/**
+ * Run all but the last piece of a long prompt through the model, keeping its cache, so the real
+ * generation only reads the last piece. Each step asks for one token and keeps the cache of the
+ * prompt so far (Transformers.js accepts the full input ids with a shorter cache and reads only
+ * the new tokens). Returns undefined for prompts short enough to read at once.
+ */
+async function prefill(
+	id: number,
+	inputs: { input_ids: Sliceable; attention_mask?: Sliceable },
+	stop: InterruptableStoppingCriteria,
+): Promise<Cache | undefined> {
+	const total = inputs.input_ids.dims.at(-1) ?? 0;
+	const chunk = prefillChunk(total);
+	if (total <= chunk) return undefined;
+	let past: Cache | undefined;
+	try {
+		for (let end = chunk; end < total; end += chunk) {
+			if (stop.interrupted) break;
+			post({
+				id,
+				status: `Reading ${end.toLocaleString()} of ${total.toLocaleString()} tokens…`,
+				fraction: end / total,
+			});
+			const out = (await state!.model.generate({
+				input_ids: inputs.input_ids.slice(null, [0, end]),
+				...(inputs.attention_mask ? { attention_mask: inputs.attention_mask.slice(null, [0, end]) } : {}),
+				past_key_values: past,
+				max_new_tokens: 1,
+				do_sample: false,
+				return_dict_in_generate: true,
+			})) as { past_key_values: Cache };
+			past = out.past_key_values;
+		}
+	} catch (error) {
+		await disposeCache(past);
+		throw error;
+	}
+	post({ id, status: 'Writing…' });
+	return past;
 }
 
 /** Drop any end-of-turn markers left in. <think> tags stay: the page folds the reasoning with them. */

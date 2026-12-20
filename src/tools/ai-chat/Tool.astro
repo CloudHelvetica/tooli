@@ -122,7 +122,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 
 	<Panel title="Settings">
 		<div class="tool-row items-end">
-			<Select id="context" label="Context size" options={contextOptions} value="16384" />
+			<Select id="context" label="Context size" options={contextOptions} value="8192" />
 			<Select
 				id="max-new"
 				label="Longest answer"
@@ -148,6 +148,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		<TextArea id="system" label="Instructions for the model" rows={3} value={DEFAULT_SYSTEM} mono={false} />
 		<p class="text-xs text-muted">
 			A bigger context lets the model read more of your files at once, but takes longer and needs more memory.
+			On the CPU it is limited to 16K tokens, and if the model runs out of memory it tries again with half.
 			Chats are saved in this browser only.
 		</p>
 		<div class="tool-row">
@@ -299,6 +300,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 	import DOMPurify from 'dompurify';
 	import { $, clearError, copyText, download, persist, showError, toast, val, checked } from '~/lib/dom';
 	import { onFiles, readBytes } from '~/lib/files';
+	import { MODEL_CACHE, modelFilesSaved, modelLoadError } from '~/lib/hf-models';
 	import { blobSource } from '~/lib/unzip';
 	import { url } from '~/lib/url';
 	import { renderMarkdown } from '../markdown/logic';
@@ -330,7 +332,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		type SearchIndex,
 		type Turn,
 	} from './logic';
-	import { model as modelInfo, MODELS, type ModelId } from './models';
+	import { CPU_MAX_CONTEXT, model as modelInfo, MODELS, textFiles, type ModelId } from './models';
 	import { deleteAllChats, deleteChat, listChats, newChatId, saveChat, type Chat } from './store';
 	import type { Generated, Loaded, Message, Request, WorkerMessage } from './worker';
 
@@ -405,10 +407,9 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 
 	function explain(error: unknown): string {
 		const message = error instanceof Error ? error.message : String(error);
-		if (/failed to fetch|networkerror|load failed|could not locate file|unauthorized/i.test(message)) {
-			return `The model could not be downloaded from Hugging Face. Check your connection and try again. (${message})`;
-		}
-		if (/memory|allocat|out of range|device lost|createBuffer|mapAsync/i.test(message)) {
+		const download = modelLoadError(message, navigator.onLine);
+		if (download) return download;
+		if (/bad_alloc|memory|allocat|out of range|device lost|createBuffer|mapAsync/i.test(message)) {
 			return `Your device ran out of memory for this model. Try a smaller model or context size, or close other tabs. (${message})`;
 		}
 		return message;
@@ -492,23 +493,10 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 
 	// ---- Downloaded models (Transformers.js keeps them in Cache Storage) ------------------------
 
-	const MODEL_CACHE = 'transformers-cache';
-
 	async function downloadedModels(): Promise<Set<ModelId>> {
 		const found = new Set<ModelId>();
-		try {
-			if (!(await caches.has(MODEL_CACHE))) return found;
-			const keys = await (await caches.open(MODEL_CACHE)).keys();
-			for (const info of MODELS) {
-				if (
-					info.repo &&
-					keys.some((k) => k.url.includes(info.repo!) && k.url.includes('decoder_model_merged'))
-				) {
-					found.add(info.id);
-				}
-			}
-		} catch {
-			// Cache Storage unavailable (private mode in some browsers).
+		for (const info of MODELS) {
+			if (info.repo && (await modelFilesSaved(info.repo, textFiles(info)))) found.add(info.id);
 		}
 		return found;
 	}
@@ -899,10 +887,20 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 
 	// ---- Asking ---------------------------------------------------------------------------------
 
+	/** A smaller context that worked after the model ran out of memory, until the settings change. */
+	let memoryCap = Infinity;
 	const contextSize = () => {
-		const chosen = Number(val('context'));
-		return loaded?.contextWindow ? Math.min(chosen, loaded.contextWindow) : chosen;
+		let size = Number(val('context'));
+		if (loaded?.contextWindow) size = Math.min(size, loaded.contextWindow);
+		const cpu = loaded ? loaded.device === 'CPU' : val('device') === 'wasm';
+		if (cpu) size = Math.min(size, CPU_MAX_CONTEXT);
+		return Math.min(size, memoryCap);
 	};
+	const tokenCount = (n: number) => `${Math.round(n / 1024)}K-token`;
+	const isOutOfMemory = (error: unknown) =>
+		/bad_alloc|out of memory|memory access out of bounds|allocat|device (was )?lost|createBuffer|mapAsync|array buffer/i.test(
+			error instanceof Error ? error.message : String(error),
+		);
 	/** Longest note on one part of the files, in Thorough mode. */
 	const NOTE_TOKENS = 400;
 	/** How much of the files Thorough mode reads at a time. */
@@ -983,7 +981,8 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		$('transcript').append(bubble.el);
 		$('empty').hidden = true;
 		bubble.update('', false, true);
-		try {
+		// Everything from loading the model to the answer, so it can run again with a smaller context.
+		const attempt = async () => {
 			const current = await ensureModel();
 			const info = modelInfo(current.model);
 			const thinking = checked('thinking') && info.thinking;
@@ -1062,12 +1061,40 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 				sources,
 				mode,
 				model: info.label,
-				stats: result.stats,
+				stats: Number.isFinite(memoryCap)
+					? `${result.stats} · context lowered to ${Math.round(memoryCap / 1024)}K tokens to fit in memory`
+					: result.stats,
 			};
 			chat.turns.push(turn);
 			bubble.finish(turn);
 			renderTranscript();
-			$('usage').textContent = result.stats;
+			$('usage').textContent = turn.stats ?? '';
+		};
+		try {
+			for (let tries = 0; ; tries++) {
+				try {
+					await attempt();
+					break;
+				} catch (error) {
+					const size = contextSize();
+					if (
+						abort.signal.aborted ||
+						!isOutOfMemory(error) ||
+						loaded?.model === 'chrome' ||
+						size <= 2048 ||
+						tries >= 2
+					)
+						throw error;
+					// Out of memory: halve the context, which also means fewer passages of the files, and
+					// start the model again, since its memory may be left in a broken state.
+					memoryCap = Math.max(2048, Math.floor(size / 2));
+					worker?.terminate();
+					worker = undefined;
+					loaded = undefined;
+					bubble.update('', false, true);
+					setStatus(`Ran out of memory. Trying again with a ${tokenCount(memoryCap)} context…`);
+				}
+			}
 		} catch (error) {
 			bubble.el.remove();
 			if (!abort.signal.aborted) showError(explain(error));
@@ -1174,9 +1201,15 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		}
 	});
 	for (const id of ['model', 'device', 'vision']) {
-		$(id).addEventListener('change', () => void showModelDetail());
+		$(id).addEventListener('change', () => {
+			memoryCap = Infinity;
+			void showModelDetail();
+		});
 	}
-	$('context').addEventListener('change', refreshFiles);
+	$('context').addEventListener('change', () => {
+		memoryCap = Infinity;
+		refreshFiles();
+	});
 
 	// ---- Start ----------------------------------------------------------------------------------
 

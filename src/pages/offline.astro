@@ -4,9 +4,10 @@ import Notice from '~/components/ui/Notice.astro';
 import Base from '~/layouts/Base.astro';
 import { tools } from '~/lib/registry';
 
-// Tools that need the internet whatever is saved, e.g. DNS lookups. The AI PII Redactor only needs
-// it for its model, which this page can download.
-const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact').map((tool) => tool.title);
+// Tools that need the internet whatever is saved, e.g. DNS lookups. The AI tools only need it for
+// their models, which this page can download.
+const MODEL_TOOLS = new Set(['pii-redact', 'ai-chat']);
+const online = tools.filter((tool) => tool.network && !MODEL_TOOLS.has(tool.slug)).map((tool) => tool.title);
 ---
 
 <Base
@@ -118,12 +119,45 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 		type PackFile,
 	} from '~/lib/offline-packs';
 	import { url } from '~/lib/url';
+	import { MODEL_CACHE, modelFilesSaved } from '~/lib/hf-models';
+	import { MODELS as CHAT_MODELS, textFiles, type ModelId } from '~/tools/ai-chat/models';
+	import type { Message as ChatMessage, Request as ChatRequest } from '~/tools/ai-chat/worker';
 	import type { Message, Request as WorkerRequest } from '~/tools/pii-redact/worker';
 
 	const BASE = url('/');
-	const TRANSFORMERS_CACHE = 'transformers-cache';
-	/** The AI PII Redactor's model comes from Hugging Face, so its size is only known roughly. */
-	const PII_BYTES = 800 * 1024 * 1024;
+
+	/**
+	 * AI models that come from Hugging Face rather than this site. Each is saved by running its tool's
+	 * worker once, which makes Transformers.js download it into its own cache.
+	 */
+	interface HfModel {
+		id: string;
+		label: string;
+		detail: string;
+		/** Download size; only roughly known for files hosted elsewhere. */
+		bytes: number;
+		isSaved(): Promise<boolean>;
+		save(signal: AbortSignal, onProgress: (fraction: number, text: string) => void): Promise<void>;
+	}
+
+	const HF_MODELS: HfModel[] = [
+		...CHAT_MODELS.filter((m) => m.repo).map((m): HfModel => ({
+			id: m.id,
+			label: `AI Chat: ${m.label}`,
+			detail: `${m.detail} From Hugging Face, not this site.${m.cpu ? '' : ' Needs a GPU.'}`,
+			bytes: m.gpuBytes!,
+			isSaved: () => modelFilesSaved(m.repo!, textFiles(m)),
+			save: (signal, onProgress) => saveChatModel(m.id, signal, onProgress),
+		})),
+		{
+			id: 'pii-model',
+			label: 'AI PII Redactor model',
+			detail: 'Downloaded from Hugging Face, not this site',
+			bytes: 800 * 1024 * 1024,
+			isSaved: piiSaved,
+			save: savePiiModel,
+		},
+	];
 
 	interface Row {
 		pack: Pack;
@@ -133,7 +167,7 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 	}
 
 	let rows: Row[] = [];
-	let pii: { box: HTMLInputElement; el: HTMLElement; saved: boolean } | undefined;
+	let models: { model: HfModel; box: HTMLInputElement; el: HTMLElement; saved: boolean }[] = [];
 	let abort: AbortController | undefined;
 
 	const coreLine = $('core');
@@ -174,11 +208,12 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 		if (done) row.box.checked = true;
 	}
 
-	function updatePii() {
-		if (!pii) return;
-		renderRow(pii.el, `about ${megabytes(PII_BYTES)}`, pii.saved ? 'Saved' : 'Not saved', pii.saved);
-		pii.box.disabled = pii.saved;
-		if (pii.saved) pii.box.checked = true;
+	function updateModels() {
+		for (const row of models) {
+			renderRow(row.el, `about ${megabytes(row.model.bytes)}`, row.saved ? 'Saved' : 'Not saved', row.saved);
+			row.box.disabled = row.saved;
+			if (row.saved) row.box.checked = true;
+		}
 	}
 
 	/** Bytes still to fetch for what is ticked. */
@@ -187,21 +222,21 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 		for (const row of rows) {
 			if (row.box.checked) for (const [, size] of row.status.missing) bytes += size;
 		}
-		if (pii?.box.checked && !pii.saved) bytes += PII_BYTES;
+		for (const row of models) if (row.box.checked && !row.saved) bytes += row.model.bytes;
 		return bytes;
 	}
 
 	function updateButton() {
 		const bytes = selectedBytes();
 		const button = $<HTMLButtonElement>('download');
-		const allSaved = rows.every((row) => !row.status.missing.length) && (!pii || pii.saved);
+		const allSaved = rows.every((row) => !row.status.missing.length) && models.every((row) => row.saved);
 		$('download-label').textContent = allSaved
 			? 'Everything is saved'
 			: bytes
 				? `Download ${megabytes(bytes)}`
 				: 'Tick something to download';
 		button.disabled = bytes === 0 || abort !== undefined;
-		$('remove').hidden = !rows.some((row) => row.status.savedBytes > 0) && !pii?.saved;
+		$('remove').hidden = !rows.some((row) => row.status.savedBytes > 0) && !models.some((row) => row.saved);
 	}
 
 	async function cachedUrls(): Promise<Set<string>> {
@@ -210,8 +245,8 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 	}
 
 	async function piiSaved(): Promise<boolean> {
-		if (!(await caches.has(TRANSFORMERS_CACHE))) return false;
-		const keys = await (await caches.open(TRANSFORMERS_CACHE)).keys();
+		if (!(await caches.has(MODEL_CACHE))) return false;
+		const keys = await (await caches.open(MODEL_CACHE)).keys();
 		return keys.some((request) => request.url.includes('privacy-filter') && request.url.includes('.onnx'));
 	}
 
@@ -221,10 +256,8 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 			row.status = packStatus(row.pack, cached, location.origin, BASE);
 			updateRow(row);
 		}
-		if (pii) {
-			pii.saved = await piiSaved();
-			updatePii();
-		}
+		for (const row of models) row.saved = await row.model.isSaved();
+		updateModels();
 		updateButton();
 		const total = manifest.core.bytes + rows.reduce((sum, row) => sum + row.status.savedBytes, 0);
 		const estimate = await navigator.storage?.estimate?.();
@@ -304,6 +337,45 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 		}
 	}
 
+	/** Loads a chat model once in the AI Chat's own worker, which downloads and caches it. */
+	function saveChatModel(
+		model: ModelId,
+		signal: AbortSignal,
+		onProgress: (fraction: number, text: string) => void,
+	) {
+		return new Promise<void>((resolve, reject) => {
+			const worker = new Worker(new URL('../tools/ai-chat/worker.ts', import.meta.url), { type: 'module' });
+			const stop = () => {
+				worker.terminate();
+				reject(new DOMException('Cancelled', 'AbortError'));
+			};
+			signal.addEventListener('abort', stop, { once: true });
+			const finish = (error?: string) => {
+				signal.removeEventListener('abort', stop);
+				worker.terminate();
+				if (error === undefined) resolve();
+				else reject(new Error(`The AI Chat model didn't download: ${error}`));
+			};
+			worker.onmessage = ({ data }: MessageEvent<ChatMessage>) => {
+				if ('status' in data) {
+					onProgress(data.fraction ?? 0, data.status);
+					return;
+				}
+				if ('delta' in data) return;
+				finish(data.ok ? undefined : data.error);
+			};
+			worker.onerror = () => finish('the worker stopped.');
+			worker.postMessage({
+				id: 1,
+				type: 'load',
+				model,
+				vision: false,
+				device: 'auto',
+				base: url('/vendor/ort'),
+			} satisfies ChatRequest);
+		});
+	}
+
 	/** Runs the AI PII Redactor once on a word, which makes Transformers.js download and cache its model. */
 	function savePiiModel(signal: AbortSignal, onFraction: (fraction: number, text: string) => void) {
 		return new Promise<void>((resolve, reject) => {
@@ -360,7 +432,7 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 		const { signal } = abort;
 		const files = rows.filter((row) => row.box.checked).flatMap((row) => row.status.missing);
 		const total = files.reduce((sum, [, size]) => sum + size, 0);
-		const withPii = pii?.box.checked && !pii.saved;
+		const pending = models.filter((row) => row.box.checked && !row.saved).map((row) => row.model);
 		let loaded = 0;
 		const progress = $<HTMLProgressElement>('progress');
 		const text = $('progress-text');
@@ -405,8 +477,8 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 			};
 			await Promise.all([worker(), worker(), worker()]);
 			if (failed.length) throw downloadFailure(failed);
-			if (withPii) {
-				await savePiiModel(signal, (fraction, status) => {
+			for (const model of pending) {
+				await model.save(signal, (fraction, status) => {
 					progress.value = fraction;
 					text.textContent = status;
 				});
@@ -439,7 +511,7 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 
 	async function remove(manifest: OfflineManifest) {
 		await caches.delete(ASSET_CACHE);
-		await caches.delete(TRANSFORMERS_CACHE);
+		await caches.delete(MODEL_CACHE);
 		clearError('done');
 		await refresh(manifest);
 	}
@@ -480,13 +552,19 @@ const online = tools.filter((tool) => tool.network && tool.slug !== 'pii-redact'
 			list.append(el);
 			return { pack, el, box, status: { savedBytes: 0, missing: pack.files } };
 		});
-		const piiRow = makeRow(
-			'pii-model',
-			'AI PII Redactor model',
-			'Downloaded from Hugging Face, not this site',
-		);
-		list.append(piiRow.el);
-		pii = { ...piiRow, saved: false };
+		models = HF_MODELS.map((model) => {
+			const row = makeRow(model.id, model.label, model.detail);
+			list.append(row.el);
+			// A model is no use offline without the engine that runs it and the code that loads it.
+			row.box.addEventListener('change', () => {
+				if (!row.box.checked) return;
+				for (const needed of rows) {
+					if (needed.pack.id === 'ai-runtime' || needed.pack.id === 'libraries') needed.box.checked = true;
+				}
+				updateButton();
+			});
+			return { model, ...row, saved: false };
+		});
 		list.hidden = false;
 		await refresh(manifest);
 		for (const row of rows) row.box.checked ||= startsSelected(row.pack, row.status);

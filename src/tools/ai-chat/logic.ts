@@ -490,3 +490,11 @@ export function formatSize(bytes: number): string {
 	if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
 	return `${Math.round(bytes / 1e6)} MB`;
 }
+
+/**
+ * How many prompt tokens to read at a time. Each piece's attention scores take memory in
+ * proportion to the piece times everything before it; this keeps that near 4M scores per head.
+ */
+export function prefillChunk(promptTokens: number): number {
+	return Math.max(256, Math.min(2048, Math.floor(4_194_304 / Math.max(1, promptTokens))));
+}
