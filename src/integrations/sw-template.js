@@ -6,18 +6,33 @@ const VERSION = '__VERSION__';
 const BASE = '__BASE__';
 /** Every page and asset of this version, relative to BASE. */
 const PRECACHE = __PRECACHE__;
+/** Large files cached on first use or from the "Use offline" page: path (relative to BASE) → hash. */
+const ASSETS = __ASSETS__;
 const CACHE = `tooli-${VERSION}`;
+/** Keeps large files across deploys; same name and keys as src/lib/offline-packs.ts. */
+const ASSET_CACHE = 'tooli-assets';
+const assetKey = (path) => `${BASE}${path}?v=${ASSETS[path]}`;
+/** Sent by the "Use offline" page, which caches its downloads itself. */
+const DOWNLOAD_HEADER = 'x-tooli-offline';
 
 self.addEventListener('install', (event) => {
 	event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE.map((path) => BASE + path))));
 });
 
 // A new version waits until every Tooli tab is closed, so an open page never mixes old and new files.
+// Large files the new version still uses, unchanged, stay cached; the rest are dropped.
 self.addEventListener('activate', (event) => {
 	event.waitUntil(
 		(async () => {
 			for (const key of await caches.keys()) {
-				if (key.startsWith('tooli-') && key !== CACHE) await caches.delete(key);
+				if (key.startsWith('tooli-') && key !== CACHE && key !== ASSET_CACHE) await caches.delete(key);
+			}
+			const assets = await caches.open(ASSET_CACHE);
+			for (const request of await assets.keys()) {
+				const url = new URL(request.url);
+				if (ASSETS[url.pathname.slice(BASE.length)] !== url.searchParams.get('v')) {
+					await assets.delete(request);
+				}
 			}
 			await self.clients.claim();
 		})(),
@@ -28,6 +43,7 @@ self.addEventListener('fetch', (event) => {
 	const { request } = event;
 	const url = new URL(request.url);
 	if (url.origin !== location.origin || !url.pathname.startsWith(BASE)) return;
+	if (request.headers.has(DOWNLOAD_HEADER)) return;
 	if (request.method === 'POST' && url.pathname === `${BASE}open`) {
 		event.respondWith(receiveShare(request));
 	} else if (request.method === 'GET') {
@@ -84,11 +100,16 @@ async function respond(request, url) {
 		const hit = await cache.match(key);
 		if (hit) return hit;
 	}
-	const response = await fetch(request);
-	// Large or rarely used files (the HEIC decoder, pdf.js fonts) are kept once they have been used.
+	// Large files (the HEIC decoder, models, the Linux image) are kept once they have been used.
 	const path = url.pathname.slice(BASE.length);
-	if (response.ok && (path.startsWith('_astro/') || path.startsWith('vendor/'))) {
-		await cache.put(request, response.clone());
+	if (!(path in ASSETS)) return fetch(request);
+	const assets = await caches.open(ASSET_CACHE);
+	const hit = await assets.match(assetKey(path));
+	if (hit) return hit;
+	const response = await fetch(request);
+	// A partial (range) response can't be cached.
+	if (response.status === 200 && !request.headers.has('range')) {
+		await assets.put(assetKey(path), response.clone());
 	}
 	return response;
 }
