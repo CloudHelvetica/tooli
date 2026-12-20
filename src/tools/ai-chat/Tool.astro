@@ -34,10 +34,11 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 				]}
 			/>
 			<Button id="load" icon="download">
-				Load model
+				<span id="load-label">Load model</span>
 			</Button>
 		</div>
 		<p id="model-detail" class="text-sm text-muted" aria-live="polite"></p>
+		<Notice id="gpu-note" variant="info" />
 		<div id="progress-box" class="flex flex-col gap-1.5" hidden>
 			<p id="status" class="text-sm" aria-live="polite"></p>
 			<progress id="progress" class="h-2 w-full accent-[var(--color-accent)]" max="1"></progress>
@@ -64,6 +65,10 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 				]}
 				class="flex-1"
 			/>
+		</div>
+		<div id="files-progress" class="flex flex-col gap-1.5" hidden>
+			<p id="files-status" class="text-sm" aria-live="polite"></p>
+			<progress id="files-bar" class="h-2 w-full accent-[var(--color-accent)]" max="1"></progress>
 		</div>
 		<p id="files-summary" class="text-xs text-muted" aria-live="polite">
 			Files of any length work. Short files go to the model whole; long ones are searched for the passages
@@ -285,6 +290,64 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		font-size: 0.75rem;
 		color: var(--muted);
 	}
+	:global(.msg-ai .status) {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 0.5rem;
+		font-size: 0.875rem;
+		color: var(--muted);
+	}
+	:global(.msg-ai .status[hidden]) {
+		display: none;
+	}
+	:global(.msg-ai .status::before) {
+		content: '';
+		width: 0.75rem;
+		height: 0.75rem;
+		border-radius: 50%;
+		border: 2px solid var(--line);
+		border-top-color: var(--accent);
+		animation: spin 0.8s linear infinite;
+	}
+	:global(.msg-ai .status progress) {
+		flex-basis: 100%;
+		height: 0.375rem;
+		accent-color: var(--accent);
+	}
+	/* Native bars ignore accent-color in Chrome: draw them in the site's colours. */
+	progress,
+	:global(.msg-ai .status progress) {
+		appearance: none;
+		border: none;
+		border-radius: 999px;
+		overflow: hidden;
+		background: var(--line);
+	}
+	progress::-webkit-progress-bar,
+	:global(.msg-ai .status progress::-webkit-progress-bar) {
+		background: var(--line);
+	}
+	progress::-webkit-progress-value,
+	:global(.msg-ai .status progress::-webkit-progress-value) {
+		background: var(--accent);
+	}
+	progress::-moz-progress-bar,
+	:global(.msg-ai .status progress::-moz-progress-bar) {
+		background: var(--accent);
+	}
+	:global(.msg-ai .status progress[hidden]) {
+		display: none;
+	}
+	:global(.msg-ai .status .elapsed) {
+		font-variant-numeric: tabular-nums;
+		opacity: 0.7;
+	}
+	@keyframes spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
 	:global(.msg-ai .cursor::after) {
 		content: '▍';
 		animation: blink 1s steps(2) infinite;
@@ -320,6 +383,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		fitHistory,
 		formatPassages,
 		formatSize,
+		gpuAdvice,
 		isEmptyNote,
 		notesPrompt,
 		planParts,
@@ -393,7 +457,17 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		});
 	}
 
+	/** The answer being written, which shows what is happening until its first words arrive. */
+	let activeBubble: AiBubble | undefined;
+
+	/**
+	 * Show progress: in the answer being written, if there is one, and in the Model panel while a
+	 * model loads (so a load started with the Load button shows there too).
+	 */
 	function setStatus(text: string, fraction?: number): void {
+		loadStatus = { text, fraction };
+		activeBubble?.status(text, fraction);
+		if (!modelLoading && activeBubble) return;
 		$('progress-box').hidden = false;
 		$('status').textContent = text;
 		const progress = $<HTMLProgressElement>('progress');
@@ -402,7 +476,8 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 	}
 
 	function hideStatus(): void {
-		$('progress-box').hidden = true;
+		activeBubble?.status('');
+		if (!modelLoading) $('progress-box').hidden = true;
 	}
 
 	function explain(error: unknown): string {
@@ -415,10 +490,19 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		return message;
 	}
 
+	/** A load in progress, shared by the Load button and Send, so a model never loads twice at once. */
+	let modelLoading: { key: string; promise: Promise<NonNullable<typeof loaded>> } | undefined;
+	/** The latest progress of that load, for a question asked while it is under way. */
+	let loadStatus: { text: string; fraction?: number } | undefined;
+
 	async function ensureModel(): Promise<NonNullable<typeof loaded>> {
 		const id = val('model') as ModelId;
 		const device = val('device');
 		const vision = checked('vision');
+		const key = `${id}|${device}|${vision}`;
+		if (modelLoading?.key === key) return modelLoading.promise;
+		// A different model is still loading: let it finish first, as the worker can only do one at a time.
+		if (modelLoading) await modelLoading.promise.catch(() => undefined);
 		if (
 			loaded &&
 			loaded.model === id &&
@@ -426,9 +510,39 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		) {
 			return loaded;
 		}
-		const info = modelInfo(id);
+		loadStatus = undefined;
+		const promise = loadModel(id, device, vision);
+		modelLoading = { key, promise };
+		lockModelChoice(true);
+		try {
+			return await promise;
+		} finally {
+			modelLoading = undefined;
+			lockModelChoice(busy);
+			$('progress-box').hidden = true;
+		}
+	}
+
+	/** While a model loads or answers, the model choice can't change under it. */
+	function lockModelChoice(on: boolean): void {
+		for (const id of ['model', 'device', 'vision']) $<HTMLInputElement>(id).disabled = on;
 		const button = $<HTMLButtonElement>('load');
-		button.disabled = true;
+		button.disabled = on;
+		$('load-label').textContent = modelLoading ? 'Loading…' : 'Load model';
+	}
+
+	async function loadModel(
+		id: ModelId,
+		device: string,
+		vision: boolean,
+	): Promise<NonNullable<typeof loaded>> {
+		const info = modelInfo(id);
+		const saved = info.repo ? (await downloadedModels()).has(id) : true;
+		setStatus(
+			saved || !info.repo
+				? `Loading ${info.label}…`
+				: `Downloading ${info.label} (${formatSize((device === 'wasm' ? info.cpuBytes : info.gpuBytes) ?? 0)}, only this once)…`,
+		);
 		try {
 			if (id === 'chrome') {
 				setStatus('Starting Chrome’s built-in model…');
@@ -453,15 +567,12 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 				});
 				loaded = { model: id, device: result.device === 'webgpu' ? 'GPU' : 'CPU', vision: result.vision };
 			}
-			showModelDetail();
+			void showModelDetail();
 			void markDownloaded();
 			return loaded;
 		} catch (error) {
 			loaded = undefined;
 			throw error;
-		} finally {
-			button.disabled = false;
-			hideStatus();
 		}
 	}
 
@@ -579,6 +690,14 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		}
 	}
 
+	function setFilesStatus(text: string, fraction?: number): void {
+		$('files-progress').hidden = !text;
+		$('files-status').textContent = text;
+		const bar = $<HTMLProgressElement>('files-bar');
+		if (fraction === undefined) bar.removeAttribute('value');
+		else bar.value = fraction;
+	}
+
 	async function readPdf(file: File): Promise<Doc> {
 		const { closePdf, openPdf, pageText } = await import('~/lib/pdf-render');
 		const { toRuns, pageText: runsText } = await import('../pdf-to-text/logic');
@@ -586,7 +705,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		try {
 			const texts: string[] = [];
 			for (let i = 0; i < doc.numPages; i++) {
-				setStatus(`Reading ${file.name}: page ${i + 1} of ${doc.numPages}…`, i / doc.numPages);
+				setFilesStatus(`Reading ${file.name}: page ${i + 1} of ${doc.numPages}…`, i / doc.numPages);
 				const page = await pageText(doc, i);
 				texts.push(runsText(toRuns(page.items, page.toView), 'paragraphs'));
 			}
@@ -618,7 +737,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 					}
 					continue;
 				}
-				setStatus(`Reading ${file.name}…`);
+				setFilesStatus(`Reading ${file.name}…`);
 				const doc =
 					kind === 'pdf'
 						? await readPdf(file)
@@ -629,7 +748,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 				showError(error instanceof Error ? error.message : String(error));
 			}
 		}
-		hideStatus();
+		setFilesStatus('');
 		refreshFiles();
 		void persistChat();
 	});
@@ -690,6 +809,8 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 	interface AiBubble {
 		el: HTMLElement;
 		update(text: string, thinkingOn: boolean, streaming: boolean): void;
+		/** What's happening before the first words: loading, reading, thinking. Empty hides it. */
+		status(text: string, fraction?: number): void;
 		finish(turn: Turn): void;
 	}
 
@@ -705,7 +826,28 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		thinking.append(summary, thoughts);
 		const body = document.createElement('div');
 		body.className = 'body';
-		el.append(thinking, body);
+		const statusBox = document.createElement('div');
+		statusBox.className = 'status';
+		statusBox.setAttribute('role', 'status');
+		const statusText = document.createElement('span');
+		const statusTime = document.createElement('span');
+		statusTime.className = 'elapsed';
+		const statusBar = document.createElement('progress');
+		statusBar.max = 1;
+		statusBox.append(statusText, statusTime, statusBar);
+		el.append(statusBox, thinking, body);
+		// Seconds since the question, so a slow CPU still looks alive.
+		const started = performance.now();
+		const tick = setInterval(() => {
+			statusTime.textContent = `${Math.round((performance.now() - started) / 1000)} s`;
+		}, 1000);
+		const setBubbleStatus = (text: string, fraction?: number) => {
+			statusBox.hidden = !text;
+			statusText.textContent = text;
+			statusBar.hidden = fraction === undefined;
+			if (fraction !== undefined) statusBar.value = fraction;
+		};
+		setBubbleStatus('Starting…');
 		let pending = 0;
 		let latest = { text: '', thinkingOn: false, streaming: true };
 		const paint = () => {
@@ -722,10 +864,13 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 			el,
 			update(text, thinkingOn, streaming) {
 				latest = { text, thinkingOn, streaming };
+				if (text) setBubbleStatus('');
 				if (!pending) pending = requestAnimationFrame(paint);
 			},
+			status: setBubbleStatus,
 			finish(turn) {
 				if (pending) cancelAnimationFrame(pending);
+				clearInterval(tick);
 				renderAnswer(el, turn);
 			},
 		};
@@ -965,7 +1110,10 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		busy = on;
 		$('send').hidden = on;
 		$('stop').hidden = !on;
-		$<HTMLButtonElement>('load').disabled = on;
+		lockModelChoice(on || modelLoading !== undefined);
+		for (const id of ['new-chat', 'delete-chat', 'chats', 'clear-chats', 'clear-models']) {
+			$<HTMLButtonElement>(id).disabled = on;
+		}
 	}
 
 	$('stop').addEventListener('click', () => {
@@ -978,12 +1126,23 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 		setBusy(true);
 		abort = new AbortController();
 		const bubble = aiBubble();
+		activeBubble = bubble;
+		if (modelLoading && loadStatus) bubble.status(loadStatus.text, loadStatus.fraction);
 		$('transcript').append(bubble.el);
 		$('empty').hidden = true;
-		bubble.update('', false, true);
+		scrollToEnd();
 		// Everything from loading the model to the answer, so it can run again with a smaller context.
 		const attempt = async () => {
-			const current = await ensureModel();
+			// Stop works while the model is still loading too; the load itself carries on.
+			const signal = abort!.signal;
+			const current = await Promise.race([
+				ensureModel(),
+				new Promise<never>((_, reject) =>
+					signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')), {
+						once: true,
+					}),
+				),
+			]);
 			const info = modelInfo(current.model);
 			const thinking = checked('thinking') && info.thinking;
 			const temperature = Number(val('temperature'));
@@ -1036,7 +1195,7 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 				messages = [{ role: 'system', content: system }, ...history, { role: 'user', content: question }];
 			}
 
-			setStatus('Thinking…');
+			setStatus(thinking ? 'Thinking…' : 'Writing…');
 			const result = await runModel(
 				messages,
 				images,
@@ -1096,9 +1255,11 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 				}
 			}
 		} catch (error) {
+			bubble.finish({ role: 'assistant', content: '' });
 			bubble.el.remove();
 			if (!abort.signal.aborted) showError(explain(error));
 		} finally {
+			activeBubble = undefined;
 			hideStatus();
 			setBusy(false);
 			abort = undefined;
@@ -1213,7 +1374,18 @@ const contextOptions = CONTEXT_SIZES.map((n) => ({
 
 	// ---- Start ----------------------------------------------------------------------------------
 
+	/** Without WebGPU (e.g. Firefox on Linux) everything runs on the CPU: say so, and how to fix it. */
+	async function checkGpu(): Promise<void> {
+		const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+		const adapter = await gpu?.requestAdapter().catch(() => null);
+		if (adapter) return;
+		const note = $('gpu-note');
+		note.querySelector('[data-notice-body]')!.textContent = gpuAdvice(navigator.userAgent);
+		note.hidden = false;
+	}
+
 	(async () => {
+		void checkGpu();
 		void markDownloaded();
 		void showModelDetail();
 		// Each visit starts a new chat; earlier ones are in the list above the transcript.

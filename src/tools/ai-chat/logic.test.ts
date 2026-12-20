@@ -15,6 +15,7 @@ import {
 	filesInstruction,
 	fitHistory,
 	formatPassages,
+	gpuAdvice,
 	isEmptyNote,
 	pageAt,
 	planParts,
@@ -408,5 +409,27 @@ describe('prefillChunk', () => {
 		expect(prefillChunk(4096)).toBe(1024);
 		expect(prefillChunk(16_384)).toBe(256);
 		expect(prefillChunk(131_072)).toBe(256);
+	});
+});
+
+describe('gpuAdvice', () => {
+	it('explains Firefox on Linux', () => {
+		const text = gpuAdvice('Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0');
+		expect(text).toContain('dom.webgpu.enabled');
+		expect(text).toContain('CPU');
+	});
+	it('points Chrome on Linux at chrome://gpu', () => {
+		expect(
+			gpuAdvice(
+				'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+			),
+		).toContain('chrome://gpu');
+	});
+	it('asks Safari users to update', () => {
+		expect(
+			gpuAdvice(
+				'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+			),
+		).toContain('Safari 26');
 	});
 });
