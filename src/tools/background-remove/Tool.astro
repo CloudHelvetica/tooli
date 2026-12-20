@@ -80,7 +80,7 @@ import Toggle from '~/components/ui/Toggle.astro';
 		<NextTools />
 	</div>
 	<p class="text-xs text-muted">
-		The AI model (43 MB) downloads from this site the first time you use the tool, then works offline. Your
+		The AI model (47 MB) downloads from this site the first time you use the tool, then works offline. Your
 		photo is never uploaded. Works best on a clear subject such as a person, pet or product.
 	</p>
 </div>
@@ -93,14 +93,15 @@ import Toggle from '~/components/ui/Toggle.astro';
 	import { isHeic } from '~/lib/heif';
 	import { offerNext } from '~/lib/offer-next';
 	import { url } from '~/lib/url';
-	import { adjustMask, maskBounds, MODEL_SIZE, toMask, toModelInput } from './logic';
+	import { edgeCurve, maskBounds, MODEL_SIZE } from './logic';
 	import type { WorkerRequest, WorkerResponse } from './worker';
 
 	const MAX_SIDE = 4096;
 	const original = $<HTMLCanvasElement>('original');
 	const result = $<HTMLCanvasElement>('result');
 	let fileName = 'image';
-	let mask: Uint8ClampedArray | null = null;
+	/** The full-size cut-out from the model: colours cleaned up on the edge, alpha as found. */
+	let cutout: ImageData | null = null;
 	let busy = false;
 
 	// ---- The model, loaded once per page
@@ -125,7 +126,7 @@ import Toggle from '~/components/ui/Toggle.astro';
 	}
 
 	async function fetchModel(): Promise<ArrayBuffer> {
-		const response = await fetch(url('/vendor/models/silueta.onnx'));
+		const response = await fetch(url('/vendor/models/isnet-general-use-int8.onnx'));
 		if (!response.ok) throw new Error('The AI model isn’t available in this copy of Tooli.');
 		const total = Number(response.headers.get('content-length')) || 0;
 		if (!response.body || !total) return response.arrayBuffer();
@@ -197,21 +198,32 @@ import Toggle from '~/components/ui/Toggle.astro';
 			original.getContext('2d')!.drawImage(image, 0, 0, original.width, original.height);
 			if ('close' in image) (image as ImageBitmap).close();
 			$('editor').hidden = false;
-			mask = null;
+			cutout = null;
+			cutCache = null;
 			result.width = result.height = 0;
 
 			await loadModel();
-			progress('Finding the subject…');
+			progress('Finding the subject… (this can take several seconds)');
 			await nextFrame();
 			const small = document.createElement('canvas');
 			small.width = small.height = MODEL_SIZE;
 			const sctx = small.getContext('2d', { willReadFrequently: true })!;
+			sctx.imageSmoothingQuality = 'high';
 			sctx.drawImage(original, 0, 0, MODEL_SIZE, MODEL_SIZE);
-			const input = toModelInput(sctx.getImageData(0, 0, MODEL_SIZE, MODEL_SIZE).data);
-			const response = await call({ id: nextId++, type: 'run', input }, [input.buffer]);
-			if (!response.ok || !response.output)
+			const { width, height } = original;
+			const full = original.getContext('2d')!.getImageData(0, 0, width, height).data;
+			const request: WorkerRequest = {
+				id: nextId++,
+				type: 'run',
+				small: sctx.getImageData(0, 0, MODEL_SIZE, MODEL_SIZE).data,
+				full,
+				width,
+				height,
+			};
+			const response = await call(request, [request.small.buffer, full.buffer]);
+			if (!response.ok || !response.cutout)
 				throw new Error(`The AI model failed: ${response.ok ? 'no output' : response.error}`);
-			mask = toMask(response.output);
+			cutout = new ImageData(response.cutout, width, height);
 			$('progress-box').hidden = true;
 			render();
 		} catch (error) {
@@ -223,46 +235,35 @@ import Toggle from '~/components/ui/Toggle.astro';
 	});
 
 	// ---- Compositing
-	function scaledMask(): HTMLCanvasElement {
-		const adjusted = adjustMask(mask!, Number(val('edge')));
-		const rgba = new Uint8ClampedArray(MODEL_SIZE * MODEL_SIZE * 4);
-		for (let i = 0; i < adjusted.length; i++) rgba[i * 4 + 3] = adjusted[i];
-		const small = document.createElement('canvas');
-		small.width = small.height = MODEL_SIZE;
-		small.getContext('2d')!.putImageData(new ImageData(rgba, MODEL_SIZE, MODEL_SIZE), 0, 0);
-		const big = document.createElement('canvas');
-		big.width = original.width;
-		big.height = original.height;
-		const ctx = big.getContext('2d')!;
-		ctx.imageSmoothingQuality = 'high';
-		ctx.drawImage(small, 0, 0, big.width, big.height);
-		return big;
+	/** The cut-out with the edge setting applied, and that setting, kept while only the background changes. */
+	let cutCache: { edge: number; canvas: HTMLCanvasElement; alpha: Uint8ClampedArray } | null = null;
+
+	function cutWithEdge(edge: number) {
+		if (cutCache?.edge === edge) return cutCache;
+		const { width, height, data } = cutout!;
+		const curve = edgeCurve(edge);
+		const pixels = new Uint8ClampedArray(data);
+		const alpha = new Uint8ClampedArray(width * height);
+		for (let i = 0; i < alpha.length; i++) alpha[i] = pixels[i * 4 + 3] = curve[data[i * 4 + 3]];
+		const canvas = document.createElement('canvas');
+		canvas.width = width;
+		canvas.height = height;
+		canvas.getContext('2d')!.putImageData(new ImageData(pixels, width, height), 0, 0);
+		cutCache = { edge, canvas, alpha };
+		return cutCache;
 	}
 
 	function render() {
-		if (!mask) return;
+		if (!cutout) return;
 		const background = val('background');
 		$('color-field').hidden = background !== 'color';
 		const edge = Number(val('edge'));
 		setVal('edge-label', edge === 0 ? 'as found' : edge > 0 ? 'sharper' : 'softer');
 
-		const alpha = scaledMask();
-		const cut = document.createElement('canvas');
-		cut.width = original.width;
-		cut.height = original.height;
-		const cctx = cut.getContext('2d')!;
-		cctx.drawImage(original, 0, 0);
-		cctx.globalCompositeOperation = 'destination-in';
-		cctx.drawImage(alpha, 0, 0);
-
+		const { canvas: cut, alpha } = cutWithEdge(edge);
 		let box = { x: 0, y: 0, width: cut.width, height: cut.height };
 		if (checked('crop')) {
-			const data = alpha
-				.getContext('2d', { willReadFrequently: true })!
-				.getImageData(0, 0, alpha.width, alpha.height).data;
-			const a = new Uint8ClampedArray(alpha.width * alpha.height);
-			for (let i = 0; i < a.length; i++) a[i] = data[i * 4 + 3];
-			const bounds = maskBounds(a, alpha.width, alpha.height);
+			const bounds = maskBounds(alpha, cut.width, cut.height);
 			if (bounds) {
 				const pad = Math.round(Math.max(bounds.width, bounds.height) * 0.04);
 				const x = Math.max(0, bounds.x - pad);
@@ -292,7 +293,7 @@ import Toggle from '~/components/ui/Toggle.astro';
 	}
 
 	on('save', 'click', async () => {
-		if (!mask) return;
+		if (!cutout) return;
 		const png = val('background') === 'none';
 		const type = png ? 'image/png' : 'image/jpeg';
 		const blob = await new Promise<Blob | null>((resolve) => result.toBlob(resolve, type, 0.92));

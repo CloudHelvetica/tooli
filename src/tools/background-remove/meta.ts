@@ -20,8 +20,8 @@ export default defineTool({
 	],
 	accepts: ['image/*', '.heic', '.heif'],
 	credits: [
-		{ name: 'U²-Net', url: 'https://github.com/xuebinqin/U-2-Net' },
-		{ name: 'rembg (silueta model)', url: 'https://github.com/danielgatis/rembg' },
+		{ name: 'IS-Net (DIS)', url: 'https://github.com/xuebinqin/DIS' },
+		{ name: 'rembg', url: 'https://github.com/danielgatis/rembg' },
 		{ name: 'ONNX Runtime', url: 'https://onnxruntime.ai' },
 	],
 });

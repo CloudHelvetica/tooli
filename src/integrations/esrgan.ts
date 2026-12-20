@@ -9,6 +9,7 @@
  * skip connection (the input, enlarged 4× by nearest neighbour) after running it.
  */
 import { extract, readZip, bytesSource } from '../lib/unzip';
+import { Proto } from './onnx-proto';
 
 export interface Tensor {
 	shape: number[];
@@ -190,61 +191,7 @@ export async function readCheckpoint(bytes: Uint8Array): Promise<Map<string, Ten
 }
 
 // ---------------------------------------------------------------------------------------------
-// ONNX: a small protobuf writer for the messages this graph needs
-
-class Proto {
-	private parts: number[] = [];
-	private chunks: Uint8Array[] = [];
-	private flush() {
-		if (this.parts.length) this.chunks.push(Uint8Array.from(this.parts));
-		this.parts = [];
-	}
-	private varint(n: number | bigint) {
-		let v = BigInt(n);
-		if (v < 0n) v += 1n << 64n;
-		while (v > 127n) {
-			this.parts.push(Number((v & 127n) | 128n));
-			v >>= 7n;
-		}
-		this.parts.push(Number(v));
-	}
-	int(field: number, n: number) {
-		this.varint((field << 3) | 0);
-		this.varint(n);
-		return this;
-	}
-	bytes(field: number, data: Uint8Array) {
-		this.varint((field << 3) | 2);
-		this.varint(data.length);
-		this.flush();
-		this.chunks.push(data);
-		return this;
-	}
-	string(field: number, s: string) {
-		return this.bytes(field, new TextEncoder().encode(s));
-	}
-	message(field: number, m: Proto) {
-		return this.bytes(field, m.finish());
-	}
-	float(field: number, f: number) {
-		this.varint((field << 3) | 5);
-		const b = new Uint8Array(4);
-		new DataView(b.buffer).setFloat32(0, f, true);
-		this.parts.push(...b);
-		return this;
-	}
-	finish(): Uint8Array {
-		this.flush();
-		const total = this.chunks.reduce((s, c) => s + c.length, 0);
-		const out = new Uint8Array(total);
-		let o = 0;
-		for (const c of this.chunks) {
-			out.set(c, o);
-			o += c.length;
-		}
-		return out;
-	}
-}
+// ONNX
 
 const FLOAT = 1;
 const ATTR_INT = 2;
