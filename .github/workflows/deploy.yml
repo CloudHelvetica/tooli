@@ -25,7 +25,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - id: pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - run: npm ci
       # The Linux sandbox's boot image is built from Alpine downloads (~34 MB); keep them between runs.
       - uses: actions/cache@v4
