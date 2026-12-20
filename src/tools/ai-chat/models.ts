@@ -96,6 +96,13 @@ export const MODELS: ModelInfo[] = [
 
 export const model = (id: string): ModelInfo => MODELS.find((m) => m.id === id) ?? MODELS[0]!;
 
+/**
+ * Largest context on the CPU. WebAssembly has at most 4 GB of memory, and the attention cache of
+ * a long prompt (about 24 KB a token for 0.8B, kept in 32-bit floats on the CPU) has to fit beside
+ * the weights.
+ */
+export const CPU_MAX_CONTEXT = 16_384;
+
 /** Context sizes offered, in tokens. */
 export const CONTEXT_SIZES = [4096, 8192, 16_384, 32_768, 65_536, 131_072];
 
