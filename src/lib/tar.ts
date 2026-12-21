@@ -28,14 +28,14 @@ export class TarError extends Error {}
 const BLOCK = 512;
 const decoder = new TextDecoder();
 
-function text(block: Uint8Array, from: number, to: number): string {
+export function text(block: Uint8Array, from: number, to: number): string {
 	const field = block.subarray(from, to);
 	const nul = field.indexOf(0);
 	return decoder.decode(nul < 0 ? field : field.subarray(0, nul));
 }
 
 /** Numeric fields are octal text, or big-endian binary when the top bit is set (GNU, for big values). */
-function number(block: Uint8Array, from: number, to: number): number {
+export function number(block: Uint8Array, from: number, to: number): number {
 	if (block[from]! & 0x80) {
 		let value = block[from]! & 0x7f;
 		for (let i = from + 1; i < to; i++) value = value * 256 + block[i]!;
@@ -45,7 +45,7 @@ function number(block: Uint8Array, from: number, to: number): number {
 	return digits ? parseInt(digits, 8) : 0;
 }
 
-function checksumOk(block: Uint8Array): boolean {
+export function checksumOk(block: Uint8Array): boolean {
 	const stored = number(block, 148, 156);
 	let sum = 0;
 	for (let i = 0; i < BLOCK; i++) sum += i >= 148 && i < 156 ? 32 : block[i]!;
@@ -53,7 +53,7 @@ function checksumOk(block: Uint8Array): boolean {
 }
 
 /** Parses pax records ("<length> <key>=<value>\n"). */
-function paxRecords(data: Uint8Array): Record<string, string> {
+export function paxRecords(data: Uint8Array): Record<string, string> {
 	const records: Record<string, string> = {};
 	let offset = 0;
 	while (offset < data.length) {
@@ -69,7 +69,7 @@ function paxRecords(data: Uint8Array): Record<string, string> {
 	return records;
 }
 
-function typeOf(flag: string): TarType {
+export function typeOf(flag: string): TarType {
 	if (flag === '0' || flag === '' || flag === '7') return 'file';
 	if (flag === '5') return 'directory';
 	if (flag === '2') return 'symlink';

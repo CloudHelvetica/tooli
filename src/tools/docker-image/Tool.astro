@@ -1,0 +1,663 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept=".tar,.gz,.tgz,application/x-tar,application/gzip"
+		label="Choose an image .tar"
+		hint="or drop it anywhere on this page"
+		samples={['sample-image.tar']}
+	>
+		<p class="text-xs text-muted">
+			Make one with <code class="mono">docker save my-image -o image.tar</code> (or
+			<code class="mono">podman save</code>). Nothing is uploaded.
+		</p>
+	</FileDrop>
+	<p id="status" class="text-sm text-muted" role="status" hidden></p>
+	<Notice />
+
+	<section id="image" class="tool-stack" hidden>
+		<div>
+			<p id="name" class="font-semibold break-all"></p>
+			<p id="stats" class="text-sm text-muted"></p>
+		</div>
+
+		<div id="findings" class="card flex flex-col gap-3 p-4" hidden>
+			<h2 class="flex items-center gap-2 text-sm font-semibold">
+				<Icon name="triangle-alert" class="size-4 text-danger" /> Worth a look
+			</h2>
+			<ul id="finding-list" class="flex flex-col gap-3 text-sm"></ul>
+		</div>
+
+		<div class="tool-split">
+			<Panel title="How it runs">
+				<dl id="config" class="kv"></dl>
+				<details id="env-box" class="text-sm">
+					<summary class="cursor-pointer text-muted">Environment variables and labels</summary>
+					<dl id="env" class="kv mt-2"></dl>
+				</details>
+			</Panel>
+			<Panel title="Layers">
+				<p class="text-sm text-muted">Bottom layer first. Click one to see what it changed.</p>
+				<ol id="layers" class="flex max-h-128 flex-col overflow-auto text-sm"></ol>
+			</Panel>
+		</div>
+
+		<Panel title="Files">
+			<div class="tool-row">
+				<Select id="view" label="Show" options={[{ value: 'tree', label: 'Final filesystem, by folder' }]} />
+				<Input id="filter" label="Find files" placeholder="Part of a path" class="min-w-48 flex-1" />
+			</div>
+			<p id="files-note" class="text-sm text-muted"></p>
+			<ul id="files" class="max-h-144 overflow-auto text-sm"></ul>
+		</Panel>
+
+		<section id="preview" class="card flex flex-col gap-3 p-4" aria-live="polite" hidden>
+			<div class="flex items-start gap-3">
+				<div class="min-w-0 flex-1">
+					<p id="preview-name" class="mono font-semibold break-all"></p>
+					<p id="preview-info" class="text-sm text-muted"></p>
+				</div>
+				<Button id="preview-download" size="sm" icon="download">
+					Download
+				</Button>
+				<Button id="preview-close" size="sm" variant="ghost" icon="x" aria-label="Close preview" />
+			</div>
+			<p id="preview-note" class="text-sm text-muted"></p>
+			<pre id="preview-text" class="output max-h-128 overflow-auto"></pre>
+		</section>
+	</section>
+</div>
+
+<script>
+	import { $, clearError, debounce, download, h, on, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles } from '~/lib/files';
+	import { findSecrets, maskValue, SECRET_KINDS } from '~/lib/secrets';
+	import { blobCursor, streamCursor, walkTar, type TarItem } from '~/lib/tar-stream';
+	import {
+		analyzeLayers,
+		buildTree,
+		detectCompression,
+		efficiency,
+		layerCommands,
+		modeText,
+		parseConfig,
+		planImage,
+		secretEnv,
+		sensitiveReason,
+		type Analysis,
+		type Compression,
+		type ImageConfig,
+		type TreeNode,
+	} from './logic';
+
+	interface Layer {
+		blob: Blob;
+		compression: Compression;
+		items: TarItem[];
+		command: string;
+		/** Size of the layer as stored in the image file. */
+		stored: number;
+	}
+
+	const SHOWN = 500;
+	const TEXT_LIMIT = 256 * 1024;
+	const DOWNLOAD_LIMIT = 1024 ** 3;
+
+	let layers: Layer[] = [];
+	let analysis: Analysis | undefined;
+	let tree: TreeNode | undefined;
+	let config: ImageConfig | undefined;
+	let loadId = 0;
+	let previewed: { layer: number; item: TarItem } | undefined;
+	const open = new Set<string>();
+
+	const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+	const status = (text: string) => {
+		$('status').hidden = !text;
+		setVal('status', text);
+	};
+	const plural = (count: number, one: string, many = `${one}s`) =>
+		`${count.toLocaleString()} ${count === 1 ? one : many}`;
+
+	async function list(blob: Blob, compression: Compression): Promise<TarItem[]> {
+		const items: TarItem[] = [];
+		if (compression === 'zstd') return items;
+		const cursor =
+			compression === 'gzip'
+				? streamCursor(blob.stream().pipeThrough(new DecompressionStream('gzip')))
+				: blobCursor(blob);
+		for await (const item of walkTar(cursor)) items.push(item);
+		return items;
+	}
+
+	/** One file's bytes from a layer; gzipped layers are inflated up to where the file sits. */
+	async function readFile(layer: Layer, item: TarItem, limit = item.size): Promise<Uint8Array> {
+		const length = Math.min(item.size, limit);
+		if (layer.compression === 'none') {
+			return new Uint8Array(await layer.blob.slice(item.offset, item.offset + length).arrayBuffer());
+		}
+		const cursor = streamCursor(layer.blob.stream().pipeThrough(new DecompressionStream('gzip')));
+		try {
+			await cursor.skip(item.offset);
+			return await cursor.read(length);
+		} finally {
+			await cursor.cancel();
+		}
+	}
+
+	async function load(files: File[]): Promise<void> {
+		const file = files[0];
+		if (!file) return;
+		const id = ++loadId;
+		clearError();
+		closePreview();
+		$('image').hidden = true;
+		try {
+			let outer: Blob = file;
+			const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+			if (detectCompression(head) === 'gzip') {
+				status('Unpacking the compressed archive…');
+				outer = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+			} else if (detectCompression(head) === 'zstd') {
+				throw new Error(
+					'This archive is zstd-compressed, which browsers can’t unpack. Run “zstd -d” on it first.',
+				);
+			}
+			status('Reading the image…');
+			const entries = new Map<string, TarItem>();
+			for await (const item of walkTar(blobCursor(outer))) entries.set(item.name, item);
+			if (id !== loadId) return;
+			// Old archives store repeated layers as links to the first copy.
+			const resolve = (path: string): TarItem | undefined => {
+				let item = entries.get(path);
+				for (
+					let hops = 0;
+					item && (item.type === 'symlink' || item.type === 'hardlink') && hops < 8;
+					hops++
+				) {
+					const base = item.type === 'symlink' ? path.slice(0, path.lastIndexOf('/') + 1) : '';
+					const parts: string[] = [];
+					for (const part of (base + item.linkname).split('/')) {
+						if (part === '..') parts.pop();
+						else if (part && part !== '.') parts.push(part);
+					}
+					path = parts.join('/');
+					item = entries.get(path);
+				}
+				return item;
+			};
+			const slice = (path: string): Blob => {
+				const item = resolve(path);
+				if (!item) throw new Error(`The image refers to ${path}, which is not in the file.`);
+				return outer.slice(item.offset, item.offset + item.size);
+			};
+			const plan = await planImage(new Set(entries.keys()), (path) => slice(path).text());
+			const nextConfig = plan.config ? parseConfig(await slice(plan.config).text()) : undefined;
+			const commands = layerCommands(nextConfig, plan.layers.length);
+			const nextLayers: Layer[] = [];
+			for (const [index, path] of plan.layers.entries()) {
+				status(`Reading layer ${index + 1} of ${plan.layers.length}…`);
+				const blob = plan.kind === 'rootfs' ? outer : slice(path);
+				const compression = detectCompression(new Uint8Array(await blob.slice(0, 4).arrayBuffer()));
+				const items = plan.kind === 'rootfs' ? [...entries.values()] : await list(blob, compression);
+				if (id !== loadId) return;
+				nextLayers.push({ blob, compression, items, command: commands[index]!, stored: blob.size });
+			}
+			layers = nextLayers;
+			config = nextConfig;
+			analysis = analyzeLayers(layers.map((layer) => layer.items));
+			tree = buildTree(analysis.final);
+			open.clear();
+			status('');
+			render(file.name, plan.tags, plan.others, plan.kind);
+		} catch (err) {
+			if (id !== loadId) return;
+			status('');
+			showError(message(err));
+		}
+	}
+
+	// ---- Rendering -------------------------------------------------------------------------------
+
+	function render(fileName: string, tags: string[], others: string[], kind: string): void {
+		if (!analysis) return;
+		$('image').hidden = false;
+		setVal('name', tags.length ? tags.join(', ') : fileName);
+		const shipped = analysis.layers.reduce((sum, layer) => sum + layer.bytes, 0);
+		setVal(
+			'stats',
+			[
+				kind === 'rootfs' ? 'A plain filesystem archive (no image metadata)' : '',
+				plural(layers.length, 'layer'),
+				`${plural([...analysis.final.values()].filter((f) => f.item.type !== 'directory').length, 'file')} in the final filesystem`,
+				`${formatBytes(analysis.finalBytes)} used of ${formatBytes(shipped)} shipped`,
+				others.length ? `also in this file, not shown: ${others.join('; ')}` : '',
+			]
+				.filter(Boolean)
+				.join(' · '),
+		);
+		renderConfig();
+		renderFindings();
+		renderLayers();
+		const view = $<HTMLSelectElement>('view');
+		view.replaceChildren(
+			h('option', { value: 'tree' }, 'Final filesystem, by folder'),
+			h('option', { value: 'largest' }, 'Final filesystem, largest files first'),
+			h('option', { value: 'wasted' }, `Wasted space (${formatBytes(analysis.wastedBytes)})`),
+			...layers.map((layer, i) =>
+				h(
+					'option',
+					{ value: `layer:${i}` },
+					`Changes in layer ${i + 1}${layer.command ? `: ${layer.command.slice(0, 60)}` : ''}`,
+				),
+			),
+		);
+		setVal('filter', '');
+		renderFiles();
+	}
+
+	function renderConfig(): void {
+		const rows: [string, string][] = config
+			? [
+					['Platform', [config.os, config.architecture].filter(Boolean).join('/')],
+					[
+						'Built',
+						config.created
+							.replace('T', ' ')
+							.replace(/\.\d+Z$/, 'Z')
+							.replace('Z', ' UTC'),
+					],
+					['Runs as', config.user || 'root (no USER set)'],
+					['Starts with', [...config.entrypoint, ...config.cmd].join(' ')],
+					['Working folder', config.workdir],
+					['Ports', config.ports.join(', ')],
+					['Volumes', config.volumes.join(', ')],
+				]
+			: [['Config', 'None in this file']];
+		$('config').replaceChildren(
+			...rows.filter(([, v]) => v).flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]),
+		);
+		const secret = new Set(secretEnv(config?.env ?? []));
+		const pairs: [string, string][] = [
+			...(config?.env ?? []).map(([k, v]): [string, string] => [k, secret.has(k) ? maskValue(v) : v]),
+			...(config?.labels ?? []).map(([k, v]): [string, string] => [`label ${k}`, v]),
+		];
+		$('env-box').hidden = pairs.length === 0;
+		$('env').replaceChildren(
+			...pairs.flatMap(([k, v]) => [h('dt', 'mono text-xs', k), h('dd', null, v || '(empty)')]),
+		);
+	}
+
+	function renderFindings(): void {
+		if (!analysis) return;
+		const items: HTMLElement[] = [];
+		const finding = (title: string, detail: string, lines: string[] = []) =>
+			items.push(
+				h(
+					'li',
+					'flex flex-col gap-1',
+					h('p', null, h('span', 'font-semibold', title), ` ${detail}`),
+					lines.length
+						? h(
+								'ul',
+								'mono flex flex-col gap-0.5 text-xs break-all text-muted',
+								...lines.map((l) => h('li', null, l)),
+							)
+						: null,
+				),
+			);
+
+		const env = secretEnv(config?.env ?? []);
+		if (env.length) {
+			finding(
+				'Secrets in environment variables.',
+				'Anyone who can pull the image can read these values.',
+				env,
+			);
+		}
+		const inHistory = (config?.history ?? []).flatMap((step) =>
+			findSecrets(step.command, { kinds: SECRET_KINDS, repeats: false }).map(
+				(f) => `${f.label}: ${maskValue(f.value, f.kind)} in “${step.command.slice(0, 80)}”`,
+			),
+		);
+		if (inHistory.length) {
+			finding(
+				'Secrets in build commands.',
+				'Build arguments and commands are stored in the image’s history.',
+				[...new Set(inHistory)].slice(0, 10),
+			);
+		}
+		const risky: string[] = [];
+		const seen = new Set<string>();
+		layers.forEach((layer, index) => {
+			for (const item of layer.items) {
+				if (item.type !== 'file' || !item.size) continue;
+				const reason = sensitiveReason(item.name);
+				if (!reason || seen.has(item.name)) continue;
+				seen.add(item.name);
+				const kept = analysis!.final.get(item.name);
+				risky.push(
+					`/${item.name} — ${reason}, layer ${index + 1}${kept ? '' : ', deleted later but still inside the image'}`,
+				);
+			}
+		});
+		if (risky.length) {
+			finding(
+				'Files that often hold secrets.',
+				'Deleting a file in a later layer doesn’t remove it: it stays in the layer that added it. Choose that layer under Files to open it.',
+				risky.slice(0, 20),
+			);
+		}
+		const share = 1 - efficiency(analysis);
+		if (analysis.wastedBytes > 1024 * 1024 && share > 0.02) {
+			finding(
+				`${formatBytes(analysis.wastedBytes)} wasted (${(share * 100).toFixed(0)}% of the image).`,
+				'Files added in one layer and then replaced or removed in another still take up space. Combine those steps into one RUN, or use a multi-stage build.',
+				analysis.wasted
+					.slice(0, 5)
+					.map((w) => `/${w.path} — ${formatBytes(w.size)}, ${w.reason} in layer ${w.by + 1}`),
+			);
+		}
+		if (layers.some((layer) => layer.compression === 'zstd')) {
+			finding(
+				'Some layers are zstd-compressed.',
+				'Browsers can’t unpack those, so their files aren’t listed.',
+			);
+		}
+		$('findings').hidden = items.length === 0;
+		$('finding-list').replaceChildren(...items);
+	}
+
+	function renderLayers(): void {
+		if (!analysis) return;
+		const largest = Math.max(1, ...analysis.layers.map((l) => l.bytes));
+		$('layers').replaceChildren(
+			...layers.map((layer, i) => {
+				const stat = analysis!.layers[i]!;
+				const button = h(
+					'button',
+					{
+						type: 'button',
+						class: 'flex w-full flex-col gap-1 border-b border-line px-1 py-2 text-left hover:bg-surface-2',
+						'data-layer': i,
+					},
+					h(
+						'span',
+						'flex items-baseline justify-between gap-3',
+						h('span', 'font-semibold', `Layer ${i + 1}`),
+						h(
+							'span',
+							'shrink-0 text-xs tabular-nums text-muted',
+							`${formatBytes(stat.bytes)}${layer.compression === 'none' ? '' : ` (${formatBytes(layer.stored)} ${layer.compression})`}`,
+						),
+					),
+					layer.command ? h('span', 'mono line-clamp-3 text-xs break-all text-muted', layer.command) : null,
+					h(
+						'span',
+						'text-xs text-muted',
+						[
+							stat.added ? `${stat.added.toLocaleString()} added` : '',
+							stat.changed ? `${stat.changed.toLocaleString()} changed` : '',
+							stat.removed ? `${stat.removed.toLocaleString()} removed` : '',
+						]
+							.filter(Boolean)
+							.join(' · ') || 'no file changes',
+					),
+					h(
+						'span',
+						'h-1 overflow-hidden rounded-full bg-surface-2',
+						h('span', {
+							class: 'block h-full rounded-full bg-accent',
+							style: `width:${(stat.bytes / largest) * 100}%`,
+						}),
+					),
+				);
+				return h('li', null, button);
+			}),
+		);
+	}
+
+	function fileRow(options: {
+		path: string;
+		size: number;
+		note?: string;
+		chip?: string;
+		chipClass?: string;
+		layer?: number;
+		item?: TarItem;
+		depth?: number;
+		folder?: TreeNode;
+	}): HTMLElement {
+		const { path, size, note, chip, chipClass = '', layer, item, depth = 0, folder } = options;
+		const openable = folder || (item && item.type === 'file' && layer !== undefined);
+		const label = folder || depth ? path.slice(path.lastIndexOf('/') + 1) : `/${path}`;
+		const row = h(
+			openable ? 'button' : 'div',
+			{
+				class: `flex w-full items-baseline gap-2 border-b border-line py-1 pr-2 text-left ${openable ? 'hover:bg-surface-2' : ''}`,
+				style: `padding-left:${0.25 + depth * 1.1}rem`,
+				type: openable ? 'button' : undefined,
+				title: `/${path}`,
+			},
+			folder
+				? h('span', 'w-3 shrink-0 text-muted', open.has(folder.path) ? '▾' : '▸')
+				: depth
+					? h('span', 'w-3 shrink-0')
+					: null,
+			h('span', `mono min-w-0 break-all ${folder ? 'font-semibold' : ''}`, folder ? `${label}/` : label),
+			item?.type === 'symlink' ? h('span', 'mono shrink-0 text-xs text-muted', `→ ${item.linkname}`) : null,
+			chip ? h('span', `chip shrink-0 ${chipClass}`, chip) : null,
+			note ? h('span', 'shrink-0 text-xs text-muted', note) : null,
+			h(
+				'span',
+				'ml-auto shrink-0 tabular-nums text-muted',
+				folder || item?.type === 'file' || !item ? formatBytes(size) : '',
+			),
+		);
+		if (folder) row.dataset.folder = folder.path;
+		else if (openable) {
+			row.dataset.file = path;
+			row.dataset.layer = String(layer);
+		}
+		return h('li', null, row);
+	}
+
+	function treeRows(node: TreeNode, depth: number, out: HTMLElement[]): void {
+		for (const child of node.children) {
+			if (out.length > 5000) return;
+			if (child.folder) {
+				out.push(
+					fileRow({
+						path: child.path,
+						size: child.size,
+						note: plural(child.files, 'file'),
+						depth,
+						folder: child,
+					}),
+				);
+				if (open.has(child.path)) treeRows(child, depth + 1, out);
+			} else {
+				out.push(
+					fileRow({
+						path: child.path,
+						size: child.size,
+						layer: child.file!.layer,
+						item: child.file!.item,
+						note: `layer ${child.file!.layer + 1}`,
+						depth: depth || 0.001,
+					}),
+				);
+			}
+		}
+	}
+
+	function renderFiles(): void {
+		if (!analysis || !tree) return;
+		const view = val('view');
+		const query = val('filter').trim().toLowerCase();
+		const match = (path: string) => !query || `/${path}`.toLowerCase().includes(query);
+		const rows: HTMLElement[] = [];
+		let total = 0;
+		let note = '';
+		if (view === 'tree' && !query) {
+			treeRows(tree, 0, rows);
+			total = rows.length;
+			note =
+				'Folders show the total size of what is inside. Click a folder to open it, or a file to look at it.';
+		} else if (view === 'tree' || view === 'largest') {
+			const files = [...analysis.final.entries()]
+				.filter(([path, f]) => f.item.type !== 'directory' && match(path))
+				.sort((a, b) => b[1].item.size - a[1].item.size);
+			total = files.length;
+			for (const [path, f] of files.slice(0, SHOWN)) {
+				rows.push(
+					fileRow({ path, size: f.item.size, layer: f.layer, item: f.item, note: `layer ${f.layer + 1}` }),
+				);
+			}
+			note = `${plural(total, 'file')}${query ? ' match' : ''}, largest first.`;
+		} else if (view === 'wasted') {
+			const wasted = analysis.wasted.filter((w) => match(w.path));
+			total = wasted.length;
+			for (const w of wasted.slice(0, SHOWN)) {
+				const item = layers[w.layer]!.items.find((i) => i.name === w.path && i.type === 'file');
+				rows.push(
+					fileRow({
+						path: w.path,
+						size: w.size,
+						layer: w.layer,
+						item,
+						chip: w.reason,
+						chipClass: 'text-danger',
+						note: `added in layer ${w.layer + 1}, ${w.reason} in layer ${w.by + 1}`,
+					}),
+				);
+			}
+			note = total
+				? 'These files are shipped in the image but not used by the final filesystem. They can still be opened here.'
+				: 'Nothing is wasted: no layer replaces or removes files from another.';
+		} else {
+			const index = Number(view.split(':')[1]);
+			const layer = layers[index]!;
+			const changes = analysis.layers[index]!.changes.filter((c) => c.type !== 'directory' && match(c.path));
+			changes.sort((a, b) => b.size - a.size);
+			total = changes.length;
+			for (const change of changes.slice(0, SHOWN)) {
+				rows.push(
+					fileRow({
+						path: change.path,
+						size: change.size,
+						layer: change.kind === 'removed' ? undefined : index,
+						item: change.kind === 'removed' ? undefined : layer.items.find((i) => i.name === change.path),
+						chip: change.kind,
+						chipClass:
+							change.kind === 'removed' ? 'text-danger' : change.kind === 'added' ? 'text-success' : '',
+					}),
+				);
+			}
+			note =
+				layer.compression === 'zstd'
+					? 'This layer is zstd-compressed, which browsers can’t unpack.'
+					: `${layer.command ? `${layer.command.slice(0, 200)} — ` : ''}${plural(total, 'file')} ${query ? 'match' : 'changed'}.`;
+		}
+		if (total > rows.length)
+			note += ` Showing the first ${rows.length.toLocaleString()}; narrow it down with Find files.`;
+		setVal('files-note', note);
+		$('files').replaceChildren(...rows);
+	}
+
+	// ---- Preview ---------------------------------------------------------------------------------
+
+	function closePreview(): void {
+		previewed = undefined;
+		$('preview').hidden = true;
+	}
+
+	async function preview(layerIndex: number, path: string): Promise<void> {
+		const layer = layers[layerIndex];
+		const item = layer?.items.find((i) => i.name === path && i.type === 'file');
+		if (!layer || !item) return;
+		previewed = { layer: layerIndex, item };
+		const panel = $('preview');
+		panel.hidden = false;
+		setVal('preview-name', `/${item.name}`);
+		setVal(
+			'preview-info',
+			`${formatBytes(item.size)} · ${modeText(item)} · layer ${layerIndex + 1}${
+				item.mtime ? ` · ${new Date(item.mtime * 1000).toISOString().replace('T', ' ').slice(0, 16)} UTC` : ''
+			}`,
+		);
+		const text = $('preview-text');
+		text.hidden = true;
+		setVal(
+			'preview-note',
+			layer.compression === 'gzip' ? 'Unpacking the layer up to this file…' : 'Opening…',
+		);
+		panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		try {
+			const data = await readFile(layer, item, TEXT_LIMIT);
+			if (previewed?.item !== item) return;
+			if (data.subarray(0, 4096).includes(0)) {
+				setVal(
+					'preview-note',
+					'This isn’t text, so there is nothing to show. Download it to open it elsewhere.',
+				);
+				return;
+			}
+			text.textContent = new TextDecoder().decode(data);
+			text.hidden = false;
+			setVal('preview-note', item.size > TEXT_LIMIT ? `Showing the first ${formatBytes(TEXT_LIMIT)}.` : '');
+		} catch (err) {
+			if (previewed?.item === item) setVal('preview-note', message(err));
+		}
+	}
+
+	// ---- Events ----------------------------------------------------------------------------------
+
+	onFiles('drop', (files) => void load(files));
+	on('view', 'change', renderFiles);
+	on('filter', 'input', debounce(renderFiles, 150));
+	$('layers').addEventListener('click', (event) => {
+		const button = (event.target as HTMLElement).closest<HTMLElement>('[data-layer]');
+		if (!button) return;
+		$<HTMLSelectElement>('view').value = `layer:${button.dataset.layer}`;
+		setVal('filter', '');
+		renderFiles();
+		$('files').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+	});
+	$('files').addEventListener('click', (event) => {
+		const row = (event.target as HTMLElement).closest<HTMLElement>('[data-folder],[data-file]');
+		if (!row) return;
+		if (row.dataset.folder !== undefined) {
+			const path = row.dataset.folder;
+			if (open.has(path)) open.delete(path);
+			else open.add(path);
+			renderFiles();
+		} else void preview(Number(row.dataset.layer), row.dataset.file!);
+	});
+	on('preview-close', 'click', closePreview);
+	on('preview-download', 'click', async () => {
+		if (!previewed) return;
+		const { layer, item } = previewed;
+		if (item.size > DOWNLOAD_LIMIT)
+			return showError('That file is over 1 GB: too large to extract in a browser tab.');
+		try {
+			const data = await readFile(layers[layer]!, item);
+			download(
+				item.name.slice(item.name.lastIndexOf('/') + 1) || 'file',
+				new Blob([data as Uint8Array<ArrayBuffer>]),
+			);
+		} catch (err) {
+			showError(message(err));
+		}
+	});
+</script>

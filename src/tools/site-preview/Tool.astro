@@ -1,0 +1,443 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept=".zip,.html,.htm,application/zip,text/html"
+		label="Choose a .zip or an .html file"
+		hint="or drop it anywhere on this page"
+		samples={['sample-site.zip']}
+	>
+		<div class="flex flex-col items-center gap-2">
+			<button id="pick-folder" type="button" class="btn">
+				<Icon name="folder-open" class="size-4" /> Choose a website folder
+			</button>
+			<p class="text-xs text-muted">
+				Pick the folder that holds <code class="mono">index.html</code>, such as a build's{' '}
+				<code class="mono">dist</code> folder. It is read in place; nothing is uploaded.
+			</p>
+		</div>
+		<input
+			id="folder-input"
+			type="file"
+			class="sr-only"
+			tabindex="-1"
+			aria-hidden="true"
+			{...{ webkitdirectory: true }}
+		/>
+	</FileDrop>
+	<p id="status" class="text-sm text-muted" role="status" hidden></p>
+	<Notice />
+
+	<section id="site" class="tool-stack" hidden>
+		<div>
+			<p id="name" class="font-semibold break-all"></p>
+			<p id="stats" class="text-sm text-muted"></p>
+		</div>
+		<div class="tool-row items-end">
+			<Select id="page" label="Page" options={[]} class="min-w-48 flex-1" />
+			<Select
+				id="width"
+				label="Screen"
+				options={[
+					{ value: '', label: 'Full width' },
+					{ value: '390', label: 'Phone (390 px)' },
+					{ value: '768', label: 'Tablet (768 px)' },
+					{ value: '1280', label: 'Laptop (1280 px)' },
+				]}
+			/>
+			<Button id="reload" icon="refresh-cw">
+				Reload
+			</Button>
+			<Button id="check" variant="primary" icon="accessibility">
+				Check accessibility
+			</Button>
+		</div>
+		<Toggle id="internet" label="Let the site load things from the internet (fonts, scripts, APIs)" />
+
+		<div id="stage" class="stage card">
+			<div id="frame-holder" class="frame-holder"></div>
+		</div>
+		<p id="where" class="text-sm text-muted" role="status"></p>
+
+		<div id="problems" class="card flex flex-col gap-3 p-4" hidden>
+			<h2 class="flex items-center gap-2 text-sm font-semibold">
+				<Icon name="triangle-alert" class="size-4 text-danger" /> Problems on this page
+			</h2>
+			<ul id="problem-list" class="flex flex-col gap-1.5 text-sm"></ul>
+		</div>
+
+		<section id="audit" hidden>
+			<Panel title="Accessibility">
+				<Button slot="actions" id="copy-report" size="sm" variant="ghost" icon="clipboard-copy">
+					Copy report
+				</Button>
+				<p id="audit-summary" class="font-medium" role="status"></p>
+				<p id="audit-note" class="text-sm text-muted"></p>
+				<div id="issues" class="flex flex-col gap-2"></div>
+			</Panel>
+		</section>
+	</section>
+</div>
+
+<style>
+	.stage {
+		height: 34rem;
+		min-height: 12rem;
+		overflow: auto;
+		resize: vertical;
+		background: repeating-conic-gradient(var(--surface-2, #8881) 0% 25%, transparent 0% 50%) 50% / 16px 16px;
+	}
+	.frame-holder {
+		height: 100%;
+		margin-inline: auto;
+	}
+	.frame-holder :global(iframe) {
+		display: block;
+		width: 100%;
+		height: 100%;
+		border: 0;
+		background: #fff;
+	}
+</style>
+
+<script>
+	import { $, checked, clearError, copyText, h, on, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles } from '~/lib/files';
+	import { blobSource, canExtract, extract, readZip } from '~/lib/unzip';
+	import { buildPage, frameDocument, prepare, type Site } from './build';
+	import {
+		addProblem,
+		auditReport,
+		auditSummary,
+		IMPACT_TEXT,
+		isClutter,
+		isHtml,
+		listPages,
+		mimeOf,
+		resolveRef,
+		stripCommonRoot,
+		toIssues,
+		type AuditIssue,
+		type Problem,
+	} from './logic';
+
+	/** More than this and the browser would run short of memory holding the site. */
+	const MAX_BYTES = 500 * 1024 ** 2;
+	const MAX_FILES = 20_000;
+
+	let site: Site = new Map();
+	let current = '';
+	let problems: Problem[] = [];
+	let issues: AuditIssue[] = [];
+	/** The channel to the frame now on screen; messages from earlier frames are ignored. */
+	let port: MessagePort | undefined;
+	let auditing = false;
+
+	const status = (text: string) => {
+		$('status').textContent = text;
+		$('status').hidden = !text;
+	};
+	const where = (...content: (Node | string)[]) => $('where').replaceChildren(...content);
+
+	// ---- Opening a site -----------------------------------------------------------------------
+
+	async function fromZip(file: File): Promise<[string, Blob][]> {
+		const source = blobSource(file);
+		const archive = await readZip(source);
+		const items = archive.items.filter(
+			(item) => !item.directory && !isClutter(item.name.replace(/\\/g, '/')),
+		);
+		if (items.some((item) => item.encryption !== 'none'))
+			throw new Error('That zip is password-protected. Unzip it first, then choose the folder.');
+		const total = items.reduce((sum, item) => sum + item.size, 0);
+		if (total > MAX_BYTES || items.length > MAX_FILES) throw new Error(tooBig(total, items.length));
+		const files: [string, Blob][] = [];
+		for (const item of items) {
+			if (!canExtract(item)) continue;
+			const path = item.name.replace(/\\/g, '/').replace(/^\/+/, '');
+			files.push([
+				path,
+				new Blob([(await extract(source, item)) as Uint8Array<ArrayBuffer>], { type: mimeOf(path) }),
+			]);
+		}
+		return files;
+	}
+
+	const tooBig = (bytes: number, count: number) =>
+		`That site is too large to preview here (${formatBytes(bytes)} in ${count.toLocaleString()} files). Choose just its built output folder.`;
+
+	async function open(files: File[], label?: string): Promise<void> {
+		clearError();
+		status('Reading the site…');
+		try {
+			let entries: [string, Blob][];
+			let name = label ?? files[0]!.name;
+			const head = new Uint8Array(await files[0]!.slice(0, 2).arrayBuffer());
+			if (files.length === 1 && head[0] === 0x50 && head[1] === 0x4b) {
+				entries = await fromZip(files[0]!);
+				name = name.replace(/\.zip$/i, '');
+			} else {
+				const kept = files.filter((file) => !isClutter(file.webkitRelativePath || file.name));
+				const total = kept.reduce((sum, file) => sum + file.size, 0);
+				if (total > MAX_BYTES || kept.length > MAX_FILES) throw new Error(tooBig(total, kept.length));
+				entries = kept.map((file) => {
+					const path = file.webkitRelativePath || file.name;
+					// Browsers guess a file's type from the operating system; go by the extension, as a web server would.
+					return [path, new Blob([file], { type: mimeOf(path) })];
+				});
+				if (!label && files.length > 1) name = `${files.length} files`;
+			}
+			const stripped = stripCommonRoot(entries.map(([path]) => path));
+			const next: Site = new Map(entries.map(([, blob], index) => [stripped.paths[index]!, blob]));
+			const pages = listPages(next.keys());
+			if (!pages.length) {
+				throw new Error(
+					files.length === 1 && !label
+						? 'That file isn’t a web page or a zip of a website. Choose an .html file, a .zip, or a website folder.'
+						: 'No web pages (.html files) found there. Choose the folder that holds index.html.',
+				);
+			}
+			site = next;
+			const bytes = [...site.values()].reduce((sum, blob) => sum + blob.size, 0);
+			$('name').textContent =
+				label ?? (stripped.root && files.length === 1 ? `${name} (${stripped.root})` : name);
+			$('stats').textContent =
+				`${site.size.toLocaleString()} ${site.size === 1 ? 'file' : 'files'}, ${formatBytes(bytes)}, ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`;
+			$('page').replaceChildren(...pages.map((page) => h('option', { value: page }, page)));
+			$('site').hidden = false;
+			status('');
+			await show(pages[0]!);
+		} catch (error) {
+			status('');
+			showError(error instanceof Error ? error.message : 'Couldn’t read that site.');
+		}
+	}
+
+	// ---- Showing a page -----------------------------------------------------------------------
+
+	function renderProblems(): void {
+		$('problems').hidden = !problems.length;
+		$('problem-list').replaceChildren(
+			...problems.map((problem) => {
+				const label = { missing: 'Missing file', internet: 'Blocked', error: 'Script error' }[problem.kind];
+				return h(
+					'li',
+					'flex flex-wrap items-baseline gap-x-2',
+					h('span', 'chip shrink-0', label),
+					h('span', 'mono min-w-0 break-all', problem.text),
+					problem.count > 1 ? h('span', 'text-muted', `×${problem.count}`) : null,
+				);
+			}),
+		);
+	}
+
+	function follow(href: string): void {
+		const target = resolveRef(current, href, (path) => site.has(path), true);
+		if (target.kind === 'file' && isHtml(target.path)) void show(target.path, target.hash);
+		else if (target.kind === 'file') where(`That link goes to a file, not a page: ${target.path}`);
+		else if (target.kind === 'missing') {
+			addProblem(problems, 'missing', `${target.path} (a link on this page)`);
+			renderProblems();
+			where(`That link goes to a page this site doesn’t have: ${target.path}`);
+		} else if (target.kind === 'external') {
+			const link = /^https?:/i.test(target.url)
+				? h(
+						'a',
+						{ href: target.url, target: '_blank', rel: 'noopener noreferrer', class: 'underline break-all' },
+						target.url,
+					)
+				: h('span', 'break-all', target.url);
+			where('That link leaves the site, so the preview didn’t follow it: ', link);
+		}
+	}
+
+	async function show(page: string, hash = ''): Promise<void> {
+		current = page;
+		problems = [];
+		issues = [];
+		renderProblems();
+		$('audit').hidden = true;
+		$<HTMLSelectElement>('page').value = page;
+		where('Loading…');
+		port?.close();
+
+		const frame = h('iframe', {
+			sandbox: 'allow-scripts allow-forms allow-modals',
+			title: `Preview of ${page}`,
+		});
+		const loaded = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }));
+		frame.srcdoc = frameDocument(checked('internet'));
+		$('frame-holder').replaceChildren(frame);
+		await loaded;
+
+		const channel = new MessageChannel();
+		const mine = (port = channel.port1);
+		const waiting = new Map<number, (urls: string[]) => void>();
+		let nextId = 0;
+		mine.onmessage = ({ data }) => {
+			if (port !== mine || !data || typeof data !== 'object') return;
+			// Everything below comes from the previewed site's frame: treat it as untrusted text.
+			if (data.type === 'registered') {
+				waiting.get(data.id)?.(data.urls);
+				waiting.delete(data.id);
+			} else if (data.type === 'loaded') {
+				where(data.title ? `Showing ${page}: “${String(data.title)}”` : `Showing ${page}`);
+			} else if (data.type === 'navigate') {
+				follow(String(data.href));
+			} else if (data.type === 'missing') {
+				addProblem(problems, 'missing', String(data.path));
+				renderProblems();
+			} else if (data.type === 'blocked') {
+				addProblem(problems, 'internet', `${String(data.url)} (the internet switch above is off)`);
+				renderProblems();
+			} else if (data.type === 'error') {
+				addProblem(problems, 'error', String(data.text));
+				renderProblems();
+			} else if (data.type === 'form') {
+				where('The page tried to send a form. There is no server here to receive it.');
+			} else if (data.type === 'left') {
+				where(
+					'The page sent itself to another address, which the preview can’t follow. Press Reload to get it back.',
+				);
+			} else if (data.type === 'audited') {
+				renderAudit(data);
+			} else if (data.type === 'highlighted' && !data.found) {
+				where('That element is no longer on the page.');
+			}
+		};
+		frame.contentWindow!.postMessage({ type: 'tooli-preview' }, '*', [channel.port2]);
+
+		try {
+			const urls = await prepare(
+				site,
+				(files) =>
+					new Promise((resolve) => {
+						waiting.set(nextId, resolve);
+						mine.postMessage({ type: 'register', id: nextId++, files });
+					}),
+			);
+			const html = await buildPage(site, page, urls);
+			if (port === mine) mine.postMessage({ type: 'render', html, hash });
+		} catch (error) {
+			if (port === mine) showError(error instanceof Error ? error.message : 'Couldn’t show that page.');
+		}
+	}
+
+	// ---- Accessibility ------------------------------------------------------------------------
+
+	async function check(): Promise<void> {
+		if (!port || auditing) return;
+		auditing = true;
+		$('audit').hidden = false;
+		$('audit-summary').textContent = 'Checking…';
+		$('audit-note').textContent = '';
+		$('issues').replaceChildren();
+		$<HTMLButtonElement>('copy-report').hidden = true;
+		try {
+			const { default: source } = await import('axe-core/axe.min.js?raw');
+			port.postMessage({ type: 'audit', source });
+		} catch {
+			auditing = false;
+			$('audit-summary').textContent = 'Couldn’t load the accessibility checker.';
+		}
+	}
+
+	function renderAudit(data: { violations?: unknown; incomplete?: unknown; error?: unknown }): void {
+		auditing = false;
+		if (data.error || !Array.isArray(data.violations)) {
+			$('audit-summary').textContent = 'The check couldn’t run on this page.';
+			$('audit-note').textContent = data.error ? String(data.error) : '';
+			return;
+		}
+		issues = toIssues(data.violations);
+		const unsure = Number(data.incomplete) || 0;
+		$('audit-summary').textContent = auditSummary(issues);
+		$('audit-note').textContent =
+			`Checked ${current} as it looks right now, at this screen width. Automatic checks catch only some problems, so also try the page with a keyboard and a screen reader.` +
+			(unsure ? ` ${unsure} more ${unsure === 1 ? 'check needs' : 'checks need'} a person to judge.` : '');
+		$<HTMLButtonElement>('copy-report').hidden = !issues.length;
+		$('issues').replaceChildren(
+			...issues.map((issue) =>
+				h(
+					'details',
+					'card p-3',
+					h(
+						'summary',
+						'flex cursor-pointer flex-wrap items-baseline gap-x-2',
+						h('span', { class: 'chip shrink-0', title: IMPACT_TEXT[issue.impact] }, issue.impact),
+						h('span', 'font-medium', issue.help),
+						h(
+							'span',
+							'text-sm text-muted',
+							`${issue.nodes.length} ${issue.nodes.length === 1 ? 'element' : 'elements'}`,
+						),
+					),
+					h(
+						'p',
+						'mt-2 text-sm text-muted',
+						`${issue.description}${issue.description.endsWith('.') ? '' : '.'} `,
+						issue.wcag.length ? `WCAG ${issue.wcag.join(', ')}. ` : '',
+						/^https:/.test(issue.helpUrl)
+							? h(
+									'a',
+									{ href: issue.helpUrl, target: '_blank', rel: 'noopener noreferrer', class: 'underline' },
+									'How to fix it',
+								)
+							: null,
+					),
+					h(
+						'ul',
+						'mt-2 flex flex-col gap-3 text-sm',
+						...issue.nodes.map((node) => {
+							const button = h('button', { type: 'button', class: 'btn btn-sm shrink-0' }, 'Show on page');
+							button.addEventListener('click', () => {
+								$('stage').scrollIntoView({ block: 'nearest' });
+								port?.postMessage({ type: 'highlight', selector: node.target });
+							});
+							return h(
+								'li',
+								'flex flex-col gap-1',
+								h(
+									'div',
+									'flex items-start gap-2',
+									h('code', 'mono min-w-0 flex-1 break-all', node.html),
+									button,
+								),
+								...node.summary.split('\n').map((line) => h('p', 'text-muted', line)),
+							);
+						}),
+					),
+				),
+			),
+		);
+	}
+
+	// ---- Controls -----------------------------------------------------------------------------
+
+	onFiles('drop', (files) => void open(files));
+	on('pick-folder', 'click', () => $<HTMLInputElement>('folder-input').click());
+	on('folder-input', 'change', () => {
+		const input = $<HTMLInputElement>('folder-input');
+		const files = [...(input.files ?? [])];
+		input.value = '';
+		if (files.length) void open(files, files[0]!.webkitRelativePath.split('/')[0] || 'Website folder');
+	});
+	on('page', 'change', () => void show(val('page')));
+	on('reload', 'click', () => void show(current));
+	on('internet', 'change', () => void show(current));
+	on('width', 'change', () => {
+		$('frame-holder').style.width = val('width') ? `${val('width')}px` : '';
+	});
+	on('check', 'click', () => void check());
+	on('copy-report', 'click', () => void copyText(auditReport(current, issues), 'Report copied'));
+</script>

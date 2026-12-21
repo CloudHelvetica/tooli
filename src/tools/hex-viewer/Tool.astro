@@ -1,0 +1,869 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		label="Choose a file"
+		hint="or drop it anywhere on this page — any file, any size"
+		samples={['sample-program.elf']}
+	/>
+	<Notice />
+
+	<section id="viewer" class="tool-stack" hidden>
+		<div class="flex flex-wrap items-start justify-between gap-3">
+			<div class="min-w-0 flex-1">
+				<p id="name" class="font-semibold break-all"></p>
+				<p id="stats" class="text-sm text-muted"></p>
+			</div>
+			<div id="edit-actions" class="flex flex-wrap items-center gap-2" hidden>
+				<span id="edit-count" class="text-sm text-muted"></span>
+				<Button id="undo-edits" variant="ghost" icon="undo-2">
+					Undo all
+				</Button>
+				<Button id="save-edited" variant="primary" icon="download">
+					Download edited file
+				</Button>
+			</div>
+		</div>
+
+		<div class="tool-row">
+			<form id="goto-form" class="flex items-end gap-2">
+				<Input id="goto" label="Go to offset" placeholder="0x1F40 or 8000" mono class="w-40" />
+				<Button type="submit" icon="corner-down-right">
+					Go
+				</Button>
+			</form>
+			<form id="find-form" class="flex min-w-0 flex-1 flex-wrap items-end gap-2">
+				<Select
+					id="find-mode"
+					label="Find"
+					options={[
+						{ value: 'text', label: 'Text' },
+						{ value: 'hex', label: 'Hex bytes' },
+					]}
+				/>
+				<Input id="find" label="What to find" placeholder="password" mono class="min-w-40 flex-1" />
+				<Button id="find-prev" icon="arrow-up" aria-label="Find previous" />
+				<Button type="submit" id="find-next" icon="arrow-down">
+					Next
+				</Button>
+			</form>
+		</div>
+		<div class="tool-row">
+			<Toggle id="ignore-case" label="Ignore case" checked />
+			<Toggle id="edit" label="Edit bytes" />
+			<Select
+				id="order"
+				label="Byte order for values"
+				options={[
+					{ value: 'little', label: 'Little-endian (Intel, ARM)' },
+					{ value: 'big', label: 'Big-endian (network)' },
+				]}
+			/>
+		</div>
+		<p id="edit-hint" class="text-sm text-muted" hidden>
+			Editing is on: click a byte and type two hex digits to replace it. The file on your device is never
+			changed; you download an edited copy.
+		</p>
+		<p id="find-status" class="text-sm text-muted" role="status" hidden></p>
+
+		<div class="flex flex-col gap-1">
+			<canvas
+				id="map"
+				class="h-8 w-full cursor-pointer rounded-md border border-line bg-surface-2"
+				role="img"
+				aria-label="How random the bytes look across the file"
+			></canvas>
+			<p id="map-note" class="text-xs text-muted">
+				How random the bytes look across the file: taller and redder means compressed or encrypted, short and
+				blue means repetitive. Click to jump there.
+			</p>
+		</div>
+
+		<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+			<div
+				id="hex"
+				class="card mono relative h-[32rem] overflow-x-auto overflow-y-auto text-[13px] leading-[22px] outline-none focus-visible:outline-2"
+				tabindex="0"
+				role="application"
+				aria-label="Bytes of the file. Arrow keys move, Shift extends the selection."
+			>
+				<div id="rows" class="sticky top-0 left-0 w-max min-w-full px-3 py-1 select-none"></div>
+				<div id="spacer" aria-hidden="true"></div>
+			</div>
+			<div class="flex flex-col gap-4">
+				<Panel title="At the cursor">
+					<p id="cursor-info" class="mono text-xs text-muted"></p>
+					<dl id="inspector" class="kv"></dl>
+				</Panel>
+				<Panel title="Selection">
+					<p id="selection-info" class="text-sm text-muted">
+						Click a byte, then Shift-click or drag to select more.
+					</p>
+					<div class="flex flex-wrap gap-2">
+						<Button size="sm" data-copy-as="hex" icon="copy">
+							Hex
+						</Button>
+						<Button size="sm" data-copy-as="c" icon="copy">
+							C array
+						</Button>
+						<Button size="sm" data-copy-as="base64" icon="copy">
+							Base64
+						</Button>
+						<Button size="sm" data-copy-as="text" icon="copy">
+							Text
+						</Button>
+						<Button id="save-selection" size="sm" icon="download">
+							Save
+						</Button>
+					</div>
+				</Panel>
+			</div>
+		</div>
+
+		<div id="exe" hidden>
+			<Panel title="Program structure">
+				<div class="tool-split">
+					<dl id="exe-summary" class="kv content-start"></dl>
+					<div class="flex flex-col gap-3">
+						<ul id="exe-checks" class="flex flex-col gap-1.5 text-sm"></ul>
+						<div id="exe-libraries" class="text-sm"></div>
+					</div>
+				</div>
+				<ul id="exe-warnings" class="list-disc pl-5 text-sm text-danger" hidden></ul>
+				<p class="text-sm text-muted">The parts of the file. Click one to jump to it and select it.</p>
+				<div class="max-h-96 overflow-auto">
+					<table class="w-full text-left text-sm">
+						<thead class="sticky top-0 bg-surface text-xs text-muted">
+							<tr>
+								<th class="py-1 pr-3 font-semibold">Part</th>
+								<th class="py-1 pr-3 font-semibold">Offset</th>
+								<th class="py-1 pr-3 text-right font-semibold">Size</th>
+								<th class="py-1 font-semibold">Details</th>
+							</tr>
+						</thead>
+						<tbody id="exe-regions"></tbody>
+					</table>
+				</div>
+			</Panel>
+		</div>
+
+		<Panel title="Text inside the file">
+			<p class="text-sm text-muted">
+				Readable text hidden among the bytes: messages, file paths, web addresses, version numbers.
+			</p>
+			<div class="tool-row">
+				<Input
+					id="strings-min"
+					label="Shortest length"
+					type="number"
+					min="3"
+					max="64"
+					value="6"
+					class="w-32"
+				/>
+				<Button id="find-strings" icon="text-search">
+					Find text
+				</Button>
+				<Input
+					id="strings-filter"
+					label="Narrow down"
+					placeholder="http, .dll, error…"
+					class="min-w-40 flex-1"
+				/>
+			</div>
+			<p id="strings-note" class="text-sm text-muted" hidden></p>
+			<ul id="strings" class="mono max-h-96 overflow-auto text-xs" hidden></ul>
+		</Panel>
+	</section>
+</div>
+
+<script>
+	import {
+		$,
+		checked,
+		clearError,
+		copyText,
+		debounce,
+		download,
+		h,
+		on,
+		setVal,
+		showError,
+		val,
+	} from '~/lib/dom';
+	import { formatBytes, withSuffix } from '~/lib/file-utils';
+	import { onFiles } from '~/lib/files';
+	import { parseExecutable } from './executable';
+	import {
+		applyPatches,
+		asciiChar,
+		describeEntropy,
+		entropy,
+		findStrings,
+		formatOffset,
+		formatSelection,
+		hexByte,
+		indexOfBytes,
+		inspect,
+		lastIndexOfBytes,
+		parseOffset,
+		parsePattern,
+		patchedParts,
+		type FoundString,
+		type Patches,
+	} from './logic';
+
+	const ROW = 22;
+	/** Browsers cap how tall an element can be, so very long files scroll at a coarser scale. */
+	const MAX_SCROLL = 8_000_000;
+	const CHUNK = 4 * 1024 * 1024;
+	const COPY_LIMIT = 4 * 1024 * 1024;
+	const STRINGS_LIMIT = 256 * 1024 * 1024;
+	const SHOWN_STRINGS = 2000;
+
+	let file: File | undefined;
+	let size = 0;
+	let perRow = 16;
+	let topRow = 0;
+	let visibleRows = 20;
+	let cursor = 0;
+	let anchor = 0;
+	let dragging = false;
+	/** High nibble typed while editing, waiting for the low one. */
+	let pending: number | undefined;
+	let match: [number, number] | undefined;
+	let renderId = 0;
+	let loadId = 0;
+	let searchId = 0;
+	let expectedScroll = -1;
+	let mapValues: number[] = [];
+	let strings: FoundString[] = [];
+	const patches: Patches = new Map();
+
+	const hex = $('hex');
+	const rows = $('rows');
+	const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+	async function read(offset: number, length: number): Promise<Uint8Array> {
+		if (!file) return new Uint8Array();
+		const end = Math.min(size, offset + length);
+		if (end <= offset) return new Uint8Array();
+		const data = new Uint8Array(await file.slice(offset, end).arrayBuffer());
+		return applyPatches(data, offset, patches);
+	}
+
+	const totalRows = () => Math.ceil(size / perRow);
+	const maxTopRow = () => Math.max(0, totalRows() - visibleRows + 1);
+	const selection = (): [number, number] => [Math.min(anchor, cursor), Math.max(anchor, cursor)];
+
+	function layout(): void {
+		perRow = hex.clientWidth < 620 ? 8 : 16;
+		visibleRows = Math.max(4, Math.floor((hex.clientHeight - 8) / ROW));
+		const scroll = Math.min(maxTopRow() * ROW, MAX_SCROLL);
+		$('spacer').style.height = `${scroll}px`;
+		rows.style.height = `${hex.clientHeight}px`;
+		topRow = Math.min(topRow, maxTopRow());
+		syncScroll();
+	}
+
+	function syncScroll(): void {
+		const max = maxTopRow();
+		const scroll = Math.min(max * ROW, MAX_SCROLL);
+		expectedScroll = max ? Math.round((topRow / max) * scroll) : 0;
+		hex.scrollTop = expectedScroll;
+	}
+
+	function scrollToRow(row: number): void {
+		topRow = Math.max(0, Math.min(maxTopRow(), row));
+		syncScroll();
+		void render();
+	}
+
+	function reveal(offset: number): void {
+		const row = Math.floor(offset / perRow);
+		if (row < topRow) scrollToRow(row);
+		else if (row >= topRow + visibleRows - 1) scrollToRow(row - visibleRows + 2);
+		else void render();
+	}
+
+	function select(from: number, to = from, show = true): void {
+		anchor = Math.max(0, Math.min(size - 1, from));
+		cursor = Math.max(0, Math.min(size - 1, to));
+		pending = undefined;
+		if (show) reveal(cursor);
+		else void render();
+		void renderSide();
+	}
+
+	async function render(): Promise<void> {
+		if (!file) return;
+		const id = ++renderId;
+		const start = topRow * perRow;
+		const data = await read(start, visibleRows * perRow);
+		if (id !== renderId) return;
+		const [from, to] = selection();
+		const out: HTMLElement[] = [];
+		for (let r = 0; r * perRow < data.length; r++) {
+			const rowOffset = start + r * perRow;
+			const hexCells: HTMLElement[] = [];
+			const textCells: HTMLElement[] = [];
+			for (let c = 0; c < perRow; c++) {
+				const offset = rowOffset + c;
+				const index = r * perRow + c;
+				if (index >= data.length) {
+					hexCells.push(h('span', 'inline-block w-[3ch]', ' '));
+					continue;
+				}
+				const value = data[index]!;
+				const state =
+					offset === cursor
+						? 'bg-accent text-accent-fg'
+						: offset >= from && offset <= to && from !== to
+							? 'bg-accent-soft'
+							: match && offset >= match[0] && offset < match[1]
+								? 'bg-success-soft'
+								: '';
+				const changed = patches.has(offset) ? ' text-danger font-semibold' : '';
+				const dim = value === 0 && !changed && offset !== cursor ? ' text-muted' : '';
+				hexCells.push(
+					h(
+						'span',
+						{
+							class: `inline-block w-[3ch] cursor-pointer rounded-sm text-center ${state}${changed}${dim}${c === 8 ? ' ml-[1ch]' : ''}`,
+							'data-o': offset,
+						},
+						offset === cursor && pending !== undefined
+							? `${pending.toString(16).toUpperCase()}_`
+							: hexByte(value),
+					),
+				);
+				textCells.push(
+					h(
+						'span',
+						{ class: `inline-block w-[1ch] cursor-pointer ${state}${changed}${dim}`, 'data-o': offset },
+						asciiChar(value),
+					),
+				);
+			}
+			out.push(
+				h(
+					'div',
+					'flex gap-[2ch] whitespace-pre',
+					h('span', 'text-muted', formatOffset(rowOffset, size)),
+					h('span', null, ...hexCells),
+					h('span', 'border-l border-line pl-[1ch]', ...textCells),
+				),
+			);
+		}
+		rows.replaceChildren(...out);
+		drawMap();
+	}
+
+	async function renderSide(): Promise<void> {
+		if (!file) return;
+		const at = cursor;
+		const data = await read(at, 16);
+		if (at !== cursor) return;
+		setVal('cursor-info', `Offset 0x${at.toString(16).toUpperCase()} (${at.toLocaleString()})`);
+		$('inspector').replaceChildren(
+			...inspect(data, val('order') === 'little').flatMap((item) => [
+				h('dt', null, item.label),
+				h('dd', null, item.value),
+			]),
+		);
+		const [from, to] = selection();
+		const length = to - from + 1;
+		setVal(
+			'selection-info',
+			length > 1
+				? `${length.toLocaleString()} bytes (${formatBytes(length)}), 0x${from.toString(16).toUpperCase()} to 0x${to.toString(16).toUpperCase()}`
+				: 'One byte. Shift-click or drag to select more.',
+		);
+	}
+
+	// ---- The map of randomness -------------------------------------------------------------------
+
+	async function buildMap(id: number): Promise<void> {
+		mapValues = [];
+		const blocks = Math.min(512, Math.max(1, Math.ceil(size / 256)));
+		const blockSize = size / blocks;
+		for (let i = 0; i < blocks; i++) {
+			const start = Math.floor(i * blockSize);
+			const data = await read(start, Math.min(Math.ceil(blockSize), 16 * 1024));
+			if (id !== loadId) return;
+			mapValues.push(entropy(data));
+			if (i % 32 === 31) drawMap();
+		}
+		drawMap();
+		const mean = mapValues.reduce((sum, v) => sum + v, 0) / mapValues.length;
+		setVal(
+			'stats',
+			`${formatBytes(size)} (${size.toLocaleString()} bytes) · overall: ${describeEntropy(mean)} (${mean.toFixed(1)} of 8 bits per byte)`,
+		);
+	}
+
+	function drawMap(): void {
+		const canvas = $<HTMLCanvasElement>('map');
+		const ratio = window.devicePixelRatio || 1;
+		const width = Math.round(canvas.clientWidth * ratio);
+		const height = Math.round(canvas.clientHeight * ratio);
+		if (!width || !height) return;
+		if (canvas.width !== width || canvas.height !== height) {
+			canvas.width = width;
+			canvas.height = height;
+		}
+		const ctx = canvas.getContext('2d')!;
+		ctx.clearRect(0, 0, width, height);
+		const blocks = Math.min(512, Math.max(1, Math.ceil(size / 256)));
+		const step = width / blocks;
+		mapValues.forEach((bits, i) => {
+			const level = bits / 8;
+			ctx.fillStyle = `hsl(${Math.round(220 - 220 * level)} 70% 55%)`;
+			const bar = Math.max(2, level * height);
+			ctx.fillRect(i * step, height - bar, Math.max(1, step + 0.5), bar);
+		});
+		if (size) {
+			ctx.fillStyle = getComputedStyle(canvas).color;
+			ctx.fillRect(Math.min(width - 2, ((topRow * perRow) / size) * width), 0, 2 * ratio, height);
+		}
+	}
+
+	// ---- Program structure -----------------------------------------------------------------------
+
+	async function renderExecutable(id: number): Promise<void> {
+		$('exe').hidden = true;
+		const exe = await parseExecutable(read, size);
+		if (id !== loadId || !exe) return;
+		$('exe').hidden = false;
+		$('exe-summary').replaceChildren(
+			...exe.summary.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]),
+		);
+		$('exe-checks').replaceChildren(
+			...exe.checks.map((check) =>
+				h(
+					'li',
+					'flex items-baseline gap-2',
+					h(
+						'span',
+						`chip shrink-0 ${check.on === true ? 'text-success' : check.on === false ? 'text-danger' : ''}`,
+						check.on === true ? 'On' : check.on === false ? 'Off' : 'Unknown',
+					),
+					h('span', null, h('span', 'font-semibold', check.name), ` ${check.detail}`),
+				),
+			),
+		);
+		$('exe-libraries').replaceChildren(
+			...(exe.libraries.length
+				? [
+						h('p', 'mb-1 font-semibold', `Libraries it loads (${exe.libraries.length})`),
+						h('p', 'mono text-xs break-all text-muted', exe.libraries.join('  ·  ')),
+					]
+				: []),
+		);
+		$('exe-warnings').hidden = !exe.warnings.length;
+		$('exe-warnings').replaceChildren(...exe.warnings.map((w) => h('li', null, w)));
+		$('exe-regions').replaceChildren(
+			...exe.regions.map((region) => {
+				const inFile = region.size > 0 && region.offset < size;
+				const row = h(
+					'tr',
+					`border-t border-line align-baseline ${inFile ? 'cursor-pointer hover:bg-surface-2' : 'text-muted'}`,
+					h('td', 'mono py-1 pr-3 break-all', region.name),
+					h(
+						'td',
+						'mono py-1 pr-3 tabular-nums',
+						inFile ? `0x${region.offset.toString(16).toUpperCase()}` : '—',
+					),
+					h(
+						'td',
+						'py-1 pr-3 text-right whitespace-nowrap tabular-nums',
+						inFile ? formatBytes(region.size) : '—',
+					),
+					h('td', 'py-1 text-xs text-muted', region.detail),
+				);
+				if (inFile) {
+					row.tabIndex = 0;
+					const jump = () => {
+						select(region.offset, Math.min(size, region.offset + region.size) - 1, false);
+						scrollToRow(Math.floor(region.offset / perRow));
+						hex.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+					};
+					row.addEventListener('click', jump);
+					row.addEventListener('keydown', (event) => {
+						if (event.key === 'Enter') jump();
+					});
+				}
+				return row;
+			}),
+		);
+	}
+
+	// ---- Opening ---------------------------------------------------------------------------------
+
+	function open(files: File[]): void {
+		const picked = files[0];
+		if (!picked) return;
+		if (!picked.size) return showError('That file is empty: there are no bytes to show.');
+		clearError();
+		const id = ++loadId;
+		searchId++;
+		file = picked;
+		size = picked.size;
+		patches.clear();
+		topRow = cursor = anchor = 0;
+		match = pending = undefined;
+		strings = [];
+		$('viewer').hidden = false;
+		$('strings').hidden = $('strings-note').hidden = $('find-status').hidden = true;
+		setVal('name', picked.name);
+		setVal('stats', `${formatBytes(size)} (${size.toLocaleString()} bytes)`);
+		renderEdits();
+		layout();
+		void render();
+		void renderSide();
+		void buildMap(id);
+		void renderExecutable(id).catch(() => {});
+	}
+
+	// ---- Editing ---------------------------------------------------------------------------------
+
+	function renderEdits(): void {
+		$('edit-actions').hidden = patches.size === 0;
+		setVal('edit-count', `${patches.size.toLocaleString()} ${patches.size === 1 ? 'byte' : 'bytes'} changed`);
+	}
+
+	async function typeDigit(digit: number): Promise<void> {
+		if (pending === undefined) {
+			pending = digit;
+			void render();
+			return;
+		}
+		const value = (pending << 4) | digit;
+		const original = file ? new Uint8Array(await file.slice(cursor, cursor + 1).arrayBuffer())[0] : undefined;
+		if (original === value) patches.delete(cursor);
+		else patches.set(cursor, value);
+		renderEdits();
+		select(Math.min(size - 1, cursor + 1));
+	}
+
+	// ---- Searching -------------------------------------------------------------------------------
+
+	async function find(forward: boolean): Promise<void> {
+		if (!file) return;
+		let needle: Uint8Array;
+		try {
+			needle = parsePattern(val('find'), val('find-mode') as 'hex' | 'text');
+		} catch (err) {
+			return showError(message(err));
+		}
+		clearError();
+		const id = ++searchId;
+		const ignoreCase = val('find-mode') === 'text' && checked('ignore-case');
+		const status = $('find-status');
+		status.hidden = false;
+		const overlap = needle.length - 1;
+		const origin = match ? match[0] : cursor;
+		const found = (at: number, wrapped: boolean) => {
+			match = [at, at + needle.length];
+			anchor = at;
+			cursor = at;
+			pending = undefined;
+			scrollToRow(Math.max(0, Math.floor(at / perRow) - 3));
+			void renderSide();
+			status.textContent = `Found at 0x${at.toString(16).toUpperCase()}${wrapped ? (forward ? ' (wrapped round to the start)' : ' (wrapped round to the end)') : ''}.`;
+		};
+		// Two passes: from the cursor to the edge of the file, then the part before the cursor.
+		const passes: [number, number][] = forward
+			? [
+					[origin + 1, size],
+					[0, Math.min(size, origin + needle.length)],
+				]
+			: [
+					[0, Math.min(size, origin + needle.length - 1)],
+					[Math.max(0, origin + 1), size],
+				];
+		for (const [pass, [start, end]] of passes.entries()) {
+			if (forward) {
+				for (let at = start; at < end; at += CHUNK) {
+					status.textContent = `Searching… ${Math.round((at / size) * 100)}%`;
+					const data = await read(at, Math.min(CHUNK + overlap, end - at));
+					if (id !== searchId) return;
+					const index = indexOfBytes(data, needle, 0, ignoreCase);
+					if (index >= 0) return found(at + index, pass === 1);
+				}
+			} else {
+				for (let chunkEnd = end; chunkEnd > start; chunkEnd -= CHUNK) {
+					status.textContent = `Searching… ${Math.round((chunkEnd / size) * 100)}%`;
+					const from = Math.max(start, chunkEnd - CHUNK - overlap);
+					const data = await read(from, chunkEnd - from);
+					if (id !== searchId) return;
+					const index = lastIndexOfBytes(data, needle, data.length, ignoreCase);
+					if (index >= 0) return found(from + index, pass === 1);
+				}
+			}
+		}
+		match = undefined;
+		void render();
+		status.textContent = 'Not found anywhere in the file.';
+	}
+
+	// ---- Text strings ----------------------------------------------------------------------------
+
+	function renderStrings(): void {
+		const query = val('strings-filter').trim().toLowerCase();
+		const matching = query ? strings.filter((s) => s.text.toLowerCase().includes(query)) : strings;
+		const list = $('strings');
+		list.hidden = false;
+		list.replaceChildren(
+			...matching.slice(0, SHOWN_STRINGS).map((s) => {
+				const item = h(
+					'li',
+					'flex cursor-pointer gap-3 border-t border-line py-1 hover:bg-surface-2',
+					h('span', 'shrink-0 text-muted', `0x${s.offset.toString(16).toUpperCase().padStart(6, '0')}`),
+					h('span', 'break-all whitespace-pre-wrap', s.text),
+					s.encoding === 'UTF-16' ? h('span', 'chip ml-auto shrink-0 self-start', 'UTF-16') : null,
+				);
+				item.dataset.o = String(s.offset);
+				item.dataset.n = String(s.encoding === 'UTF-16' ? s.text.length * 2 : s.text.length);
+				return item;
+			}),
+		);
+		const note = $('strings-note');
+		note.hidden = false;
+		note.textContent = !strings.length
+			? 'No readable text of that length.'
+			: `${matching.length.toLocaleString()} ${matching.length === 1 ? 'piece' : 'pieces'} of text${
+					matching.length > SHOWN_STRINGS ? `, showing the first ${SHOWN_STRINGS.toLocaleString()}` : ''
+				}${size > STRINGS_LIMIT ? ` (from the first ${formatBytes(STRINGS_LIMIT)} of the file)` : ''}. Click one to jump to it.`;
+	}
+
+	async function scanStrings(): Promise<void> {
+		if (!file) return;
+		const id = loadId;
+		const min = Math.max(3, Math.min(64, Number(val('strings-min')) || 6));
+		const button = $<HTMLButtonElement>('find-strings');
+		const note = $('strings-note');
+		button.disabled = true;
+		note.hidden = false;
+		const found: FoundString[] = [];
+		const end = Math.min(size, STRINGS_LIMIT);
+		try {
+			for (let at = 0; at < end && found.length < 20000; at += CHUNK) {
+				note.textContent = `Reading… ${Math.round((at / end) * 100)}%`;
+				const data = await read(at, Math.min(CHUNK, end - at));
+				if (id !== loadId) return;
+				found.push(...findStrings(data, min, at));
+			}
+			strings = found;
+			renderStrings();
+		} finally {
+			button.disabled = false;
+		}
+	}
+
+	// ---- Events ----------------------------------------------------------------------------------
+
+	onFiles('drop', open);
+
+	hex.addEventListener('scroll', () => {
+		if (Math.abs(hex.scrollTop - expectedScroll) < 2) return;
+		const max = maxTopRow();
+		const scroll = Math.min(max * ROW, MAX_SCROLL);
+		topRow = scroll ? Math.round((hex.scrollTop / scroll) * max) : 0;
+		expectedScroll = hex.scrollTop;
+		void render();
+	});
+	hex.addEventListener(
+		'wheel',
+		(event) => {
+			if (!file || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+			const lines = event.deltaMode === 1 ? event.deltaY : event.deltaY / ROW;
+			const step = lines > 0 ? Math.max(1, Math.round(lines)) : Math.min(-1, Math.round(lines));
+			if ((step < 0 && topRow === 0) || (step > 0 && topRow >= maxTopRow())) return;
+			event.preventDefault();
+			scrollToRow(topRow + step);
+		},
+		{ passive: false },
+	);
+
+	const offsetAt = (target: EventTarget | null) => {
+		const cell = (target as HTMLElement | null)?.closest<HTMLElement>('[data-o]');
+		return cell ? Number(cell.dataset.o) : undefined;
+	};
+	rows.addEventListener('mousedown', (event) => {
+		const offset = offsetAt(event.target);
+		if (offset === undefined) return;
+		event.preventDefault();
+		hex.focus({ preventScroll: true });
+		dragging = true;
+		match = undefined;
+		select(event.shiftKey ? anchor : offset, offset, false);
+	});
+	rows.addEventListener('mousemove', (event) => {
+		if (!dragging) return;
+		const offset = offsetAt(event.target);
+		if (offset !== undefined && offset !== cursor) select(anchor, offset, false);
+	});
+	window.addEventListener('mouseup', () => (dragging = false));
+
+	hex.addEventListener('keydown', (event) => {
+		if (!file || event.metaKey || event.altKey) return;
+		const page = perRow * Math.max(1, visibleRows - 2);
+		const moves: Record<string, number> = {
+			ArrowLeft: -1,
+			ArrowRight: 1,
+			ArrowUp: -perRow,
+			ArrowDown: perRow,
+			PageUp: -page,
+			PageDown: page,
+		};
+		let target: number | undefined;
+		if (event.key in moves) target = cursor + moves[event.key]!;
+		else if (event.key === 'Home') target = event.ctrlKey ? 0 : cursor - (cursor % perRow);
+		else if (event.key === 'End') target = event.ctrlKey ? size - 1 : cursor - (cursor % perRow) + perRow - 1;
+		if (target !== undefined) {
+			event.preventDefault();
+			match = undefined;
+			select(event.shiftKey ? anchor : target, target);
+			return;
+		}
+		if (event.ctrlKey) return;
+		if (checked('edit') && /^[0-9a-fA-F]$/.test(event.key)) {
+			event.preventDefault();
+			void typeDigit(parseInt(event.key, 16));
+		} else if (event.key === 'Escape' && pending !== undefined) {
+			pending = undefined;
+			void render();
+		}
+	});
+
+	on('goto-form', 'submit', (event) => {
+		event.preventDefault();
+		try {
+			const offset = parseOffset(val('goto'));
+			if (offset >= size) throw new Error(`The file ends at 0x${(size - 1).toString(16).toUpperCase()}.`);
+			clearError();
+			match = undefined;
+			select(offset, offset, false);
+			scrollToRow(Math.max(0, Math.floor(offset / perRow) - 3));
+			hex.focus({ preventScroll: true });
+		} catch (err) {
+			showError(message(err));
+		}
+	});
+	on('find-form', 'submit', (event) => {
+		event.preventDefault();
+		void find(true);
+	});
+	on('find-prev', 'click', () => void find(false));
+	on('find-mode', 'change', () => {
+		$<HTMLInputElement>('find').placeholder = val('find-mode') === 'hex' ? '89 50 4E 47' : 'password';
+	});
+	on('order', 'change', () => void renderSide());
+	on('edit', 'change', () => {
+		$('edit-hint').hidden = !checked('edit');
+		if (checked('edit')) hex.focus({ preventScroll: true });
+	});
+	on('undo-edits', 'click', () => {
+		patches.clear();
+		pending = undefined;
+		renderEdits();
+		void render();
+		void renderSide();
+	});
+	on('save-edited', 'click', () => {
+		if (!file) return;
+		const current = file;
+		const parts = patchedParts(size, patches).map((part) =>
+			part instanceof Uint8Array ? (part as Uint8Array<ArrayBuffer>) : current.slice(part[0], part[1]),
+		);
+		download(withSuffix(current.name, '-edited'), new Blob(parts, { type: 'application/octet-stream' }));
+	});
+
+	async function selected(): Promise<Uint8Array | undefined> {
+		const [from, to] = selection();
+		if (to - from + 1 > COPY_LIMIT) {
+			showError(`That selection is over ${formatBytes(COPY_LIMIT)}: too much to copy. Use Save instead.`);
+			return undefined;
+		}
+		return read(from, to - from + 1);
+	}
+	for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-as]')) {
+		button.addEventListener('click', async () => {
+			const data = await selected();
+			if (data)
+				void copyText(formatSelection(data, button.dataset.copyAs as 'hex' | 'c' | 'base64' | 'text'));
+		});
+	}
+	on('save-selection', 'click', () => {
+		if (!file) return;
+		const [from, to] = selection();
+		const current = file;
+		const parts = patchedParts(size, patches).flatMap((part) => {
+			if (part instanceof Uint8Array) return [];
+			return part[1] > from && part[0] <= to ? [part] : [];
+		});
+		// Small selections carry edits; large ones are sliced straight from the file.
+		if (to - from + 1 <= COPY_LIMIT || !parts.length) {
+			void read(from, to - from + 1).then((data) =>
+				download(
+					withSuffix(current.name, `-0x${from.toString(16)}`),
+					new Blob([data as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }),
+				),
+			);
+		} else {
+			download(withSuffix(current.name, `-0x${from.toString(16)}`), current.slice(from, to + 1));
+		}
+	});
+
+	$('map').addEventListener('click', (event) => {
+		if (!file) return;
+		const canvas = event.currentTarget as HTMLCanvasElement;
+		const offset = Math.floor((event.offsetX / canvas.clientWidth) * size);
+		match = undefined;
+		select(offset, offset, false);
+		scrollToRow(Math.floor(offset / perRow));
+	});
+	$('map').addEventListener('mousemove', (event) => {
+		const canvas = event.currentTarget as HTMLCanvasElement;
+		const index = Math.floor((event.offsetX / canvas.clientWidth) * mapValues.length);
+		const bits = mapValues[index];
+		if (bits === undefined) return;
+		const offset = Math.floor((index / mapValues.length) * size);
+		canvas.title = `0x${offset.toString(16).toUpperCase()}: ${bits.toFixed(1)} bits per byte, ${describeEntropy(bits)}`;
+	});
+
+	on('find-strings', 'click', () => void scanStrings());
+	on(
+		'strings-filter',
+		'input',
+		debounce(() => strings.length && renderStrings(), 150),
+	);
+	$('strings').addEventListener('click', (event) => {
+		const item = (event.target as HTMLElement).closest<HTMLElement>('li');
+		if (!item) return;
+		const offset = Number(item.dataset.o);
+		match = [offset, offset + Number(item.dataset.n)];
+		select(offset, offset, false);
+		scrollToRow(Math.max(0, Math.floor(offset / perRow) - 3));
+		hex.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+	});
+
+	new ResizeObserver(() => {
+		if (!file) return;
+		const anchorOffset = topRow * perRow;
+		layout();
+		topRow = Math.min(maxTopRow(), Math.floor(anchorOffset / perRow));
+		syncScroll();
+		void render();
+	}).observe(hex);
+</script>
