@@ -1,0 +1,559 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+
+const choice =
+	'flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm font-semibold transition-colors hover:border-accent/50 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent';
+const qos = [
+	{ value: '0', label: 'QoS 0: at most once' },
+	{ value: '1', label: 'QoS 1: at least once' },
+	{ value: '2', label: 'QoS 2: exactly once' },
+];
+---
+
+<div class="tool-stack">
+	<fieldset class="flex flex-col gap-1.5">
+		<legend class="sr-only">Protocol</legend>
+		<div class="grid grid-cols-2 gap-2 sm:w-[28rem]">
+			<label class={choice}>
+				<input type="radio" name="mode" value="ws" checked class="accent-(--accent)" />
+				<Icon name="cable" class="size-4" /> WebSocket
+			</label>
+			<label class={choice}>
+				<input type="radio" name="mode" value="mqtt" class="accent-(--accent)" />
+				<Icon name="radio-tower" class="size-4" /> MQTT
+			</label>
+		</div>
+	</fieldset>
+
+	<form id="connect-form" class="tool-stack">
+		<div class="tool-row">
+			<Input
+				id="url"
+				label="Server address"
+				placeholder="wss://example.com/socket"
+				mono
+				class="min-w-64 flex-1"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+			/>
+			<div data-for="ws" class="min-w-40">
+				<Input id="protocols" label="Subprotocols (optional)" placeholder="graphql-ws" mono />
+			</div>
+			<Button id="connect" type="submit" variant="primary" icon="plug">
+				Connect
+			</Button>
+			<Button id="disconnect" icon="unplug" hidden>
+				Disconnect
+			</Button>
+		</div>
+		<div data-for="mqtt" class="tool-row" hidden>
+			<Input id="client-id" label="Client id" mono class="w-44" autocomplete="off" />
+			<Input id="username" label="Username (optional)" class="w-44" autocomplete="off" />
+			<Input id="password" label="Password (optional)" type="password" class="w-44" autocomplete="off" />
+			<Input id="keep-alive" label="Keep-alive (seconds)" type="number" min="0" max="65535" value="60" class="w-36" />
+			<Toggle id="clean" label="Fresh session" checked />
+		</div>
+		<p data-for="mqtt" class="text-xs text-muted" hidden>
+			Browsers reach MQTT brokers over WebSockets, so use the broker’s WebSocket port and path (often
+			<code class="mono">wss://host:8884/mqtt</code> or <code class="mono">ws://localhost:9001</code>), not port 1883.
+			Speaks MQTT 3.1.1.
+		</p>
+	</form>
+
+	<p id="state" class="flex items-center gap-2 text-sm text-muted" role="status">
+		<span id="state-dot" class="size-2 rounded-full bg-line"></span>
+		<span id="state-text">Not connected</span>
+	</p>
+	<Notice />
+
+	<div data-for="ws">
+		<Panel title="Send a message">
+			<textarea
+				id="message"
+				class="input mono min-h-24"
+				rows="3"
+				spellcheck="false"
+				aria-label="Message"
+				placeholder={'{"type": "ping"}'}></textarea>
+			<div class="tool-row">
+				<Select
+					id="encoding"
+					label="Send as"
+					options={[
+						{ value: 'text', label: 'Text' },
+						{ value: 'json', label: 'JSON (checked and minified)' },
+						{ value: 'hex', label: 'Binary, typed as hex' },
+						{ value: 'base64', label: 'Binary, typed as Base64' },
+					]}
+				/>
+				<Button id="send" variant="primary" icon="send" disabled>
+					Send
+				</Button>
+				<span class="pb-2 text-xs text-muted">Ctrl + Enter sends</span>
+			</div>
+		</Panel>
+	</div>
+
+	<div data-for="mqtt" class="tool-split" hidden>
+		<Panel title="Subscribe">
+			<form id="subscribe-form" class="tool-row">
+				<Input id="filter" label="Topic" placeholder="sensors/#" mono class="min-w-40 flex-1" />
+				<Select id="sub-qos" label="Delivery" options={qos} />
+				<Button id="subscribe" type="submit" icon="plus" disabled>
+					Subscribe
+				</Button>
+			</form>
+			<p class="text-xs text-muted">
+				<code class="mono">+</code> stands for one level and <code class="mono">#</code> for everything below.
+			</p>
+			<ul id="subscriptions" class="flex flex-wrap gap-2 text-sm"></ul>
+		</Panel>
+		<Panel title="Publish">
+			<form id="publish-form" class="flex flex-col gap-3">
+				<Input id="topic" label="Topic" placeholder="sensors/kitchen/temp" mono />
+				<textarea
+					id="payload"
+					class="input mono min-h-20"
+					rows="2"
+					spellcheck="false"
+					aria-label="Message"
+					placeholder="21.5"></textarea>
+				<div class="tool-row">
+					<Select id="pub-qos" label="Delivery" options={qos} />
+					<Toggle id="retain" label="Retain" />
+					<Button id="publish" type="submit" variant="primary" icon="send" disabled>
+						Publish
+					</Button>
+				</div>
+			</form>
+		</Panel>
+	</div>
+
+	<Panel title="Log">
+		<Fragment slot="actions">
+			<Button id="copy-log" size="sm" variant="ghost" icon="copy">
+				Copy
+			</Button>
+			<Button id="save-log" size="sm" variant="ghost" icon="download">
+				Save
+			</Button>
+			<Button id="clear-log" size="sm" variant="ghost" icon="trash-2">
+				Clear
+			</Button>
+		</Fragment>
+		<div class="tool-row">
+			<Input id="log-filter" label="Show only messages containing" placeholder="error" class="min-w-40 flex-1" />
+			<Toggle id="pretty" label="Format JSON" checked />
+			<Toggle id="follow" label="Follow new messages" checked />
+		</div>
+		<p id="log-count" class="text-xs text-muted"></p>
+		<ol id="log" class="mono max-h-[32rem] min-h-24 overflow-auto text-xs" aria-live="off"></ol>
+	</Panel>
+</div>
+
+<script>
+	import { $, checked, clearError, copyText, debounce, download, h, on, persist, setVal, showError, val } from '~/lib/dom';
+	import {
+		byteLength,
+		clock,
+		closeText,
+		encodeMessage,
+		exportLog,
+		parseProtocols,
+		showPayload,
+		urlProblem,
+		type Encoding,
+		type LogEntry,
+	} from './logic';
+	import {
+		connackProblem,
+		encodeConnect,
+		encodeDisconnect,
+		encodePingreq,
+		encodePuback,
+		encodePubcomp,
+		encodePublish,
+		encodePubrec,
+		encodePubrel,
+		encodeSubscribe,
+		encodeUnsubscribe,
+		filterProblem,
+		PacketReader,
+		randomClientId,
+		topicProblem,
+		type QoS,
+	} from './mqtt';
+
+	const MAX_ENTRIES = 5000;
+	const SHOWN = 1000;
+
+	let socket: WebSocket | undefined;
+	let mqttReady = false;
+	let reader = new PacketReader();
+	let nextId = 1;
+	let pingTimer: ReturnType<typeof setInterval> | undefined;
+	let received = 0;
+	let sent = 0;
+	const entries: LogEntry[] = [];
+	const subscriptions = new Map<string, QoS>();
+	/** SUBSCRIBE packets waiting for their SUBACK: packet id → topic filter. */
+	const pendingSubs = new Map<number, string>();
+
+	const mode = () => document.querySelector<HTMLInputElement>('input[name="mode"]:checked')!.value as 'ws' | 'mqtt';
+	const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+	const packetId = () => {
+		nextId = nextId >= 65535 ? 1 : nextId + 1;
+		return nextId;
+	};
+
+	// ---- Log -------------------------------------------------------------------------------------
+
+	function entryRow(entry: LogEntry): HTMLElement {
+		const marks = { in: '←', out: '→', note: '•', error: '!' };
+		const colours = { in: 'text-success', out: 'text-accent', note: 'text-muted', error: 'text-danger' };
+		return h(
+			'li',
+			'flex gap-2 border-b border-line py-1',
+			h('span', 'shrink-0 text-muted', clock(entry.time)),
+			h('span', `w-3 shrink-0 text-center font-semibold ${colours[entry.direction]}`, marks[entry.direction]),
+			h(
+				'span',
+				`min-w-0 flex-1 break-all whitespace-pre-wrap ${entry.direction === 'note' ? 'text-muted' : entry.direction === 'error' ? 'text-danger' : ''}`,
+				entry.topic !== undefined ? h('span', 'mr-2 font-semibold text-accent', entry.topic) : null,
+				entry.text,
+			),
+			entry.bytes !== undefined ? h('span', 'shrink-0 text-muted', `${entry.bytes.toLocaleString()} B`) : null,
+		);
+	}
+
+	const visible = (entry: LogEntry, query: string) =>
+		!query || entry.text.toLowerCase().includes(query) || (entry.topic?.toLowerCase().includes(query) ?? false);
+
+	function renderCount(): void {
+		setVal(
+			'log-count',
+			`${sent.toLocaleString()} sent · ${received.toLocaleString()} received${entries.length >= MAX_ENTRIES ? ` · keeping the latest ${MAX_ENTRIES.toLocaleString()} entries` : ''}`,
+		);
+	}
+
+	function renderLog(): void {
+		const query = val('log-filter').trim().toLowerCase();
+		const list = $('log');
+		list.replaceChildren(
+			...entries
+				.filter((e) => visible(e, query))
+				.slice(-SHOWN)
+				.map(entryRow),
+		);
+		if (checked('follow')) list.scrollTop = list.scrollHeight;
+		renderCount();
+	}
+
+	function log(direction: LogEntry['direction'], text: string, extra: Partial<LogEntry> = {}): void {
+		const entry: LogEntry = { time: new Date(), direction, text, ...extra };
+		entries.push(entry);
+		if (entries.length > MAX_ENTRIES) entries.splice(0, entries.length - MAX_ENTRIES);
+		const list = $('log');
+		if (visible(entry, val('log-filter').trim().toLowerCase())) {
+			list.append(entryRow(entry));
+			while (list.childElementCount > SHOWN) list.firstElementChild!.remove();
+			if (checked('follow')) list.scrollTop = list.scrollHeight;
+		}
+		renderCount();
+	}
+
+	function logMessage(direction: 'in' | 'out', data: string | Uint8Array, topic?: string, suffix = ''): void {
+		if (direction === 'in') received++;
+		else sent++;
+		const shown = showPayload(data, checked('pretty'));
+		log(direction, `${shown.kind === 'binary' ? `[binary] ${shown.text}` : shown.text}${suffix}`, {
+			topic,
+			bytes: byteLength(data),
+		});
+	}
+
+	// ---- Connection state ------------------------------------------------------------------------
+
+	function setState(state: 'off' | 'connecting' | 'on', text: string): void {
+		setVal('state-text', text);
+		$('state-dot').className = `size-2 rounded-full ${state === 'on' ? 'bg-success' : state === 'connecting' ? 'bg-accent animate-pulse' : 'bg-line'}`;
+		$('connect').hidden = state !== 'off';
+		$('disconnect').hidden = state === 'off';
+		const ready = state === 'on';
+		$<HTMLButtonElement>('send').disabled = !ready;
+		$<HTMLButtonElement>('subscribe').disabled = !ready;
+		$<HTMLButtonElement>('publish').disabled = !ready;
+		for (const id of ['url', 'protocols', 'client-id', 'username', 'password', 'keep-alive', 'clean']) {
+			$<HTMLInputElement>(id).disabled = state !== 'off';
+		}
+		for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="mode"]')) {
+			radio.disabled = state !== 'off';
+		}
+	}
+
+	function renderSubscriptions(): void {
+		$('subscriptions').replaceChildren(
+			...[...subscriptions].map(([filter, level]) => {
+				const remove = h('button', { type: 'button', class: 'text-muted hover:text-danger', 'aria-label': `Unsubscribe from ${filter}` }, '✕');
+				remove.addEventListener('click', () => {
+					if (socket && mqttReady) {
+						socket.send(encodeUnsubscribe(packetId(), [filter]) as Uint8Array<ArrayBuffer>);
+						log('note', `Unsubscribed from ${filter}`);
+					}
+					subscriptions.delete(filter);
+					renderSubscriptions();
+				});
+				return h('li', 'chip', h('span', 'mono', filter), h('span', 'text-muted', `QoS ${level}`), remove);
+			}),
+		);
+	}
+
+	function connect(): void {
+		clearError();
+		const url = val('url').trim();
+		const problem = urlProblem(url, location.protocol);
+		if (problem) return showError(problem);
+		const isMqtt = mode() === 'mqtt';
+		let ws: WebSocket;
+		try {
+			const protocols = isMqtt ? ['mqtt'] : parseProtocols(val('protocols'));
+			if (isMqtt) {
+				// Validate before opening the socket, so mistakes don't cost a round trip.
+				encodeConnect({
+					clientId: val('client-id').trim(),
+					username: val('username'),
+					password: val('password'),
+					keepAlive: Number(val('keep-alive')) || 0,
+					clean: checked('clean'),
+				});
+			}
+			ws = new WebSocket(url, protocols);
+		} catch (err) {
+			return showError(message(err));
+		}
+		ws.binaryType = 'arraybuffer';
+		socket = ws;
+		mqttReady = false;
+		reader = new PacketReader();
+		setState('connecting', `Connecting to ${url}…`);
+		log('note', `Connecting to ${url}`);
+
+		ws.addEventListener('open', () => {
+			if (socket !== ws) return;
+			if (!isMqtt) {
+				setState('on', `Connected to ${url}${ws.protocol ? ` (subprotocol ${ws.protocol})` : ''}`);
+				log('note', `Connected${ws.protocol ? `, subprotocol ${ws.protocol}` : ''}`);
+				return;
+			}
+			setState('connecting', 'Connected to the server; signing in to the broker…');
+			ws.send(
+				encodeConnect({
+					clientId: val('client-id').trim(),
+					username: val('username'),
+					password: val('password'),
+					keepAlive: Number(val('keep-alive')) || 0,
+					clean: checked('clean'),
+				}) as Uint8Array<ArrayBuffer>,
+			);
+		});
+		ws.addEventListener('message', (event) => {
+			if (socket !== ws) return;
+			if (!isMqtt) {
+				logMessage('in', typeof event.data === 'string' ? event.data : new Uint8Array(event.data as ArrayBuffer));
+				return;
+			}
+			if (typeof event.data === 'string') return log('error', 'The server sent text, which isn’t MQTT.');
+			try {
+				for (const packet of reader.push(new Uint8Array(event.data as ArrayBuffer))) handlePacket(ws, packet);
+			} catch (err) {
+				log('error', message(err));
+				ws.close();
+			}
+		});
+		ws.addEventListener('error', () => {
+			if (socket !== ws) return;
+			log('error', 'The connection failed. Browsers don’t say why: check the address, that the server is running and, for wss://, its certificate.');
+		});
+		ws.addEventListener('close', (event) => {
+			if (socket !== ws) return;
+			socket = undefined;
+			mqttReady = false;
+			clearInterval(pingTimer);
+			pendingSubs.clear();
+			setState('off', 'Not connected');
+			log('note', `Disconnected. ${closeText(event.code, event.reason)}`);
+		});
+	}
+
+	function handlePacket(ws: WebSocket, packet: ReturnType<PacketReader['push']>[number]): void {
+		const send = (bytes: Uint8Array) => ws.send(bytes as Uint8Array<ArrayBuffer>);
+		switch (packet.type) {
+			case 'connack': {
+				const problem = connackProblem(packet.code);
+				if (problem) {
+					log('error', problem);
+					showError(problem);
+					ws.close();
+					return;
+				}
+				mqttReady = true;
+				setState('on', `Connected to the broker at ${val('url').trim()}`);
+				log('note', `Signed in to the broker${packet.sessionPresent ? ', resuming a saved session' : ''}`);
+				const keepAlive = Number(val('keep-alive')) || 0;
+				if (keepAlive > 0) pingTimer = setInterval(() => send(encodePingreq()), keepAlive * 750);
+				// Subscriptions listed from an earlier connection are asked for again.
+				for (const [filter, level] of subscriptions) {
+					const id = packetId();
+					pendingSubs.set(id, filter);
+					send(encodeSubscribe(id, [{ filter, qos: level }]));
+				}
+				break;
+			}
+			case 'publish':
+				logMessage('in', packet.payload, packet.topic, packet.retain ? '  (retained)' : packet.dup ? '  (resent)' : '');
+				if (packet.qos === 1 && packet.id) send(encodePuback(packet.id));
+				else if (packet.qos === 2 && packet.id) send(encodePubrec(packet.id));
+				break;
+			case 'pubrel':
+				send(encodePubcomp(packet.id));
+				break;
+			case 'pubrec':
+				send(encodePubrel(packet.id));
+				break;
+			case 'suback': {
+				const filter = pendingSubs.get(packet.id);
+				pendingSubs.delete(packet.id);
+				if (!filter) break;
+				const granted = packet.granted[0];
+				if (granted === undefined || granted === 0x80) {
+					subscriptions.delete(filter);
+					renderSubscriptions();
+					log('error', `The broker refused the subscription to ${filter}.`);
+				} else log('note', `Subscribed to ${filter} (QoS ${granted})`);
+				break;
+			}
+			case 'puback':
+			case 'pubcomp':
+				log('note', `The broker confirmed message ${packet.id}`);
+				break;
+			default:
+				break;
+		}
+	}
+
+	function disconnect(): void {
+		if (!socket) return;
+		if (mqttReady) {
+			try {
+				socket.send(encodeDisconnect() as Uint8Array<ArrayBuffer>);
+			} catch {
+				/* closing anyway */
+			}
+		}
+		socket.close(1000);
+	}
+
+	// ---- Events ----------------------------------------------------------------------------------
+
+	function showMode(): void {
+		const current = mode();
+		for (const el of document.querySelectorAll<HTMLElement>('[data-for]')) el.hidden = el.dataset.for !== current;
+		$<HTMLInputElement>('url').placeholder = current === 'mqtt' ? 'wss://broker.example.com:8884/mqtt' : 'wss://example.com/socket';
+		try {
+			localStorage.setItem('tooli:state:websocket-client:mode', current);
+		} catch {
+			/* storage disabled */
+		}
+	}
+
+	persist('websocket-client', ['url', 'protocols', 'client-id', 'username', 'keep-alive', 'encoding', 'filter', 'topic', 'pretty']);
+	try {
+		const saved = localStorage.getItem('tooli:state:websocket-client:mode');
+		const radio = document.querySelector<HTMLInputElement>(`input[name="mode"][value="${saved === 'mqtt' ? 'mqtt' : 'ws'}"]`);
+		if (radio) radio.checked = true;
+	} catch {
+		/* storage disabled */
+	}
+	if (!val('client-id')) setVal('client-id', randomClientId());
+	showMode();
+	setState('off', 'Not connected');
+	renderLog();
+
+	for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="mode"]')) {
+		radio.addEventListener('change', showMode);
+	}
+	on('connect-form', 'submit', (event) => {
+		event.preventDefault();
+		if (!socket) connect();
+	});
+	on('disconnect', 'click', disconnect);
+
+	const sendMessage = () => {
+		if (!socket || socket.readyState !== WebSocket.OPEN) return;
+		try {
+			const data = encodeMessage(val('message'), val('encoding') as Encoding);
+			socket.send(data as string | Uint8Array<ArrayBuffer>);
+			clearError();
+			logMessage('out', data);
+		} catch (err) {
+			showError(message(err));
+		}
+	};
+	on('send', 'click', sendMessage);
+	on('message', 'keydown', (event) => {
+		if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+			event.preventDefault();
+			sendMessage();
+		}
+	});
+
+	on('subscribe-form', 'submit', (event) => {
+		event.preventDefault();
+		if (!socket || !mqttReady) return;
+		const filter = val('filter').trim();
+		const problem = filterProblem(filter);
+		if (problem) return showError(problem);
+		clearError();
+		const level = Number(val('sub-qos')) as QoS;
+		const id = packetId();
+		pendingSubs.set(id, filter);
+		subscriptions.set(filter, level);
+		renderSubscriptions();
+		socket.send(encodeSubscribe(id, [{ filter, qos: level }]) as Uint8Array<ArrayBuffer>);
+	});
+	on('publish-form', 'submit', (event) => {
+		event.preventDefault();
+		if (!socket || !mqttReady) return;
+		const topic = val('topic').trim();
+		const problem = topicProblem(topic);
+		if (problem) return showError(problem);
+		clearError();
+		const level = Number(val('pub-qos')) as QoS;
+		const payload = new TextEncoder().encode(val('payload'));
+		const id = level ? packetId() : undefined;
+		try {
+			socket.send(encodePublish({ topic, payload, qos: level, retain: checked('retain'), id }) as Uint8Array<ArrayBuffer>);
+			logMessage('out', payload, topic, `${checked('retain') ? '  (retained)' : ''}${id ? `  (message ${id})` : ''}`);
+		} catch (err) {
+			showError(message(err));
+		}
+	});
+
+	on('log-filter', 'input', debounce(renderLog, 150));
+	on('pretty', 'change', () => log('note', `New messages will ${checked('pretty') ? '' : 'not '}be formatted as JSON.`));
+	on('clear-log', 'click', () => {
+		entries.length = 0;
+		sent = received = 0;
+		renderLog();
+	});
+	on('copy-log', 'click', () => void copyText(exportLog(entries)));
+	on('save-log', 'click', () => download(`${mode() === 'mqtt' ? 'mqtt' : 'websocket'}-log.txt`, exportLog(entries)));
+	window.addEventListener('pagehide', disconnect);
+</script>
