@@ -215,6 +215,24 @@ describe('blankHeifMetadata', () => {
 		expect(trailing.bytes).toEqual(file);
 	});
 
+	it('refuses files whose metadata it cannot reach, instead of calling them clean', () => {
+		const movie = new TextEncoder().encode('....udta secret');
+		expect(() => blankHeifMetadata(concatBytes([REAL_HEIC, box('moov', movie)]))).toThrow(/animation/);
+
+		const file = buildHeif({
+			idat: true,
+			items: [
+				{ id: 1, type: 'hvc1' },
+				{ id: 2, type: 'Exif', data: concatBytes([u32(0), gpsTiff]) },
+			],
+		});
+		// In the item location box, change item 2 from construction method 1 (idat) to 2 (another item).
+		const iloc = new TextDecoder('latin1').decode(file).indexOf('iloc');
+		const at = new TextDecoder('latin1').decode(file).indexOf('\0\x02\0\x01', iloc + 12);
+		file[at + 3] = 2;
+		expect(() => blankHeifMetadata(file)).toThrow(/can't remove/);
+	});
+
 	it('refuses a file that is cut short', () => {
 		expect(() => blankHeifMetadata(REAL_HEIC.subarray(0, REAL_HEIC.length - 20))).toThrow(/damaged/);
 	});

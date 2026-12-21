@@ -81,21 +81,8 @@ export interface Table {
 	changes: Changes;
 }
 
-const PLACEHOLDERS = new Set([
-	'n/a',
-	'#n/a',
-	'na',
-	'n.a.',
-	'null',
-	'nil',
-	'none',
-	'nan',
-	'undefined',
-	'-',
-	'–',
-	'—',
-	'?',
-]);
+// Not “NA” or “None”: those are also Namibia's country code and an ordinary answer.
+const PLACEHOLDERS = new Set(['n/a', '#n/a', 'n.a.', 'null', 'nil', 'nan', 'undefined', '-', '–', '—', '?']);
 // Zero-width characters, direction marks, soft hyphens and control characters. Zero-width joiners
 // stay: emoji and several scripts need them.
 const INVISIBLE = /[\u200b\u200e\u200f\u202a-\u202e\u2060\ufeff\u00ad]|[^\P{Cc}\t\r\n]/gu;

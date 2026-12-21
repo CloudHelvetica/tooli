@@ -43,6 +43,8 @@ export interface HeifMetadata {
 	kind: 'exif' | 'xmp';
 	/** Byte ranges in the file, `end` not included. More than one if the item is split up. */
 	ranges: { start: number; end: number }[];
+	/** Set when the item has data, but stored in a way (`construction_method`) we don't read. */
+	unreachable?: true;
 }
 
 const HEVC_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs']);
@@ -375,7 +377,11 @@ export function readHeif(bytes: Uint8Array): HeifInfo {
 	const isXmp = (i: (typeof items)[number]) => i.type === 'mime' && /rdf\+xml/i.test(i.contentType);
 	const metadata: HeifMetadata[] = items
 		.filter((i) => i.type === 'Exif' || isXmp(i))
-		.map((i) => ({ kind: i.type === 'Exif' ? 'exif' : 'xmp', ranges: itemRanges(i.id) }));
+		.map((i) => {
+			const ranges = itemRanges(i.id);
+			const unreachable = !ranges.length && !!locations.get(i.id)?.extents.length;
+			return { kind: i.type === 'Exif' ? 'exif' : 'xmp', ranges, ...(unreachable && { unreachable }) };
+		});
 	const profile = props.some(
 		(p) => p.type === 'colr' && p.end - p.start >= 4 && /^(prof|rICC)$/.test(fourcc(bytes, p.start)),
 	);
@@ -417,7 +423,9 @@ export function blankHeifMetadata(bytes: Uint8Array): {
 	const info = readHeif(bytes);
 	const out = bytes.slice();
 	const removed: { label: string; size: number }[] = [];
-	for (const { kind, ranges } of info.metadata) {
+	for (const { kind, ranges, unreachable } of info.metadata) {
+		// Better no file than one that only looks clean.
+		if (unreachable) throw new Error("This image stores its metadata in a way Tooli can't remove.");
 		const size = ranges.reduce((sum, r) => sum + r.end - r.start, 0);
 		if (!size) continue;
 		for (const { start, end } of ranges) out.fill(kind === 'xmp' ? 0x20 : 0, start, end);
@@ -427,6 +435,10 @@ export function blankHeifMetadata(bytes: Uint8Array): {
 		removed.push({ label: kind === 'xmp' ? 'XMP' : 'EXIF', size });
 	}
 	const top = boxes(bytes, 0, bytes.length);
+	// Animations keep a second set of metadata in their track list.
+	const movie = top.find((box) => box.type === 'moov');
+	if (movie && hasBox(bytes, movie, ['udta', 'meta']))
+		throw new Error("This is an animation with metadata in its video track, which Tooli can't remove.");
 	let end = top.at(-1)?.end ?? 0;
 	if (end + 8 <= bytes.length && /^(mdat|meta|moov|free|skip)$/.test(fourcc(bytes, end + 4)))
 		throw invalid('it is cut short');
@@ -444,6 +456,12 @@ export function blankHeifMetadata(bytes: Uint8Array): {
 		}
 	}
 	return { bytes: out.subarray(0, end), info, removed };
+}
+
+/** Whether the bytes of a box mention any of these box types, at any depth. */
+function hasBox(bytes: Uint8Array, { start, end }: Box, types: string[]): boolean {
+	for (let i = start; i + 4 <= end; i++) if (types.includes(fourcc(bytes, i))) return true;
+	return false;
 }
 
 /** Where a top-level box's size field is: right after the box before it. */

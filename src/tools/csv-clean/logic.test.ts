@@ -80,6 +80,10 @@ describe('cleanTable', () => {
 		expect(changes).toMatchObject({ cells: 2, placeholders: 2 });
 	});
 
+	it('keeps answers that only look like placeholders', () => {
+		expect(clean('country,allergies\nNA,None', { placeholders: true }).rows).toEqual([['NA', 'None']]);
+	});
+
 	it('names columns and pads uneven rows', () => {
 		const { header, rows, changes } = clean('First Name,,First Name\n1,2\n1,2,3,4');
 		expect(header).toEqual(['First Name', 'column_2', 'First Name_2', 'column_4']);

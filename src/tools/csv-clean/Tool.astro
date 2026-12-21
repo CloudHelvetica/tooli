@@ -232,6 +232,7 @@ const delimiters = Object.entries(DELIMITERS).map(([value, { label }]) => ({ val
 
 	// ----- Opening -----
 
+	let opening = 0;
 	async function openFiles(files: File[]): Promise<void> {
 		clearError();
 		const isSchema = (file: File) => /\.json$/i.test(file.name) || file.type === 'application/json';
@@ -247,6 +248,7 @@ const delimiters = Object.entries(DELIMITERS).map(([value, { label }]) => ({ val
 			showError(`${file.name} is empty.`);
 			return;
 		}
+		const run = ++opening;
 		if (client.busy) client.stop('Another file was opened.');
 		fileOpen = false;
 		$('editor').hidden = true;
@@ -255,6 +257,7 @@ const delimiters = Object.entries(DELIMITERS).map(([value, { label }]) => ({ val
 		try {
 			await client.call({ type: 'open', file });
 		} catch (err) {
+			if (run !== opening) return;
 			$('working').hidden = true;
 			fail(err);
 			return;
@@ -273,6 +276,7 @@ const delimiters = Object.entries(DELIMITERS).map(([value, { label }]) => ({ val
 		renderSplits();
 		renderSchema();
 		await update();
+		if (run !== opening) return;
 		if (result) setVal('out-delimiter', (result as Result).delimiter);
 		$('working').hidden = true;
 		$('editor').hidden = false;
@@ -348,22 +352,26 @@ const delimiters = Object.entries(DELIMITERS).map(([value, { label }]) => ({ val
 			return;
 		}
 		running = true;
+		let retry = false;
 		const slow = setTimeout(() => setVal('result-title', 'Working…'), 300);
 		try {
 			do {
 				again = false;
 				const next = await client.call<Result>({ type: 'run', settings: settings() });
 				if (again) continue;
-				if (result && followNames(result, next)) {
+				const previous = result;
+				result = next;
+				if (previous && followNames(previous, next)) {
 					again = true;
-					renderSplits();
 					renderSchema();
 				}
-				result = next;
+				if (previous?.columns.join('\n') !== next.columns.join('\n')) renderSplits();
 			} while (again);
 			clearError();
 		} catch (err) {
 			result = undefined;
+			retry = again;
+			if (retry) return;
 			fail(err);
 			$('preview-head').replaceChildren();
 			$('preview-body').replaceChildren();
@@ -374,10 +382,12 @@ const delimiters = Object.entries(DELIMITERS).map(([value, { label }]) => ({ val
 			return;
 		} finally {
 			running = false;
+			// Something was changed while this run was failing: that may have fixed it.
+			if (retry) void update();
 			clearTimeout(slow);
 		}
 		render(result!);
-		await renderRows();
+		await renderRows().catch(fail);
 	}
 	const updateSoon = debounce(() => void update(), 250);
 
