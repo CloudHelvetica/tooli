@@ -162,3 +162,27 @@ export function download(filename: string, content: string | Blob, mime = 'text/
 	a.click();
 	setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+/**
+ * Build an element: `h('td', 'mono text-muted', text)`. The second argument is a class string or
+ * an object of properties and attributes; the rest are children. Strings become text nodes, so
+ * user input is never parsed as HTML.
+ */
+export function h<K extends keyof HTMLElementTagNameMap>(
+	tag: K,
+	props?: string | Record<string, string | number | boolean | undefined> | null,
+	...children: (Node | string | null | undefined | false)[]
+): HTMLElementTagNameMap[K] {
+	const el = document.createElement(tag);
+	if (typeof props === 'string') el.className = props;
+	else if (props) {
+		for (const [key, value] of Object.entries(props)) {
+			if (value === undefined || value === false) continue;
+			if (key === 'class') el.className = String(value);
+			else if (key === 'text') el.textContent = String(value);
+			else el.setAttribute(key, value === true ? '' : String(value));
+		}
+	}
+	for (const child of children) if (child || child === '') el.append(child);
+	return el;
+}
