@@ -1,0 +1,499 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import { TARGETS } from '../curl-convert/logic';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml"
+		label="Choose an OpenAPI file"
+		hint="JSON or YAML, OpenAPI 3 or Swagger 2. Or drop it anywhere on this page"
+		samples={['sample-openapi.yaml']}
+	/>
+	<details id="paste-box" class="text-sm">
+		<summary class="cursor-pointer text-muted">Or paste the description as text</summary>
+		<div class="mt-2 flex flex-col gap-2">
+			<TextArea
+				id="source"
+				label="OpenAPI description"
+				rows={8}
+				paste
+				clear
+				placeholder={'openapi: 3.1.0\ninfo:\n  title: …'}
+			/>
+			<div>
+				<Button id="read" variant="primary" icon="book-open-text">
+					Show the docs
+				</Button>
+			</div>
+		</div>
+	</details>
+	<Notice />
+
+	<section id="api" class="tool-stack" hidden>
+		<div class="flex flex-col gap-1">
+			<h2 class="text-xl font-semibold break-words">
+				<span id="title"></span> <span id="version" class="chip align-middle"></span>
+			</h2>
+			<p id="stats" class="text-sm text-muted"></p>
+			<p id="description" class="text-sm whitespace-pre-line"></p>
+		</div>
+		<ul id="warnings" class="flex flex-col gap-1 text-sm text-danger" hidden></ul>
+
+		<div class="tool-row items-end">
+			<Select id="server" label="Server for the examples" options={[]} class="min-w-48 flex-1" />
+			<Input
+				id="custom-server"
+				label="Or your own base address"
+				placeholder="https://api.example.com"
+				class="min-w-48 flex-1"
+			/>
+			<Select
+				id="language"
+				label="Examples in"
+				options={[
+					{ value: 'curl', label: 'cURL' },
+					...Object.entries(TARGETS).map(([value, target]) => ({ value, label: target.label })),
+				]}
+			/>
+		</div>
+
+		<div id="auth" class="card flex flex-col gap-2 p-4 text-sm" hidden>
+			<h2 class="text-sm font-semibold">Signing in</h2>
+			<ul id="auth-list" class="flex flex-col gap-1"></ul>
+		</div>
+
+		<div class="tool-row items-end">
+			<Input
+				id="filter"
+				label="Find an endpoint"
+				placeholder="Path, summary or tag"
+				class="min-w-48 flex-1"
+			/>
+			<Button id="expand" variant="ghost">
+				Open all
+			</Button>
+		</div>
+		<p id="count" class="text-sm text-muted" role="status"></p>
+		<div id="groups" class="flex flex-col gap-6"></div>
+
+		<section id="schemas-panel" hidden>
+			<Panel title="Schemas">
+				<div id="schemas" class="flex flex-col gap-2"></div>
+			</Panel>
+		</section>
+	</section>
+</div>
+
+<style is:global>
+	.api-method {
+		display: inline-block;
+		min-width: 4.25rem;
+		padding: 0.15rem 0.5rem;
+		border-radius: 0.375rem;
+		font-family: var(--font-mono);
+		font-size: 0.75rem;
+		font-weight: 700;
+		text-align: center;
+		text-transform: uppercase;
+		color: #fff;
+		background: #64748b;
+	}
+	.api-method[data-method='get'] {
+		background: #1d4ed8;
+	}
+	.api-method[data-method='post'] {
+		background: #15803d;
+	}
+	.api-method[data-method='put'],
+	.api-method[data-method='patch'] {
+		background: #a16207;
+	}
+	.api-method[data-method='delete'] {
+		background: #b91c1c;
+	}
+	.api-status {
+		font-family: var(--font-mono);
+		font-weight: 700;
+	}
+	.api-status[data-kind='ok'] {
+		color: #15803d;
+	}
+	.api-status[data-kind='client'],
+	.api-status[data-kind='server'] {
+		color: #b91c1c;
+	}
+	.dark .api-status[data-kind='ok'] {
+		color: #4ade80;
+	}
+	.dark .api-status[data-kind='client'],
+	.dark .api-status[data-kind='server'] {
+		color: #f87171;
+	}
+	.api-table {
+		width: 100%;
+		font-size: 0.875rem;
+		text-align: left;
+		border-collapse: collapse;
+	}
+	.api-table th {
+		font-weight: 500;
+		color: var(--muted);
+		padding: 0.25rem 0.75rem 0.25rem 0;
+	}
+	.api-table td {
+		padding: 0.3rem 0.75rem 0.3rem 0;
+		vertical-align: top;
+		border-top: 1px solid var(--line);
+	}
+</style>
+
+<script>
+	import { $, clearError, copyText, debounce, h, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { onFiles } from '~/lib/files';
+	import { TARGETS, type Target } from '../curl-convert/logic';
+	import {
+		buildRequest,
+		exampleOf,
+		filterOperations,
+		groupByTag,
+		parseSpec,
+		readApi,
+		schemaRows,
+		statusKind,
+		toCurl,
+		typeText,
+		type Api,
+		type Operation,
+	} from './logic';
+
+	/** Bigger than any real API description; beyond it the page would crawl. */
+	const MAX_BYTES = 20 * 1024 ** 2;
+
+	let api: Api | undefined;
+	const code = new Map<Operation, HTMLElement>();
+
+	const server = () => val('custom-server').trim() || val('server') || 'https://api.example.com';
+	const pretty = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+
+	function example(operation: Operation): string {
+		const request = buildRequest(api!, operation, server());
+		const language = val('language');
+		return language === 'curl' ? toCurl(request) : TARGETS[language as Target].render(request);
+	}
+
+	const heading = (text: string) =>
+		h('h4', 'mt-4 mb-1 text-xs font-semibold tracking-wide text-muted uppercase', text);
+
+	function codeBlock(text: string, label: string): HTMLElement {
+		const pre = h('pre', 'output max-h-96 overflow-auto', text);
+		const copy = h(
+			'button',
+			{
+				type: 'button',
+				class: 'btn btn-ghost btn-sm absolute top-1.5 right-1.5',
+				'aria-label': `Copy ${label}`,
+			},
+			'Copy',
+		);
+		copy.addEventListener('click', () => void copyText(pre.textContent ?? ''));
+		return h('div', 'relative', pre, copy);
+	}
+
+	function schemaTable(schema: unknown): HTMLElement | null {
+		const rows = schemaRows(api!.doc, schema);
+		if (!rows.length) return null;
+		return h(
+			'div',
+			'overflow-x-auto',
+			h(
+				'table',
+				'api-table',
+				h(
+					'thead',
+					null,
+					h('tr', null, h('th', null, 'Field'), h('th', null, 'Type'), h('th', null, 'About')),
+				),
+				h(
+					'tbody',
+					null,
+					...rows.map((row) =>
+						h(
+							'tr',
+							null,
+							h(
+								'td',
+								{ class: 'mono whitespace-nowrap', style: `padding-left:${row.depth * 1.1}rem` },
+								row.name,
+								row.required ? h('span', { class: 'text-danger', title: 'Required' }, ' *') : null,
+							),
+							h('td', 'mono', row.type),
+							h('td', 'text-muted', row.description),
+						),
+					),
+				),
+			),
+		);
+	}
+
+	/** A type line, the fields as a table and an example value. */
+	function schemaView(schema: unknown, exampleValue: unknown, label: string): (HTMLElement | null)[] {
+		if (schema === undefined && exampleValue === undefined) return [];
+		return [
+			schema === undefined
+				? null
+				: h('p', 'text-sm', 'Type: ', h('code', 'mono', typeText(api!.doc, schema))),
+			schemaTable(schema),
+			exampleValue === undefined || exampleValue === null ? null : codeBlock(pretty(exampleValue), label),
+		];
+	}
+
+	function operationBody(operation: Operation): HTMLElement {
+		const parts: (HTMLElement | null)[] = [];
+		if (operation.deprecated)
+			parts.push(h('p', 'text-sm font-medium text-danger', 'Deprecated: avoid this endpoint in new code.'));
+		if (operation.description) parts.push(h('p', 'text-sm whitespace-pre-line', operation.description));
+		parts.push(
+			h(
+				'p',
+				'text-sm text-muted',
+				operation.security.length
+					? `Needs: ${operation.security.map((scheme) => scheme.text).join(' and ')}.`
+					: 'No sign-in needed.',
+				operation.operationId ? ` Operation id: ${operation.operationId}.` : '',
+			),
+		);
+
+		if (operation.params.length) {
+			parts.push(
+				heading('Parameters'),
+				h(
+					'div',
+					'overflow-x-auto',
+					h(
+						'table',
+						'api-table',
+						h(
+							'thead',
+							null,
+							h(
+								'tr',
+								null,
+								h('th', null, 'Name'),
+								h('th', null, 'Where'),
+								h('th', null, 'Type'),
+								h('th', null, 'About'),
+							),
+						),
+						h(
+							'tbody',
+							null,
+							...operation.params.map((param) =>
+								h(
+									'tr',
+									null,
+									h(
+										'td',
+										'mono whitespace-nowrap',
+										param.name,
+										param.required ? h('span', { class: 'text-danger', title: 'Required' }, ' *') : null,
+									),
+									h('td', null, param.in),
+									h('td', 'mono', param.type),
+									h('td', 'text-muted', param.description),
+								),
+							),
+						),
+					),
+				),
+			);
+		}
+
+		const body = operation.body;
+		if (body) {
+			parts.push(
+				heading(`Request body${body.required ? '' : ' (optional)'}`),
+				h(
+					'p',
+					'text-sm text-muted',
+					h('code', 'mono', body.contentType),
+					body.alternatives.length ? ` (also accepts ${body.alternatives.join(', ')})` : '',
+					body.description ? `. ${body.description}` : '',
+				),
+				...schemaView(body.schema, body.example, 'example body'),
+			);
+		}
+
+		const block = codeBlock(example(operation), 'example request');
+		code.set(operation, block.querySelector('pre')!);
+		parts.push(heading('Example request'), block);
+
+		parts.push(heading('Responses'));
+		for (const response of operation.responses) {
+			const details = schemaView(
+				response.schema,
+				response.example,
+				`example ${response.status} response`,
+			).filter(Boolean);
+			const line = [
+				h('span', { class: 'api-status', 'data-kind': statusKind(response.status) }, response.status),
+				h('span', null, ` ${response.description}`),
+				response.contentType ? h('span', 'text-muted', ` (${response.contentType})`) : null,
+			];
+			parts.push(
+				details.length
+					? h(
+							'details',
+							'text-sm',
+							h('summary', 'cursor-pointer', ...line),
+							h('div', 'mt-2 mb-3 flex flex-col gap-2 pl-4', ...details),
+						)
+					: h('p', 'text-sm', ...line),
+			);
+		}
+		if (!operation.responses.length) parts.push(h('p', 'text-sm text-muted', 'None described.'));
+		return h('div', 'mt-3 flex flex-col gap-1.5', ...parts);
+	}
+
+	function operationCard(operation: Operation): HTMLElement {
+		const card = h(
+			'details',
+			{ class: 'card p-3', 'data-operation': operation.key },
+			h(
+				'summary',
+				'flex cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1',
+				h('span', { class: 'api-method', 'data-method': operation.method }, operation.method),
+				h(
+					'code',
+					`mono font-semibold break-all${operation.deprecated ? ' line-through opacity-70' : ''}`,
+					operation.path,
+				),
+				h('span', 'text-sm text-muted', operation.summary),
+			),
+		);
+		// Built when first opened, so an API with thousands of endpoints still loads at once.
+		card.addEventListener('toggle', () => {
+			if (card.open && card.childElementCount === 1) card.append(operationBody(operation));
+		});
+		return card;
+	}
+
+	function renderOperations(): void {
+		if (!api) return;
+		code.clear();
+		const shown = filterOperations(api.operations, val('filter'));
+		const total = api.operations.length;
+		$('count').textContent =
+			shown.length === total
+				? `${total} ${total === 1 ? 'endpoint' : 'endpoints'}`
+				: `${shown.length} of ${total} endpoints match`;
+		$('groups').replaceChildren(
+			...groupByTag(api, shown).map((group) =>
+				h(
+					'section',
+					'flex flex-col gap-2',
+					h('h3', 'font-semibold', group.tag),
+					group.description ? h('p', 'text-sm text-muted whitespace-pre-line', group.description) : null,
+					...group.operations.map(operationCard),
+				),
+			),
+		);
+	}
+
+	function show(text: string): void {
+		clearError();
+		try {
+			if (text.length > MAX_BYTES) throw new Error('That file is too large to be an API description.');
+			api = readApi(parseSpec(text));
+		} catch (error) {
+			showError((error as Error).message);
+			return;
+		}
+		$('title').textContent = api.title;
+		$('version').textContent = api.version ? `v${api.version.replace(/^v/i, '')}` : '';
+		$('version').hidden = !api.version;
+		$('stats').textContent =
+			`${api.format} · ${api.operations.length} ${api.operations.length === 1 ? 'endpoint' : 'endpoints'} · ${api.schemas.length} ${api.schemas.length === 1 ? 'schema' : 'schemas'}`;
+		$('description').textContent = api.description.trim();
+		$('warnings').hidden = !api.warnings.length;
+		$('warnings').replaceChildren(...api.warnings.map((warning) => h('li', null, warning)));
+		$('server').replaceChildren(
+			...(api.servers.length ? api.servers : ['']).map((url) =>
+				h('option', { value: url }, url || 'None given (using api.example.com)'),
+			),
+		);
+		$('auth').hidden = !api.security.length;
+		$('auth-list').replaceChildren(
+			...api.security.map((scheme) =>
+				h(
+					'li',
+					null,
+					h('code', 'mono font-semibold', scheme.name),
+					`: ${scheme.text}`,
+					scheme.raw.description ? h('span', 'text-muted', `. ${scheme.raw.description}`) : null,
+				),
+			),
+		);
+		setVal('filter', '');
+		renderOperations();
+
+		const doc = api.doc;
+		$('schemas-panel').hidden = !api.schemas.length;
+		$('schemas').replaceChildren(
+			...api.schemas.map(({ name, schema }) => {
+				const item = h(
+					'details',
+					{ class: 'text-sm', 'data-schema': name },
+					h(
+						'summary',
+						'cursor-pointer',
+						h('code', 'mono font-semibold', name),
+						h('span', 'text-muted', ` ${typeText(doc, schema)}`),
+					),
+				);
+				item.addEventListener('toggle', () => {
+					if (!item.open || item.childElementCount > 1) return;
+					item.append(
+						h(
+							'div',
+							'mt-2 mb-3 flex flex-col gap-2 pl-4',
+							schema.description
+								? h('p', 'whitespace-pre-line text-muted', String(schema.description))
+								: null,
+							schemaTable(schema),
+							codeBlock(pretty(exampleOf(doc, schema)), `example ${name}`),
+						),
+					);
+				});
+				return item;
+			}),
+		);
+		$('api').hidden = false;
+	}
+
+	const refreshExamples = () => code.forEach((pre, operation) => (pre.textContent = example(operation)));
+
+	onFiles('drop', async (files) => {
+		const text = await files[0]!.text();
+		show(text);
+	});
+	on('read', 'click', () => show(val('source')));
+	on('filter', 'input', debounce(renderOperations, 120));
+	on('expand', 'click', () => {
+		const cards = [...$('groups').querySelectorAll<HTMLDetailsElement>(':scope > section > details')];
+		const open = cards.some((card) => !card.open);
+		for (const card of cards) card.open = open;
+		$('expand').textContent = open ? 'Close all' : 'Open all';
+	});
+	on('server', 'change', refreshExamples);
+	on('custom-server', 'input', debounce(refreshExamples, 150));
+	on('language', 'change', refreshExamples);
+	persist('openapi-viewer', ['language']);
+</script>
