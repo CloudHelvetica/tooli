@@ -1,0 +1,419 @@
+---
+import Button from '~/components/ui/Button.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+
+const qrBox = 'rounded-[0.875rem] border border-line bg-white p-3';
+const stat = 'card flex flex-col gap-1 p-3';
+---
+
+<div class="tool-stack">
+	<Notice />
+
+	<Panel title="Speed between two devices">
+		<p class="text-sm text-muted">
+			Open this page on two devices, connect them with a code, and measure how fast data really moves
+			between them: over your Wi-Fi or cables if they share a network, or across the internet if they don’t.
+		</p>
+
+		<div id="connect" class="tool-split">
+			<div class="flex flex-col gap-3">
+				<h3 class="text-sm font-semibold">Start here</h3>
+				<div class="tool-row">
+					<Button id="create-code" variant="primary" icon="plus">
+						Create a code
+					</Button>
+				</div>
+				<div id="code-out" class="flex flex-col gap-3" hidden>
+					<div class="flex flex-wrap items-center gap-2">
+						<output id="code" class="mono text-lg font-semibold break-all text-fg"></output>
+						<Button id="copy-code" size="sm" variant="ghost" icon="copy">
+							Copy
+						</Button>
+						<Button id="copy-code-link" size="sm" variant="ghost" icon="link">
+							Copy link
+						</Button>
+					</div>
+					<div class={`${qrBox} w-40`}>
+						<svg
+							id="code-qr"
+							role="img"
+							aria-label="QR code that opens this page with the code filled in"
+							class="block aspect-square w-full"></svg>
+					</div>
+					<p class="text-xs text-muted">On a phone, scan this with the camera. On a laptop, type the code.</p>
+				</div>
+			</div>
+			<form id="join-form" class="flex flex-col gap-3">
+				<h3 class="text-sm font-semibold">Have a code?</h3>
+				<div class="flex flex-col gap-1.5">
+					<label class="label" for="join-code">Code from the other device</label>
+					<input
+						id="join-code"
+						class="input mono"
+						placeholder="482-amber-falcon-river"
+						autocomplete="off"
+						autocapitalize="off"
+						spellcheck="false"
+					/>
+				</div>
+				<div class="tool-row">
+					<Button id="join" type="submit" variant="primary" icon="plug">
+						Connect
+					</Button>
+				</div>
+			</form>
+		</div>
+		<p id="connect-status" class="flex items-center gap-3 text-sm text-muted" role="status" hidden>
+			<span id="connect-status-text"></span>
+			<Button id="cancel-connect" size="sm" variant="ghost">
+				Cancel
+			</Button>
+		</p>
+		<details id="advanced" class="text-sm">
+			<summary class="cursor-pointer text-muted">Advanced: relays</summary>
+			<div class="mt-2 flex flex-col gap-1.5">
+				<label class="label" for="relays">
+					Nostr relays to meet through, one per line (blank for public defaults)
+				</label>
+				<textarea id="relays" class="input mono" rows="2" placeholder="wss://relay.example.com" spellcheck="false"
+				></textarea>
+				<p class="text-xs text-muted">
+					Relays only help the devices find each other; test data never passes through them. Both devices need
+					the same list.
+				</p>
+			</div>
+		</details>
+
+		<div id="session" class="flex flex-col gap-4" hidden>
+			<p id="route" class="text-sm"></p>
+			<div class="tool-row">
+				<Button id="run" variant="primary" icon="play">
+					Run speed test
+				</Button>
+				<Button id="leave" variant="ghost" icon="unplug">
+					Disconnect
+				</Button>
+				<span id="progress" class="pb-2 text-sm text-muted" role="status"></span>
+			</div>
+			<div id="results" class="grid grid-cols-2 gap-3 lg:grid-cols-4" hidden>
+				<div class={stat}>
+					<span class="text-xs text-muted">This device → other</span>
+					<span id="up" class="text-xl font-semibold tabular-nums">—</span>
+				</div>
+				<div class={stat}>
+					<span class="text-xs text-muted">Other → this device</span>
+					<span id="down" class="text-xl font-semibold tabular-nums">—</span>
+				</div>
+				<div class={stat}>
+					<span class="text-xs text-muted">Ping (round trip)</span>
+					<span id="ping" class="text-xl font-semibold tabular-nums">—</span>
+					<span id="ping-range" class="text-xs text-muted"></span>
+				</div>
+				<div class={stat}>
+					<span class="text-xs text-muted">Jitter</span>
+					<span id="jitter" class="text-xl font-semibold tabular-nums">—</span>
+					<span id="loss" class="text-xs text-muted"></span>
+				</div>
+			</div>
+			<p id="verdict" class="text-sm text-muted" hidden></p>
+			<div id="history-box" hidden>
+				<h3 class="mb-1 text-sm font-semibold">Runs this session</h3>
+				<ol id="history" class="mono flex flex-col text-xs"></ol>
+			</div>
+			<p class="text-xs text-muted">
+				The data travels through the browsers’ encrypted WebRTC channel, which itself tops out at a few
+				hundred megabits per second on most devices. A very fast wired link will read lower here than its
+				true capacity; Wi-Fi and internet links are measured faithfully.
+			</p>
+		</div>
+	</Panel>
+
+	<Panel title="Your router’s NAT">
+		<p class="text-sm text-muted">
+			Finds the address this device has on the internet and whether your router lets other devices connect
+			to it directly, which is what video calls, games and peer-to-peer transfers need.
+		</p>
+		<div class="tool-row">
+			<Button id="check-nat" icon="radar">
+				Check my connection
+			</Button>
+			<span id="nat-status" class="pb-2 text-sm text-muted" role="status"></span>
+		</div>
+		<div id="nat-result" class="flex flex-col gap-3" hidden>
+			<div>
+				<p id="nat-title" class="font-semibold"></p>
+				<p id="nat-detail" class="text-sm text-muted"></p>
+			</div>
+			<dl id="nat-facts" class="kv"></dl>
+		</div>
+	</Panel>
+</div>
+
+<script>
+	import { $, clearError, copyText, h, on, persist, setVal, showError, val } from '~/lib/dom';
+	import { drawQr } from '~/lib/qr-camera';
+	import { makeCode, parseCode } from '../file-send/logic';
+	import { codeLink, STUN, type Link } from '../file-send/transport';
+	import {
+		addressKind,
+		classifyNat,
+		formatMs,
+		formatSpeed,
+		parseCandidate,
+		routeDescription,
+		speedVerdict,
+		type Candidate,
+	} from './logic';
+	import { SpeedSession, type Phase, type SpeedResult } from './speed';
+
+	const page = `${location.origin}${location.pathname}`;
+	let attempt: AbortController | null = null;
+	let link: Link | null = null;
+	let session: SpeedSession | null = null;
+	let runs = 0;
+
+	const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+	function status(text: string | null): void {
+		$('connect-status').hidden = text === null;
+		if (text !== null) setVal('connect-status-text', text);
+	}
+
+	const relays = () =>
+		val('relays')
+			.split(/\s+/)
+			.filter((u) => /^wss?:\/\/\S+$/.test(u));
+
+	// ---- Connecting ------------------------------------------------------------------------------
+
+	async function connectWithCode(code: string): Promise<void> {
+		clearError();
+		attempt?.abort();
+		const controller = new AbortController();
+		attempt = controller;
+		status('Waiting for the other device…');
+		try {
+			const next = await codeLink({
+				code,
+				relays: relays(),
+				signal: controller.signal,
+				onStatus: (text) => status(text),
+				appId: 'tooli.tools/network-test/v1',
+			});
+			if (controller.signal.aborted) return next.close();
+			const pc = next.connection();
+			if (!pc) throw new Error('The connection was lost as it opened. Try again.');
+			link = next;
+			session = new SpeedSession(pc);
+			session.onRemoteStart = () => setVal('progress', 'The other device is running a test…');
+			session.onRemoteResult = (result) => showResult(result, 'started on the other device');
+			const ended = () => {
+				if (link !== next) return;
+				disconnect();
+				showError('The other device disconnected.');
+			};
+			next.onClose = ended;
+			session.onClose = ended;
+			await session.ready;
+			status(null);
+			$('connect').hidden = $('advanced').hidden = true;
+			$('session').hidden = false;
+			setVal('progress', '');
+			setVal('route', 'Connected.');
+			void describeRoute(pc);
+		} catch (err) {
+			if (controller.signal.aborted) return;
+			status(null);
+			showError(message(err));
+		}
+	}
+
+	async function describeRoute(pc: RTCPeerConnection): Promise<void> {
+		try {
+			const stats = await pc.getStats();
+			let text = '';
+			stats.forEach((s) => {
+				if (s.type !== 'candidate-pair' || !(s.nominated || s.selected) || s.state !== 'succeeded') return;
+				const local = stats.get(s.localCandidateId);
+				const remote = stats.get(s.remoteCandidateId);
+				if (!local || !remote) return;
+				text = routeDescription(
+					{ type: local.candidateType, address: local.address ?? local.ip },
+					{ type: remote.candidateType, address: remote.address ?? remote.ip },
+				);
+			});
+			if (text) setVal('route', `Connected. ${text}`);
+		} catch {
+			/* the route is a nicety */
+		}
+	}
+
+	function disconnect(): void {
+		attempt?.abort();
+		attempt = null;
+		session?.close();
+		session = null;
+		const closing = link;
+		link = null;
+		closing?.close();
+		status(null);
+		$('session').hidden = true;
+		$('connect').hidden = $('advanced').hidden = false;
+		$('code-out').hidden = true;
+	}
+
+	// ---- Running ---------------------------------------------------------------------------------
+
+	function showResult(result: SpeedResult, note = ''): void {
+		$('results').hidden = false;
+		setVal('up', formatSpeed(result.up));
+		setVal('down', formatSpeed(result.down));
+		setVal('ping', formatMs(result.ping.average));
+		setVal('ping-range', `${formatMs(result.ping.min)} to ${formatMs(result.ping.max)}`);
+		setVal('jitter', formatMs(result.ping.jitter));
+		setVal('loss', result.ping.loss ? `${Math.round(result.ping.loss * 100)}% of pings unanswered` : 'no pings lost');
+		$('verdict').hidden = false;
+		setVal('verdict', speedVerdict(Math.min(result.up, result.down)));
+		setVal('progress', note ? `Test ${note}.` : '');
+		runs++;
+		$('history-box').hidden = false;
+		$('history').prepend(
+			h(
+				'li',
+				'border-t border-line py-1',
+				`#${runs}  ${new Date().toLocaleTimeString()}  out ${formatSpeed(result.up)} · in ${formatSpeed(result.down)} · ping ${formatMs(result.ping.average)} · jitter ${formatMs(result.ping.jitter)}`,
+			),
+		);
+	}
+
+	on('run', 'click', async () => {
+		if (!session) return;
+		const button = $<HTMLButtonElement>('run');
+		button.disabled = true;
+		clearError();
+		const labels: Record<Phase, string> = {
+			ping: 'Measuring ping…',
+			down: 'Receiving from the other device…',
+			up: 'Sending to the other device…',
+		};
+		try {
+			const result = await session.run((phase, speed) =>
+				setVal('progress', `${labels[phase]}${speed === undefined ? '' : ` ${formatSpeed(speed)}`}`),
+			);
+			showResult(result);
+		} catch (err) {
+			setVal('progress', '');
+			if (session) showError(message(err));
+		} finally {
+			button.disabled = false;
+		}
+	});
+
+	on('create-code', 'click', () => {
+		const code = makeCode();
+		const url = `${page}#join=${code}`;
+		setVal('code', code);
+		$('code-out').hidden = false;
+		drawQr($('code-qr') as unknown as SVGSVGElement, url, 'M');
+		$('copy-code').onclick = () => void copyText(code);
+		$('copy-code-link').onclick = () => void copyText(url, 'Link copied');
+		void connectWithCode(code);
+	});
+	on('join-form', 'submit', (event) => {
+		event.preventDefault();
+		try {
+			const code = parseCode(val('join-code'));
+			$('code-out').hidden = true;
+			void connectWithCode(code);
+		} catch (err) {
+			showError(message(err));
+		}
+	});
+	on('cancel-connect', 'click', () => {
+		attempt?.abort();
+		attempt = null;
+		status(null);
+		$('code-out').hidden = true;
+	});
+	on('leave', 'click', disconnect);
+	window.addEventListener('pagehide', () => link?.close());
+
+	persist('network-test', ['relays']);
+	const joining = /[#&]join=([^&]+)/.exec(location.hash);
+	if (joining) {
+		history.replaceState(null, '', location.pathname);
+		try {
+			const code = parseCode(decodeURIComponent(joining[1]!));
+			setVal('join-code', code);
+			void connectWithCode(code);
+		} catch (err) {
+			showError(message(err));
+		}
+	}
+
+	// ---- NAT check -------------------------------------------------------------------------------
+
+	/** Everything one connection learns about its own addresses while asking `iceServers`. */
+	async function gather(iceServers: RTCIceServer[], ms = 5000): Promise<Candidate[]> {
+		const pc = new RTCPeerConnection({ iceServers });
+		const found: Candidate[] = [];
+		try {
+			pc.createDataChannel('probe');
+			const finished = new Promise<void>((resolve) => {
+				const timer = setTimeout(resolve, ms);
+				pc.addEventListener('icecandidate', (event) => {
+					if (!event.candidate) {
+						clearTimeout(timer);
+						return resolve();
+					}
+					const parsed = parseCandidate(event.candidate.candidate);
+					if (parsed) found.push(parsed);
+				});
+			});
+			await pc.setLocalDescription(await pc.createOffer());
+			await finished;
+		} finally {
+			pc.close();
+		}
+		return found;
+	}
+
+	on('check-nat', 'click', async () => {
+		const button = $<HTMLButtonElement>('check-nat');
+		button.disabled = true;
+		setVal('nat-status', 'Asking STUN servers…');
+		try {
+			if (typeof RTCPeerConnection === 'undefined') throw new Error('This browser has WebRTC switched off, so the check can’t run.');
+			// One connection asks every server from the same local port (to compare the answers);
+			// one more per server shows how many servers answered at all.
+			const [all, ...each] = await Promise.all([gather(STUN), ...STUN.map((server) => gather([server], 4000))]);
+			const answered = each.filter((list) => list.some((c) => c.type === 'srflx')).length;
+			const report = classifyNat(all!, answered);
+			$('nat-result').hidden = false;
+			setVal('nat-title', report.title);
+			setVal('nat-detail', report.detail);
+			const local = report.localAddresses.length
+				? report.localAddresses.map((a) => `${a}${addressKind(a) === 'cgnat' ? ' (carrier NAT range)' : ''}`).join(', ')
+				: report.localHidden
+					? 'Hidden by the browser (it does this to protect your privacy)'
+					: 'Not reported';
+			const rows: [string, string][] = [
+				['Public address', report.publicAddresses.join(', ') || 'Not found'],
+				['Local address', local],
+				['IPv6', report.ipv6 ? 'Yes' : 'Not seen'],
+				['Carrier-grade NAT', report.carrierNat ? 'Yes: your provider shares one public address between customers, so port forwarding won’t work' : ''],
+				['STUN servers that answered', `${answered} of ${STUN.length}`],
+			];
+			$('nat-facts').replaceChildren(
+				...rows.filter(([, v]) => v).flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]),
+			);
+			setVal('nat-status', '');
+		} catch (err) {
+			setVal('nat-status', '');
+			showError(message(err));
+		} finally {
+			button.disabled = false;
+		}
+	});
+</script>

@@ -25,6 +25,8 @@ export interface Link {
 	close(): void;
 	/** The words both screens should show, and how the devices reach each other. */
 	details(): Promise<{ words: string[]; local?: string; remote?: string }>;
+	/** The WebRTC connection underneath, for tools that open their own channel on it. */
+	connection(): RTCPeerConnection | undefined;
 }
 
 async function connectionDetails(pc: RTCPeerConnection | null | undefined) {
@@ -57,15 +59,17 @@ export interface CodeLinkOptions {
 	relays?: string[];
 	signal: AbortSignal;
 	onStatus?: (text: string) => void;
+	/** Keeps tools apart: devices only meet others using the same code in the same tool. */
+	appId?: string;
 }
 
 /** Wait in the code's room until the other device joins, then return the link to it. */
-export async function codeLink({ code, relays, signal, onStatus }: CodeLinkOptions): Promise<Link> {
+export async function codeLink({ code, relays, signal, onStatus, appId }: CodeLinkOptions): Promise<Link> {
 	const { joinRoom } = await import('trystero');
 	signal.throwIfAborted();
 	const room = joinRoom(
 		{
-			appId: 'tooli.tools/file-send/v1',
+			appId: appId ?? 'tooli.tools/file-send/v1',
 			password: code,
 			maxUsers: 2,
 			maxReceiveBytes: 4 * 1024 * 1024,
@@ -111,6 +115,7 @@ export async function codeLink({ code, relays, signal, onStatus }: CodeLinkOptio
 				onClose: () => {},
 				close: leave,
 				details: () => connectionDetails(room.getPeers()[id]?.connection),
+				connection: () => room.getPeers()[id]?.connection ?? undefined,
 			};
 			action.onMessage((data, { peerId: from }) => {
 				if (from !== id) return;
@@ -190,6 +195,7 @@ function channelLink(pc: RTCPeerConnection): Promise<Link> {
 			pc.close();
 		},
 		details: () => connectionDetails(pc),
+		connection: () => pc,
 	};
 	const ended = () => {
 		if (closed) return;
