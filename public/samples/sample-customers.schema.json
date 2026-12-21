@@ -1,0 +1,66 @@
+{
+	"fields": [
+		{
+			"name": "Customer ID",
+			"type": "integer",
+			"constraints": {
+				"required": true,
+				"unique": true
+			}
+		},
+		{
+			"name": "Full Name",
+			"type": "string",
+			"constraints": {
+				"required": true
+			}
+		},
+		{
+			"name": "Email",
+			"type": "string",
+			"format": "email",
+			"constraints": {
+				"required": true
+			}
+		},
+		{
+			"name": "Signed Up",
+			"type": "date",
+			"constraints": {
+				"required": true,
+				"minimum": "2026-01-01"
+			}
+		},
+		{
+			"name": "Country",
+			"type": "string",
+			"constraints": {
+				"enum": [
+					"United Kingdom",
+					"United States",
+					"Spain",
+					"Germany",
+					"Finland",
+					"Sweden",
+					"France",
+					"Austria"
+				]
+			}
+		},
+		{
+			"name": "Balance",
+			"type": "number",
+			"constraints": {
+				"minimum": 0
+			}
+		},
+		{
+			"name": "Notes",
+			"type": "string",
+			"constraints": {
+				"maxLength": 80
+			}
+		}
+	],
+	"missingValues": [""]
+}

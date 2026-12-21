@@ -1,0 +1,15 @@
+Customer ID;Full Name;Email;Signed Up;Country;Balance;Notes
+1001;Ada Lovelace;ada@example.com;2026-01-14;United Kingdom;120.50;
+1002;  Grace   Hopper ;grace@example.com;2026-01-15;United States;80.00;Prefers phone
+1003;José Álvarez;jose@example.com;2026-01-19;Spain;42.10;
+1004;ZoÃ« MÃ¼ller;zoe@example.com;2026-02-02;Germany;N/A;Garbled by an old export
+1002;  Grace   Hopper ;grace@example.com;2026-01-15;United States;80.00;Prefers phone
+1005;Linus Berg;linus@example;2026-02-11;Finland;15.75;
+;;;;;;
+1006;Mary Jackson;mary@example.com;2026-02-30;United States;310.00;null
+1007;Katherine Johnson;katherine@example.com;2026-03-03;United States;twelve;
+1008;Björn Åkesson;BJORN@example.com;2026-03-09;Sweden;-5.00;"Says ""call; don't write"""
+1009;Chloé Dubois;chloe@example.com;2026-03-12;France;64.20;n/a
+1009;Noor Haddad;noor@example.com;2026-03-18;Narnia;99.95;
+1010;Hedy Lamarr;;2026-03-21;Austria;150.00;
+1011;Alan Turing;alan@example.com;2026-04-01;United Kingdom;77.30; - 

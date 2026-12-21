@@ -1,0 +1,698 @@
+2026-12-18T08:00:00.573Z INFO  [http] GET /api/products/836 200 in 27 ms user=u-1543
+2026-12-18T08:00:39.381Z INFO  [http] GET /api/products/100 200 in 74 ms user=u-1187
+2026-12-18T08:01:17.508Z INFO  [http] GET /api/products/697 200 in 72 ms user=u-9456
+2026-12-18T08:02:06.945Z INFO  [http] GET /api/products/465 200 in 50 ms user=u-9029
+2026-12-18T08:02:28.798Z INFO  [http] GET /api/products/250 200 in 14 ms user=u-6868
+2026-12-18T08:02:53.351Z INFO  [http] GET /api/products/747 200 in 61 ms user=u-1487
+2026-12-18T08:03:34.524Z INFO  [http] GET /api/products/429 200 in 25 ms user=u-0969
+2026-12-18T08:03:51.040Z INFO  [http] GET /api/products/685 200 in 13 ms user=u-4745
+2026-12-18T08:04:30.321Z INFO  [checkout] Order 456644 paid by u-9265
+2026-12-18T08:05:10.467Z INFO  [http] GET /api/products/71 200 in 15 ms user=u-3944
+2026-12-18T08:05:43.062Z INFO  [http] GET /api/products/749 200 in 43 ms user=u-6868
+2026-12-18T08:06:43.291Z INFO  [checkout] Order 851438 paid by u-3658
+2026-12-18T08:07:37.963Z INFO  [http] GET /api/products/473 200 in 49 ms user=u-8314
+2026-12-18T08:08:18.223Z INFO  [http] GET /api/products/787 200 in 40 ms user=u-9549
+2026-12-18T08:09:05.938Z INFO  [http] GET /api/products/893 200 in 67 ms user=u-8780
+2026-12-18T08:09:23.284Z INFO  [http] GET /api/products/141 200 in 59 ms user=u-4745
+2026-12-18T08:09:47.367Z INFO  [http] GET /api/products/700 200 in 52 ms user=u-7105
+2026-12-18T08:10:04.237Z INFO  [http] GET /api/products/675 200 in 33 ms user=u-5306
+2026-12-18T08:10:39.269Z INFO  [http] GET /api/products/289 200 in 4 ms user=u-0951
+2026-12-18T08:11:10.579Z INFO  [http] GET /api/products/327 200 in 20 ms user=u-0764
+2026-12-18T08:12:07.757Z INFO  [http] GET /api/products/56 200 in 62 ms user=u-4745
+2026-12-18T08:12:37.106Z INFO  [http] GET /api/products/494 200 in 85 ms user=u-9552
+2026-12-18T08:12:50.213Z INFO  [http] GET /api/products/452 200 in 24 ms user=u-5992
+2026-12-18T08:13:17.000Z INFO  [http] GET /api/products/581 200 in 23 ms user=u-2182
+2026-12-18T08:13:32.026Z INFO  [http] GET /api/products/73 200 in 30 ms user=u-1930
+2026-12-18T08:14:01.978Z INFO  [http] GET /api/products/356 200 in 81 ms user=u-2029
+2026-12-18T08:14:35.499Z INFO  [http] GET /api/products/478 200 in 65 ms user=u-0813
+2026-12-18T08:15:00.767Z INFO  [http] GET /api/products/351 200 in 37 ms user=u-0813
+2026-12-18T08:15:52.023Z INFO  [http] GET /api/products/211 200 in 71 ms user=u-2029
+2026-12-18T08:16:09.027Z INFO  [http] GET /api/products/777 200 in 71 ms user=u-9029
+2026-12-18T08:17:08.712Z INFO  [checkout] Order 986516 paid by u-1145
+2026-12-18T08:17:44.364Z DEBUG [cache] Refreshed 124 items in 18 ms
+2026-12-18T08:18:21.651Z INFO  [http] GET /api/products/229 200 in 82 ms user=u-0615
+2026-12-18T08:19:11.757Z INFO  [checkout] Order 942348 paid by u-7105
+2026-12-18T08:19:31.748Z INFO  [http] GET /api/products/30 200 in 7 ms user=u-3944
+2026-12-18T08:20:05.619Z INFO  [http] GET /api/products/353 200 in 61 ms user=u-9265
+2026-12-18T08:21:02.225Z INFO  [http] GET /api/products/105 200 in 33 ms user=u-0813
+2026-12-18T08:21:22.639Z INFO  [http] GET /api/products/625 200 in 4 ms user=u-0813
+2026-12-18T08:22:18.658Z INFO  [http] GET /api/products/87 200 in 88 ms user=u-5992
+2026-12-18T08:23:13.768Z INFO  [checkout] Order 309001 paid by u-0813
+2026-12-18T08:24:08.651Z INFO  [http] GET /api/products/341 200 in 15 ms user=u-9552
+2026-12-18T08:24:41.086Z INFO  [checkout] Order 860006 paid by u-8314
+2026-12-18T08:24:59.154Z INFO  [http] GET /api/products/605 200 in 63 ms user=u-0951
+2026-12-18T08:25:40.485Z INFO  [http] GET /api/products/674 200 in 48 ms user=u-0951
+2026-12-18T08:26:17.014Z INFO  [http] GET /api/products/819 200 in 87 ms user=u-1543
+2026-12-18T08:26:54.444Z DEBUG [cache] Refreshed 109 items in 27 ms
+2026-12-18T08:27:47.217Z INFO  [http] GET /api/products/300 200 in 68 ms user=u-6852
+2026-12-18T08:28:36.557Z INFO  [http] GET /api/products/430 200 in 20 ms user=u-0792
+2026-12-18T08:29:31.469Z INFO  [http] GET /api/products/679 200 in 78 ms user=u-9121
+2026-12-18T08:30:02.513Z DEBUG [cache] Refreshed 76 items in 18 ms
+2026-12-18T08:30:20.893Z INFO  [http] GET /api/products/451 200 in 27 ms user=u-8859
+2026-12-18T08:30:30.176Z INFO  [checkout] Order 248435 paid by u-0813
+2026-12-18T08:31:11.063Z INFO  [http] GET /api/products/334 200 in 70 ms user=u-9121
+2026-12-18T08:31:49.108Z INFO  [checkout] Order 687513 paid by u-0792
+2026-12-18T08:32:11.790Z INFO  [http] GET /api/products/101 200 in 68 ms user=u-9594
+2026-12-18T08:32:49.934Z INFO  [checkout] Order 166447 paid by u-9594
+2026-12-18T08:33:15.620Z WARN  [http] Slow response: GET /api/search took 3097 ms
+2026-12-18T08:33:35.520Z INFO  [http] GET /api/products/547 200 in 65 ms user=u-0764
+2026-12-18T08:34:32.897Z INFO  [http] GET /api/products/898 200 in 37 ms user=u-4745
+2026-12-18T08:35:27.458Z INFO  [http] GET /api/products/141 200 in 57 ms user=u-5992
+2026-12-18T08:35:57.687Z INFO  [http] GET /api/products/247 200 in 58 ms user=u-1187
+2026-12-18T08:36:17.125Z INFO  [http] GET /api/products/796 200 in 23 ms user=u-2029
+2026-12-18T08:36:34.990Z DEBUG [cache] Refreshed 249 items in 8 ms
+2026-12-18T08:37:22.906Z INFO  [http] GET /api/products/499 200 in 24 ms user=u-7105
+2026-12-18T08:37:40.527Z INFO  [http] GET /api/products/414 200 in 47 ms user=u-1014
+2026-12-18T08:38:00.739Z INFO  [http] GET /api/products/375 200 in 6 ms user=u-0969
+2026-12-18T08:38:37.018Z INFO  [http] GET /api/products/394 200 in 46 ms user=u-9121
+2026-12-18T08:39:19.065Z INFO  [http] GET /api/products/116 200 in 33 ms user=u-1543
+2026-12-18T08:39:33.927Z INFO  [http] GET /api/products/798 200 in 27 ms user=u-3944
+2026-12-18T08:40:21.869Z INFO  [checkout] Order 808809 paid by u-1145
+2026-12-18T08:40:51.527Z INFO  [http] GET /api/products/585 200 in 67 ms user=u-6956
+2026-12-18T08:41:05.704Z INFO  [http] GET /api/products/188 200 in 58 ms user=u-1187
+2026-12-18T08:41:29.090Z INFO  [http] GET /api/products/821 200 in 37 ms user=u-8780
+2026-12-18T08:42:09.270Z INFO  [http] GET /api/products/884 200 in 19 ms user=u-6500
+2026-12-18T08:42:20.427Z ERROR [mail] Could not send receipt to customer35@example.com: mailbox full
+2026-12-18T08:43:01.726Z INFO  [http] GET /api/products/245 200 in 18 ms user=u-8314
+2026-12-18T08:43:24.954Z INFO  [http] GET /api/products/320 200 in 84 ms user=u-9029
+2026-12-18T08:44:01.456Z INFO  [http] GET /api/products/513 200 in 90 ms user=u-3518
+2026-12-18T08:44:24.256Z INFO  [checkout] Order 138744 paid by u-5306
+2026-12-18T08:44:35.194Z INFO  [http] GET /api/products/527 200 in 64 ms user=u-6852
+2026-12-18T08:45:32.838Z INFO  [http] GET /api/products/666 200 in 59 ms user=u-3623
+2026-12-18T08:46:09.993Z DEBUG [cache] Refreshed 269 items in 10 ms
+2026-12-18T08:46:53.350Z WARN  [http] Slow response: GET /api/search took 1813 ms
+2026-12-18T08:47:45.651Z INFO  [checkout] Order 246505 paid by u-9552
+2026-12-18T08:48:44.857Z WARN  [http] Slow response: GET /api/search took 1531 ms
+2026-12-18T08:48:55.900Z INFO  [http] GET /api/products/262 200 in 59 ms user=u-8314
+2026-12-18T08:49:08.390Z INFO  [http] GET /api/products/892 200 in 68 ms user=u-1487
+2026-12-18T08:49:48.046Z INFO  [http] GET /api/products/471 200 in 27 ms user=u-8314
+2026-12-18T08:50:11.372Z INFO  [http] GET /api/products/337 200 in 74 ms user=u-6956
+2026-12-18T08:50:34.316Z WARN  [http] Slow response: GET /api/search took 1892 ms
+2026-12-18T08:51:01.390Z INFO  [http] GET /api/products/86 200 in 64 ms user=u-3944
+2026-12-18T08:51:37.516Z INFO  [http] GET /api/products/795 200 in 4 ms user=u-8780
+2026-12-18T08:52:00.409Z INFO  [http] GET /api/products/601 200 in 9 ms user=u-9552
+2026-12-18T08:52:11.238Z INFO  [http] GET /api/products/87 200 in 78 ms user=u-9121
+2026-12-18T08:53:04.914Z INFO  [http] GET /api/products/734 200 in 80 ms user=u-3658
+2026-12-18T08:53:52.506Z INFO  [checkout] Order 256723 paid by u-1487
+2026-12-18T08:54:38.044Z INFO  [http] GET /api/products/845 200 in 69 ms user=u-9456
+2026-12-18T08:55:25.142Z INFO  [checkout] Order 649199 paid by u-0764
+2026-12-18T08:56:03.016Z INFO  [checkout] Order 966552 paid by u-2364
+2026-12-18T08:56:53.979Z INFO  [checkout] Order 827005 paid by u-7105
+2026-12-18T08:57:07.652Z INFO  [http] GET /api/products/370 200 in 17 ms user=u-3658
+2026-12-18T08:57:59.642Z INFO  [http] GET /api/products/20 200 in 84 ms user=u-2182
+2026-12-18T08:58:43.003Z INFO  [http] GET /api/products/468 200 in 12 ms user=u-0764
+2026-12-18T08:59:38.538Z INFO  [http] GET /api/products/68 200 in 64 ms user=u-1145
+2026-12-18T09:00:28.240Z INFO  [checkout] Order 864763 paid by u-1409
+2026-12-18T09:00:50.471Z INFO  [http] GET /api/products/506 200 in 52 ms user=u-1187
+2026-12-18T09:01:24.785Z INFO  [http] GET /api/products/48 200 in 82 ms user=u-0615
+2026-12-18T09:01:38.260Z INFO  [http] GET /api/products/668 200 in 42 ms user=u-1930
+2026-12-18T09:02:16.062Z INFO  [http] GET /api/products/498 200 in 38 ms user=u-1543
+2026-12-18T09:03:01.297Z INFO  [http] GET /api/products/726 200 in 70 ms user=u-1487
+2026-12-18T09:03:34.121Z INFO  [http] GET /api/products/563 200 in 29 ms user=u-9029
+2026-12-18T09:04:33.017Z DEBUG [cache] Refreshed 158 items in 15 ms
+2026-12-18T09:04:47.460Z INFO  [http] GET /api/products/276 200 in 53 ms user=u-1409
+2026-12-18T09:05:43.076Z DEBUG [cache] Refreshed 307 items in 3 ms
+2026-12-18T09:06:00.975Z INFO  [http] GET /api/products/369 200 in 20 ms user=u-8859
+2026-12-18T09:06:51.908Z INFO  [http] GET /api/products/116 200 in 50 ms user=u-7105
+2026-12-18T09:07:26.403Z INFO  [checkout] Order 126040 paid by u-8314
+2026-12-18T09:07:36.461Z INFO  [http] GET /api/products/416 200 in 42 ms user=u-0951
+2026-12-18T09:08:07.123Z INFO  [http] GET /api/products/861 200 in 46 ms user=u-5306
+2026-12-18T09:08:33.407Z INFO  [http] GET /api/products/123 200 in 29 ms user=u-5306
+2026-12-18T09:09:28.381Z INFO  [http] GET /api/products/67 200 in 54 ms user=u-3658
+2026-12-18T09:10:28.369Z INFO  [http] GET /api/products/439 200 in 39 ms user=u-0792
+2026-12-18T09:10:52.677Z INFO  [http] GET /api/products/293 200 in 85 ms user=u-0951
+2026-12-18T09:11:14.523Z INFO  [http] GET /api/products/324 200 in 28 ms user=u-2029
+2026-12-18T09:12:04.029Z INFO  [http] GET /api/products/832 200 in 84 ms user=u-9552
+2026-12-18T09:12:59.562Z DEBUG [cache] Refreshed 114 items in 24 ms
+2026-12-18T09:13:13.420Z DEBUG [cache] Refreshed 240 items in 20 ms
+2026-12-18T09:14:01.293Z INFO  [http] GET /api/products/498 200 in 10 ms user=u-4745
+2026-12-18T09:14:17.351Z INFO  [http] GET /api/products/289 200 in 42 ms user=u-1145
+2026-12-18T09:15:04.266Z WARN  [http] Slow response: GET /api/search took 2663 ms
+2026-12-18T09:15:47.570Z INFO  [http] GET /api/products/685 200 in 54 ms user=u-5992
+2026-12-18T09:16:05.212Z INFO  [http] GET /api/products/513 200 in 67 ms user=u-4745
+2026-12-18T09:16:26.777Z DEBUG [cache] Refreshed 240 items in 14 ms
+2026-12-18T09:16:43.092Z INFO  [http] GET /api/products/179 200 in 47 ms user=u-4745
+2026-12-18T09:16:58.264Z INFO  [http] GET /api/products/829 200 in 76 ms user=u-0615
+2026-12-18T09:17:52.422Z INFO  [checkout] Order 501434 paid by u-1014
+2026-12-18T09:18:40.276Z INFO  [http] GET /api/products/347 200 in 11 ms user=u-3623
+2026-12-18T09:19:03.128Z WARN  [http] Slow response: GET /api/search took 3812 ms
+2026-12-18T09:19:39.883Z INFO  [http] GET /api/products/869 200 in 31 ms user=u-8780
+2026-12-18T09:20:02.409Z INFO  [http] GET /api/products/662 200 in 61 ms user=u-9456
+2026-12-18T09:21:00.893Z INFO  [checkout] Order 122869 paid by u-9549
+2026-12-18T09:21:11.917Z INFO  [checkout] Order 943316 paid by u-0813
+2026-12-18T09:22:10.074Z INFO  [http] GET /api/products/401 200 in 71 ms user=u-6500
+2026-12-18T09:23:08.111Z INFO  [http] GET /api/products/230 200 in 23 ms user=u-0951
+2026-12-18T09:23:45.964Z INFO  [http] GET /api/products/846 200 in 86 ms user=u-6500
+2026-12-18T09:23:59.001Z INFO  [checkout] Order 920299 paid by u-9549
+2026-12-18T09:24:20.660Z DEBUG [cache] Refreshed 376 items in 10 ms
+2026-12-18T09:25:19.540Z INFO  [http] GET /api/products/652 200 in 59 ms user=u-5992
+2026-12-18T09:25:34.966Z INFO  [http] GET /api/products/597 200 in 28 ms user=u-3658
+2026-12-18T09:25:57.001Z INFO  [checkout] Order 110969 paid by u-2182
+2026-12-18T09:26:22.981Z INFO  [http] GET /api/products/324 200 in 86 ms user=u-6852
+2026-12-18T09:26:55.252Z INFO  [http] GET /api/products/30 200 in 56 ms user=u-9029
+2026-12-18T09:27:08.906Z INFO  [http] GET /api/products/691 200 in 86 ms user=u-1014
+2026-12-18T09:27:22.434Z INFO  [http] GET /api/products/380 200 in 33 ms user=u-3623
+2026-12-18T09:27:34.430Z INFO  [http] GET /api/products/372 200 in 54 ms user=u-0615
+2026-12-18T09:27:44.865Z INFO  [http] GET /api/products/517 200 in 12 ms user=u-1409
+2026-12-18T09:28:19.784Z INFO  [http] GET /api/products/840 200 in 28 ms user=u-7105
+2026-12-18T09:28:52.910Z INFO  [http] GET /api/products/303 200 in 17 ms user=u-1930
+2026-12-18T09:29:27.228Z INFO  [http] GET /api/products/497 200 in 57 ms user=u-0792
+2026-12-18T09:30:25.402Z INFO  [http] GET /api/products/56 200 in 31 ms user=u-2472
+2026-12-18T09:31:23.053Z INFO  [http] GET /api/products/727 200 in 11 ms user=u-3518
+2026-12-18T09:31:53.904Z DEBUG [cache] Refreshed 170 items in 24 ms
+2026-12-18T09:32:09.169Z INFO  [http] GET /api/products/338 200 in 28 ms user=u-3518
+2026-12-18T09:32:51.478Z INFO  [http] GET /api/products/33 200 in 43 ms user=u-3658
+2026-12-18T09:33:43.453Z WARN  [http] Slow response: GET /api/search took 1693 ms
+2026-12-18T09:33:59.082Z INFO  [http] GET /api/products/360 200 in 57 ms user=u-5992
+2026-12-18T09:34:37.389Z INFO  [checkout] Order 473952 paid by u-9029
+2026-12-18T09:35:28.050Z INFO  [http] GET /api/products/723 200 in 64 ms user=u-0615
+2026-12-18T09:35:56.197Z DEBUG [cache] Refreshed 175 items in 12 ms
+2026-12-18T09:36:43.646Z INFO  [http] GET /api/products/421 200 in 35 ms user=u-9552
+2026-12-18T09:36:55.064Z INFO  [http] GET /api/products/823 200 in 11 ms user=u-1145
+2026-12-18T09:37:15.620Z INFO  [http] GET /api/products/348 200 in 50 ms user=u-3944
+2026-12-18T09:37:42.044Z WARN  [http] Slow response: GET /api/search took 2073 ms
+2026-12-18T09:38:29.946Z INFO  [http] GET /api/products/283 200 in 42 ms user=u-5306
+2026-12-18T09:39:15.824Z INFO  [http] GET /api/products/650 200 in 12 ms user=u-2472
+2026-12-18T09:40:07.732Z INFO  [http] GET /api/products/477 200 in 53 ms user=u-1145
+2026-12-18T09:41:02.135Z INFO  [checkout] Order 620660 paid by u-3518
+2026-12-18T09:41:13.310Z DEBUG [cache] Refreshed 364 items in 25 ms
+2026-12-18T09:41:30.881Z INFO  [http] GET /api/products/328 200 in 62 ms user=u-2029
+2026-12-18T09:42:19.524Z INFO  [http] GET /api/products/203 200 in 54 ms user=u-8314
+2026-12-18T09:42:42.034Z INFO  [http] GET /api/products/494 200 in 74 ms user=u-2182
+2026-12-18T09:43:08.904Z WARN  [http] Slow response: GET /api/search took 1430 ms
+2026-12-18T09:44:07.086Z INFO  [http] GET /api/products/214 200 in 16 ms user=u-1014
+2026-12-18T09:44:42.457Z INFO  [checkout] Order 281604 paid by u-7105
+2026-12-18T09:44:59.912Z INFO  [http] GET /api/products/691 200 in 34 ms user=u-2182
+2026-12-18T09:45:51.124Z INFO  [http] GET /api/products/799 200 in 41 ms user=u-1487
+2026-12-18T09:46:15.260Z INFO  [http] GET /api/products/756 200 in 37 ms user=u-0615
+2026-12-18T09:46:47.241Z INFO  [http] GET /api/products/158 200 in 40 ms user=u-2364
+2026-12-18T09:47:07.257Z INFO  [http] GET /api/products/252 200 in 68 ms user=u-9121
+2026-12-18T09:47:28.669Z INFO  [checkout] Order 586450 paid by u-6469
+2026-12-18T09:47:43.838Z INFO  [http] GET /api/products/237 200 in 61 ms user=u-2029
+2026-12-18T09:47:55.122Z INFO  [http] GET /api/products/52 200 in 28 ms user=u-8859
+2026-12-18T09:48:54.952Z INFO  [http] GET /api/products/77 200 in 51 ms user=u-0764
+2026-12-18T09:49:47.266Z INFO  [http] GET /api/products/794 200 in 89 ms user=u-5306
+2026-12-18T09:50:03.634Z INFO  [http] GET /api/products/359 200 in 31 ms user=u-6469
+2026-12-18T09:50:31.208Z INFO  [http] GET /api/products/262 200 in 8 ms user=u-8859
+2026-12-18T09:51:18.834Z DEBUG [cache] Refreshed 15 items in 27 ms
+2026-12-18T09:51:44.189Z INFO  [http] GET /api/products/636 200 in 43 ms user=u-1187
+2026-12-18T09:52:04.561Z INFO  [checkout] Order 606993 paid by u-1187
+2026-12-18T09:52:35.679Z INFO  [checkout] Order 676861 paid by u-0951
+2026-12-18T09:53:17.167Z INFO  [http] GET /api/products/408 200 in 38 ms user=u-1014
+2026-12-18T09:54:16.427Z INFO  [http] GET /api/products/53 200 in 43 ms user=u-6868
+2026-12-18T09:55:10.018Z INFO  [http] GET /api/products/885 200 in 50 ms user=u-0615
+2026-12-18T09:55:40.964Z INFO  [http] GET /api/products/7 200 in 59 ms user=u-8314
+2026-12-18T09:56:11.415Z INFO  [checkout] Order 705862 paid by u-2029
+2026-12-18T09:56:44.015Z INFO  [http] GET /api/products/53 200 in 74 ms user=u-0951
+2026-12-18T09:57:26.091Z DEBUG [cache] Refreshed 303 items in 20 ms
+2026-12-18T09:58:22.175Z INFO  [checkout] Order 252973 paid by u-9265
+2026-12-18T09:58:47.947Z INFO  [http] GET /api/products/69 200 in 17 ms user=u-3658
+2026-12-18T09:59:21.990Z INFO  [checkout] Order 943799 paid by u-0615
+2026-12-18T09:59:46.044Z INFO  [checkout] Order 606185 paid by u-6956
+2026-12-18T09:59:59.397Z DEBUG [cache] Refreshed 54 items in 29 ms
+2026-12-18T10:00:44.912Z INFO  [http] GET /api/products/165 200 in 85 ms user=u-7105
+2026-12-18T10:01:25.200Z INFO  [http] GET /api/products/850 200 in 64 ms user=u-3518
+2026-12-18T10:02:04.961Z INFO  [http] GET /api/products/531 200 in 24 ms user=u-3658
+2026-12-18T10:02:32.993Z INFO  [http] GET /api/products/743 200 in 28 ms user=u-6469
+2026-12-18T10:03:26.688Z INFO  [checkout] Order 139980 paid by u-6956
+2026-12-18T10:03:42.563Z INFO  [http] GET /api/products/870 200 in 84 ms user=u-9029
+2026-12-18T10:04:24.255Z INFO  [http] GET /api/products/436 200 in 53 ms user=u-2029
+2026-12-18T10:04:57.023Z INFO  [http] GET /api/products/4 200 in 83 ms user=u-3623
+2026-12-18T10:05:30.633Z INFO  [http] GET /api/products/799 200 in 62 ms user=u-3518
+2026-12-18T10:06:20.068Z INFO  [http] GET /api/products/132 200 in 49 ms user=u-9456
+2026-12-18T10:06:49.516Z INFO  [checkout] Order 634942 paid by u-6469
+2026-12-18T10:07:01.944Z INFO  [http] GET /api/products/752 200 in 44 ms user=u-0764
+2026-12-18T10:07:15.916Z INFO  [checkout] Order 496217 paid by u-9549
+2026-12-18T10:07:26.628Z INFO  [http] GET /api/products/750 200 in 18 ms user=u-0615
+2026-12-18T10:07:43.294Z DEBUG [cache] Refreshed 94 items in 22 ms
+2026-12-18T10:08:32.067Z DEBUG [cache] Refreshed 189 items in 20 ms
+2026-12-18T10:09:20.918Z INFO  [http] GET /api/products/629 200 in 39 ms user=u-6500
+2026-12-18T10:09:37.941Z INFO  [http] GET /api/products/492 200 in 30 ms user=u-2364
+2026-12-18T10:10:00.326Z INFO  [http] GET /api/products/382 200 in 8 ms user=u-0615
+2026-12-18T10:10:19.958Z INFO  [http] GET /api/products/285 200 in 90 ms user=u-6956
+2026-12-18T10:11:14.803Z INFO  [http] GET /api/products/271 200 in 18 ms user=u-9121
+2026-12-18T10:11:26.989Z INFO  [checkout] Order 575045 paid by u-4745
+2026-12-18T10:12:02.917Z INFO  [http] GET /api/products/108 200 in 36 ms user=u-2182
+2026-12-18T10:12:44.816Z INFO  [http] GET /api/products/381 200 in 37 ms user=u-3658
+2026-12-18T10:13:43.368Z INFO  [http] GET /api/products/339 200 in 14 ms user=u-9594
+2026-12-18T10:14:05.980Z INFO  [http] GET /api/products/50 200 in 41 ms user=u-9121
+2026-12-18T10:14:28.891Z INFO  [http] GET /api/products/600 200 in 88 ms user=u-6956
+2026-12-18T10:15:14.226Z INFO  [checkout] Order 256620 paid by u-1487
+2026-12-18T10:15:55.524Z INFO  [http] GET /api/products/373 200 in 10 ms user=u-9549
+2026-12-18T10:16:30.046Z INFO  [http] GET /api/products/23 200 in 10 ms user=u-5306
+2026-12-18T10:17:08.535Z INFO  [http] GET /api/products/366 200 in 72 ms user=u-7105
+2026-12-18T10:17:39.136Z INFO  [http] GET /api/products/210 200 in 50 ms user=u-1930
+2026-12-18T10:18:30.014Z INFO  [http] GET /api/products/821 200 in 35 ms user=u-0951
+2026-12-18T10:19:03.148Z INFO  [http] GET /api/products/893 200 in 89 ms user=u-3944
+2026-12-18T10:19:33.011Z INFO  [http] GET /api/products/58 200 in 86 ms user=u-4745
+2026-12-18T10:20:27.592Z INFO  [http] GET /api/products/455 200 in 81 ms user=u-9121
+2026-12-18T10:21:14.925Z INFO  [http] GET /api/products/1 200 in 9 ms user=u-0792
+2026-12-18T10:21:50.243Z INFO  [http] GET /api/products/164 200 in 11 ms user=u-1543
+2026-12-18T10:22:01.963Z INFO  [http] GET /api/products/202 200 in 22 ms user=u-1014
+2026-12-18T10:22:21.519Z INFO  [http] GET /api/products/664 200 in 86 ms user=u-1014
+2026-12-18T10:23:12.316Z INFO  [http] GET /api/products/66 200 in 42 ms user=u-0792
+2026-12-18T10:24:11.489Z INFO  [checkout] Order 850149 paid by u-2182
+2026-12-18T10:24:22.763Z INFO  [checkout] Order 587866 paid by u-8780
+2026-12-18T10:25:09.231Z INFO  [http] GET /api/products/108 200 in 37 ms user=u-7105
+2026-12-18T10:25:51.912Z INFO  [http] GET /api/products/768 200 in 37 ms user=u-0792
+2026-12-18T10:26:14.446Z INFO  [http] GET /api/products/703 200 in 70 ms user=u-1145
+2026-12-18T10:26:39.915Z DEBUG [cache] Refreshed 121 items in 3 ms
+2026-12-18T10:27:33.266Z INFO  [http] GET /api/products/242 200 in 29 ms user=u-8314
+2026-12-18T10:28:20.901Z INFO  [http] GET /api/products/399 200 in 46 ms user=u-8859
+2026-12-18T10:28:42.645Z DEBUG [cache] Refreshed 364 items in 22 ms
+2026-12-18T10:29:34.483Z INFO  [http] GET /api/products/860 200 in 71 ms user=u-5306
+2026-12-18T10:30:27.742Z INFO  [http] GET /api/products/240 200 in 77 ms user=u-9029
+2026-12-18T10:31:17.599Z INFO  [http] GET /api/products/80 200 in 76 ms user=u-8314
+2026-12-18T10:31:34.109Z INFO  [http] GET /api/products/637 200 in 24 ms user=u-9265
+2026-12-18T10:32:33.031Z INFO  [checkout] Order 143672 paid by u-9549
+2026-12-18T10:33:18.713Z INFO  [http] GET /api/products/70 200 in 9 ms user=u-1187
+2026-12-18T10:34:10.204Z INFO  [checkout] Order 957275 paid by u-2182
+2026-12-18T10:35:05.888Z INFO  [http] GET /api/products/774 200 in 53 ms user=u-1543
+2026-12-18T10:35:27.034Z INFO  [http] GET /api/products/36 200 in 85 ms user=u-8780
+2026-12-18T10:36:19.294Z INFO  [http] GET /api/products/489 200 in 16 ms user=u-9549
+2026-12-18T10:36:33.209Z INFO  [checkout] Order 408763 paid by u-6956
+2026-12-18T10:37:00.359Z INFO  [http] GET /api/products/263 200 in 40 ms user=u-0792
+2026-12-18T10:37:46.328Z INFO  [http] GET /api/products/788 200 in 81 ms user=u-0764
+2026-12-18T10:38:20.763Z INFO  [http] GET /api/products/32 200 in 56 ms user=u-2472
+2026-12-18T10:38:52.355Z INFO  [checkout] Order 591720 paid by u-0792
+2026-12-18T10:39:29.882Z INFO  [http] GET /api/products/848 200 in 15 ms user=u-6868
+2026-12-18T10:40:20.001Z INFO  [http] GET /api/products/537 200 in 29 ms user=u-1487
+2026-12-18T10:41:08.004Z WARN  [http] Slow response: GET /api/search took 2424 ms
+2026-12-18T10:41:42.815Z INFO  [http] GET /api/products/846 200 in 27 ms user=u-3623
+2026-12-18T10:42:22.527Z WARN  [http] Slow response: GET /api/search took 2067 ms
+2026-12-18T10:43:01.834Z INFO  [http] GET /api/products/220 200 in 33 ms user=u-3623
+2026-12-18T10:43:19.785Z DEBUG [cache] Refreshed 51 items in 16 ms
+2026-12-18T10:44:08.805Z INFO  [http] GET /api/products/108 200 in 84 ms user=u-6956
+2026-12-18T10:44:36.404Z INFO  [http] GET /api/products/764 200 in 15 ms user=u-9456
+2026-12-18T10:45:31.211Z INFO  [http] GET /api/products/311 200 in 37 ms user=u-9456
+2026-12-18T10:46:26.388Z INFO  [http] GET /api/products/646 200 in 33 ms user=u-6500
+2026-12-18T10:46:42.705Z INFO  [http] GET /api/products/772 200 in 81 ms user=u-6469
+2026-12-18T10:47:09.159Z INFO  [http] GET /api/products/889 200 in 61 ms user=u-4745
+2026-12-18T10:47:57.449Z INFO  [http] GET /api/products/706 200 in 36 ms user=u-2364
+2026-12-18T10:48:18.658Z INFO  [http] GET /api/products/714 200 in 34 ms user=u-0764
+2026-12-18T10:48:38.720Z INFO  [http] GET /api/products/847 200 in 83 ms user=u-0951
+2026-12-18T10:49:24.740Z WARN  [http] Slow response: GET /api/search took 2337 ms
+2026-12-18T10:50:04.241Z INFO  [http] GET /api/products/336 200 in 28 ms user=u-1145
+2026-12-18T10:51:03.104Z INFO  [checkout] Order 272597 paid by u-1543
+2026-12-18T10:51:23.151Z INFO  [http] GET /api/products/814 200 in 42 ms user=u-9029
+2026-12-18T10:51:54.653Z INFO  [http] GET /api/products/110 200 in 39 ms user=u-1409
+2026-12-18T10:52:49.012Z INFO  [http] GET /api/products/409 200 in 59 ms user=u-7105
+2026-12-18T10:53:24.474Z INFO  [http] GET /api/products/23 200 in 22 ms user=u-1145
+2026-12-18T10:54:04.758Z INFO  [http] GET /api/products/249 200 in 59 ms user=u-6868
+2026-12-18T10:54:43.866Z INFO  [http] GET /api/products/235 200 in 89 ms user=u-2364
+2026-12-18T10:55:36.656Z INFO  [http] GET /api/products/128 200 in 62 ms user=u-9456
+2026-12-18T10:56:01.100Z INFO  [http] GET /api/products/430 200 in 35 ms user=u-9552
+2026-12-18T10:56:47.256Z INFO  [http] GET /api/products/870 200 in 58 ms user=u-0813
+2026-12-18T10:57:20.419Z INFO  [http] GET /api/products/531 200 in 90 ms user=u-3518
+2026-12-18T10:58:15.010Z INFO  [http] GET /api/products/399 200 in 66 ms user=u-1543
+2026-12-18T10:58:26.164Z INFO  [http] GET /api/products/734 200 in 29 ms user=u-9121
+2026-12-18T10:58:54.467Z INFO  [checkout] Order 667316 paid by u-1409
+2026-12-18T10:59:40.654Z INFO  [http] GET /api/products/812 200 in 51 ms user=u-9121
+2026-12-18T11:00:07.467Z INFO  [checkout] Order 320294 paid by u-3518
+2026-12-18T11:00:36.125Z INFO  [checkout] Order 864523 paid by u-1930
+2026-12-18T11:01:04.280Z INFO  [http] GET /api/products/392 200 in 55 ms user=u-0792
+2026-12-18T11:01:15.430Z INFO  [http] GET /api/products/644 200 in 90 ms user=u-9265
+2026-12-18T11:01:54.310Z INFO  [http] GET /api/products/760 200 in 55 ms user=u-9121
+2026-12-18T11:02:52.983Z ERROR [mail] Could not send receipt to customer51@example.com: mailbox full
+2026-12-18T11:03:26.951Z INFO  [http] GET /api/products/796 200 in 12 ms user=u-0615
+2026-12-18T11:03:59.231Z INFO  [http] GET /api/products/835 200 in 22 ms user=u-9265
+2026-12-18T11:04:42.814Z INFO  [checkout] Order 955825 paid by u-1014
+2026-12-18T11:05:16.561Z INFO  [http] GET /api/products/666 200 in 20 ms user=u-0813
+2026-12-18T11:05:44.273Z INFO  [checkout] Order 838407 paid by u-3658
+2026-12-18T11:06:28.695Z WARN  [http] Slow response: GET /api/search took 1761 ms
+2026-12-18T11:07:02.818Z INFO  [checkout] Order 394871 paid by u-9265
+2026-12-18T11:07:24.491Z INFO  [http] GET /api/products/497 200 in 58 ms user=u-1930
+2026-12-18T11:08:06.371Z INFO  [http] GET /api/products/157 200 in 42 ms user=u-3658
+2026-12-18T11:08:19.927Z INFO  [checkout] Order 440473 paid by u-9549
+2026-12-18T11:08:55.596Z INFO  [http] GET /api/products/16 200 in 88 ms user=u-5306
+2026-12-18T11:09:16.300Z INFO  [http] GET /api/products/257 200 in 81 ms user=u-1543
+2026-12-18T11:09:55.190Z INFO  [checkout] Order 914015 paid by u-9594
+2026-12-18T11:10:22.925Z INFO  [http] GET /api/products/413 200 in 72 ms user=u-8314
+2026-12-18T11:11:03.800Z INFO  [http] GET /api/products/93 200 in 89 ms user=u-4745
+2026-12-18T11:11:52.202Z INFO  [checkout] Order 618480 paid by u-1409
+2026-12-18T11:12:29.449Z INFO  [checkout] Order 803834 paid by u-5992
+2026-12-18T11:13:06.239Z INFO  [http] GET /api/products/847 200 in 21 ms user=u-0813
+2026-12-18T11:13:41.478Z INFO  [http] GET /api/products/148 200 in 66 ms user=u-6852
+2026-12-18T11:14:16.883Z INFO  [http] GET /api/products/753 200 in 4 ms user=u-8314
+2026-12-18T11:15:08.576Z INFO  [http] GET /api/products/510 200 in 89 ms user=u-1487
+2026-12-18T11:16:00.428Z INFO  [http] GET /api/products/693 200 in 13 ms user=u-3518
+2026-12-18T11:16:42.029Z INFO  [http] GET /api/products/22 200 in 82 ms user=u-6469
+2026-12-18T11:17:26.338Z DEBUG [cache] Refreshed 58 items in 17 ms
+2026-12-18T11:18:00.147Z INFO  [checkout] Order 135543 paid by u-1409
+2026-12-18T11:18:46.346Z INFO  [http] GET /api/products/97 200 in 88 ms user=u-2029
+2026-12-18T11:19:13.567Z INFO  [checkout] Order 908005 paid by u-1409
+2026-12-18T11:19:37.257Z INFO  [http] GET /api/products/568 200 in 10 ms user=u-1487
+2026-12-18T11:20:02.413Z INFO  [checkout] Order 449932 paid by u-0764
+2026-12-18T11:21:01.353Z INFO  [checkout] Order 313418 paid by u-3623
+2026-12-18T11:21:51.324Z INFO  [http] GET /api/products/731 200 in 42 ms user=u-9549
+2026-12-18T11:22:30.803Z INFO  [http] GET /api/products/42 200 in 55 ms user=u-4745
+2026-12-18T11:23:24.050Z INFO  [http] GET /api/products/409 200 in 42 ms user=u-1543
+2026-12-18T11:23:35.943Z INFO  [http] GET /api/products/487 200 in 81 ms user=u-0792
+2026-12-18T11:24:24.626Z DEBUG [cache] Refreshed 202 items in 20 ms
+2026-12-18T11:24:42.705Z INFO  [http] GET /api/products/611 200 in 14 ms user=u-1409
+2026-12-18T11:24:54.640Z INFO  [http] GET /api/products/781 200 in 26 ms user=u-1543
+2026-12-18T11:25:37.431Z INFO  [checkout] Order 912158 paid by u-1543
+2026-12-18T11:26:32.377Z INFO  [http] GET /api/products/893 200 in 21 ms user=u-9029
+2026-12-18T11:27:10.309Z INFO  [http] GET /api/products/190 200 in 57 ms user=u-6469
+2026-12-18T11:27:36.657Z INFO  [http] GET /api/products/593 200 in 10 ms user=u-3623
+2026-12-18T11:28:15.121Z INFO  [http] GET /api/products/793 200 in 57 ms user=u-6868
+2026-12-18T11:29:00.068Z INFO  [http] GET /api/products/15 200 in 53 ms user=u-8859
+2026-12-18T11:29:39.159Z DEBUG [cache] Refreshed 253 items in 25 ms
+2026-12-18T11:30:10.659Z INFO  [http] GET /api/products/484 200 in 31 ms user=u-0951
+2026-12-18T11:30:51.009Z INFO  [http] GET /api/products/701 200 in 89 ms user=u-5992
+2026-12-18T11:31:50.223Z INFO  [checkout] Order 227242 paid by u-9549
+2026-12-18T11:32:24.582Z INFO  [http] GET /api/products/249 200 in 61 ms user=u-3518
+2026-12-18T11:33:20.765Z INFO  [http] GET /api/products/731 200 in 22 ms user=u-8780
+2026-12-18T11:33:45.510Z INFO  [http] GET /api/products/472 200 in 89 ms user=u-1145
+2026-12-18T11:34:41.032Z INFO  [http] GET /api/products/12 200 in 11 ms user=u-5306
+2026-12-18T11:35:35.633Z INFO  [http] GET /api/products/82 200 in 53 ms user=u-9029
+2026-12-18T11:36:00.980Z INFO  [http] GET /api/products/882 200 in 66 ms user=u-8859
+2026-12-18T11:36:13.588Z INFO  [http] GET /api/products/746 200 in 60 ms user=u-0813
+2026-12-18T11:36:57.816Z INFO  [http] GET /api/products/120 200 in 50 ms user=u-8314
+2026-12-18T11:37:39.394Z INFO  [http] GET /api/products/797 200 in 61 ms user=u-3944
+2026-12-18T11:38:28.299Z INFO  [http] GET /api/products/287 200 in 11 ms user=u-1930
+2026-12-18T11:39:27.847Z INFO  [checkout] Order 729043 paid by u-0969
+2026-12-18T11:40:20.154Z ERROR [checkout] Payment 730338 failed: connection to 10.0.4.6:5432 timed out after 3074 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:40:25.385Z DEBUG [cache] Refreshed 208 items in 22 ms
+2026-12-18T11:40:54.239Z INFO  [checkout] Order 946705 paid by u-9594
+2026-12-18T11:41:18.432Z ERROR [checkout] Payment 264920 failed: connection to 10.0.4.2:5432 timed out after 3036 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:41:26.888Z INFO  [checkout] Order 699689 paid by u-0951
+2026-12-18T11:41:50.826Z INFO  [checkout] Order 674460 paid by u-3623
+2026-12-18T11:42:17.816Z ERROR [checkout] Payment 500281 failed: connection to 10.0.4.5:5432 timed out after 3100 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:42:24.239Z DEBUG [cache] Refreshed 168 items in 20 ms
+2026-12-18T11:42:37.948Z WARN  [pool] 19 of 20 connections in use, 42 requests waiting
+2026-12-18T11:42:44.470Z INFO  [checkout] Order 666820 paid by u-8780
+2026-12-18T11:43:21.407Z ERROR [checkout] Payment 707744 failed: connection to 10.0.4.6:5432 timed out after 3066 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:43:25.217Z ERROR [checkout] Payment 301655 failed: connection to 10.0.4.3:5432 timed out after 3023 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:43:33.367Z ERROR [checkout] Payment 522042 failed: connection to 10.0.4.4:5432 timed out after 3031 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:43:35.383Z ERROR [mail] Could not send receipt to customer14@example.com: mailbox full
+2026-12-18T11:44:04.323Z ERROR [checkout] Payment 726222 failed: connection to 10.0.4.2:5432 timed out after 3044 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:44:08.209Z ERROR [checkout] Payment 692942 failed: connection to 10.0.4.9:5432 timed out after 3075 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:44:14.436Z WARN  [pool] 18 of 20 connections in use, 33 requests waiting
+2026-12-18T11:44:21.986Z INFO  [checkout] Order 237262 paid by u-1145
+2026-12-18T11:45:13.387Z WARN  [pool] 18 of 20 connections in use, 6 requests waiting
+2026-12-18T11:45:16.469Z WARN  [pool] 19 of 20 connections in use, 59 requests waiting
+2026-12-18T11:45:24.406Z ERROR [checkout] Payment 225741 failed: connection to 10.0.4.3:5432 timed out after 3032 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:45:28.942Z ERROR [checkout] Payment 802253 failed: connection to 10.0.4.8:5432 timed out after 3023 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:45:33.738Z WARN  [pool] 18 of 20 connections in use, 16 requests waiting
+2026-12-18T11:45:36.924Z ERROR [checkout] Payment 679689 failed: connection to 10.0.4.2:5432 timed out after 3006 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:45:40.779Z WARN  [pool] 19 of 20 connections in use, 8 requests waiting
+2026-12-18T11:45:42.203Z ERROR [checkout] Payment 809769 failed: connection to 10.0.4.6:5432 timed out after 3075 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:45:48.107Z INFO  [checkout] Order 593591 paid by u-6956
+2026-12-18T11:46:17.388Z ERROR [checkout] Payment 276765 failed: connection to 10.0.4.9:5432 timed out after 3030 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:46:25.913Z DEBUG [cache] Refreshed 16 items in 15 ms
+2026-12-18T11:47:11.949Z ERROR [checkout] Payment 973292 failed: connection to 10.0.4.5:5432 timed out after 3009 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:47:19.910Z INFO  [checkout] Order 885475 paid by u-9549
+2026-12-18T11:48:08.948Z WARN  [http] Slow response: GET /api/search took 2577 ms
+2026-12-18T11:49:00.347Z ERROR [checkout] Payment 438234 failed: connection to 10.0.4.5:5432 timed out after 3061 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:49:03.753Z ERROR [checkout] Payment 159481 failed: connection to 10.0.4.4:5432 timed out after 3091 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:49:08.449Z DEBUG [cache] Refreshed 86 items in 9 ms
+2026-12-18T11:49:39.584Z ERROR [checkout] Payment 980345 failed: connection to 10.0.4.6:5432 timed out after 3042 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:49:47.467Z ERROR [checkout] Payment 605871 failed: connection to 10.0.4.3:5432 timed out after 3019 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:49:55.684Z WARN  [pool] 18 of 20 connections in use, 40 requests waiting
+2026-12-18T11:50:01.206Z ERROR [checkout] Payment 481975 failed: connection to 10.0.4.8:5432 timed out after 3033 ms
+com.example.db.PoolTimeoutException: no connection available
+	at com.example.db.Pool.acquire(Pool.java:118)
+	at com.example.shop.Checkout.pay(Checkout.java:64)
+2026-12-18T11:50:10.099Z DEBUG [cache] Refreshed 209 items in 10 ms
+2026-12-18T11:50:41.300Z WARN  [pool] 18 of 20 connections in use, 45 requests waiting
+2026-12-18T11:50:43.349Z INFO  [checkout] Order 635596 paid by u-9549
+2026-12-18T11:51:15.966Z INFO  [checkout] Order 652166 paid by u-1487
+2026-12-18T11:51:34.223Z WARN  [pool] 19 of 20 connections in use, 41 requests waiting
+2026-12-18T11:51:37.534Z INFO  [checkout] Order 907870 paid by u-7105
+2026-12-18T11:52:23.081Z INFO  [http] GET /api/products/849 200 in 15 ms user=u-8859
+2026-12-18T11:53:09.179Z INFO  [checkout] Order 316040 paid by u-9549
+2026-12-18T11:53:50.831Z INFO  [checkout] Order 301515 paid by u-2364
+2026-12-18T11:54:16.708Z INFO  [http] GET /api/products/751 200 in 70 ms user=u-1014
+2026-12-18T11:55:08.530Z DEBUG [cache] Refreshed 187 items in 11 ms
+2026-12-18T11:55:32.968Z INFO  [http] GET /api/products/505 200 in 15 ms user=u-5306
+2026-12-18T11:56:02.136Z INFO  [checkout] Order 797808 paid by u-3944
+2026-12-18T11:56:25.375Z INFO  [http] GET /api/products/38 200 in 24 ms user=u-2029
+2026-12-18T11:57:03.364Z INFO  [checkout] Order 645073 paid by u-9594
+2026-12-18T11:58:02.365Z INFO  [http] GET /api/products/732 200 in 35 ms user=u-6956
+2026-12-18T11:58:51.590Z INFO  [checkout] Order 887811 paid by u-0792
+2026-12-18T11:59:15.748Z INFO  [http] GET /api/products/507 200 in 61 ms user=u-0764
+2026-12-18T11:59:27.137Z INFO  [checkout] Order 121692 paid by u-6852
+2026-12-18T12:00:25.186Z INFO  [http] GET /api/products/172 200 in 17 ms user=u-9029
+2026-12-18T12:00:47.030Z INFO  [checkout] Order 120396 paid by u-1543
+2026-12-18T12:01:44.267Z INFO  [checkout] Order 118546 paid by u-8859
+2026-12-18T12:02:26.244Z INFO  [http] GET /api/products/720 200 in 60 ms user=u-1543
+2026-12-18T12:02:53.183Z INFO  [http] GET /api/products/47 200 in 38 ms user=u-5992
+2026-12-18T12:03:26.779Z INFO  [http] GET /api/products/287 200 in 18 ms user=u-5992
+2026-12-18T12:03:42.554Z DEBUG [cache] Refreshed 313 items in 8 ms
+2026-12-18T12:04:36.586Z INFO  [http] GET /api/products/474 200 in 54 ms user=u-8314
+2026-12-18T12:05:33.650Z INFO  [http] GET /api/products/399 200 in 57 ms user=u-8859
+2026-12-18T12:06:25.405Z INFO  [http] GET /api/products/54 200 in 50 ms user=u-0969
+2026-12-18T12:06:55.732Z INFO  [checkout] Order 556740 paid by u-6868
+2026-12-18T12:07:45.834Z DEBUG [cache] Refreshed 215 items in 28 ms
+2026-12-18T12:08:23.150Z INFO  [http] GET /api/products/697 200 in 49 ms user=u-6852
+2026-12-18T12:09:17.011Z INFO  [http] GET /api/products/374 200 in 17 ms user=u-9121
+2026-12-18T12:09:36.205Z INFO  [http] GET /api/products/517 200 in 89 ms user=u-2472
+2026-12-18T12:09:57.406Z INFO  [http] GET /api/products/796 200 in 62 ms user=u-6469
+2026-12-18T12:10:48.905Z DEBUG [cache] Refreshed 30 items in 2 ms
+2026-12-18T12:11:41.939Z INFO  [http] GET /api/products/695 200 in 83 ms user=u-3944
+2026-12-18T12:12:23.036Z INFO  [checkout] Order 751436 paid by u-1543
+2026-12-18T12:12:45.444Z INFO  [http] GET /api/products/243 200 in 9 ms user=u-1487
+2026-12-18T12:13:01.170Z INFO  [http] GET /api/products/124 200 in 11 ms user=u-8859
+2026-12-18T12:13:59.923Z DEBUG [cache] Refreshed 147 items in 3 ms
+2026-12-18T12:14:32.151Z INFO  [http] GET /api/products/451 200 in 19 ms user=u-0764
+2026-12-18T12:14:49.416Z INFO  [http] GET /api/products/592 200 in 40 ms user=u-3944
+2026-12-18T12:15:11.559Z INFO  [http] GET /api/products/295 200 in 62 ms user=u-1930
+2026-12-18T12:15:55.395Z INFO  [http] GET /api/products/207 200 in 74 ms user=u-2029
+2026-12-18T12:16:29.627Z INFO  [http] GET /api/products/490 200 in 64 ms user=u-9029
+2026-12-18T12:16:40.193Z INFO  [http] GET /api/products/525 200 in 73 ms user=u-3658
+2026-12-18T12:17:39.946Z INFO  [http] GET /api/products/362 200 in 24 ms user=u-6852
+2026-12-18T12:18:05.276Z INFO  [http] GET /api/products/292 200 in 31 ms user=u-1487
+2026-12-18T12:18:18.564Z INFO  [http] GET /api/products/69 200 in 81 ms user=u-9265
+2026-12-18T12:18:50.397Z INFO  [http] GET /api/products/855 200 in 60 ms user=u-9265
+2026-12-18T12:19:36.230Z INFO  [http] GET /api/products/694 200 in 23 ms user=u-1014
+2026-12-18T12:20:03.691Z INFO  [http] GET /api/products/208 200 in 82 ms user=u-1930
+2026-12-18T12:20:56.530Z INFO  [checkout] Order 199668 paid by u-0813
+2026-12-18T12:21:19.647Z INFO  [http] GET /api/products/721 200 in 20 ms user=u-1014
+2026-12-18T12:22:13.784Z INFO  [http] GET /api/products/564 200 in 78 ms user=u-5992
+2026-12-18T12:22:48.585Z WARN  [http] Slow response: GET /api/search took 1612 ms
+2026-12-18T12:23:18.893Z INFO  [checkout] Order 751584 paid by u-8859
+2026-12-18T12:23:34.709Z INFO  [checkout] Order 580145 paid by u-1487
+2026-12-18T12:24:20.400Z INFO  [http] GET /api/products/539 200 in 75 ms user=u-8859
+2026-12-18T12:24:49.805Z INFO  [http] GET /api/products/764 200 in 67 ms user=u-3658
+2026-12-18T12:25:22.311Z INFO  [http] GET /api/products/823 200 in 22 ms user=u-9456
+2026-12-18T12:26:00.090Z INFO  [http] GET /api/products/842 200 in 46 ms user=u-6956
+2026-12-18T12:26:59.248Z INFO  [http] GET /api/products/334 200 in 30 ms user=u-9456
+2026-12-18T12:27:53.026Z WARN  [http] Slow response: GET /api/search took 1194 ms
+2026-12-18T12:28:16.307Z DEBUG [cache] Refreshed 284 items in 25 ms
+2026-12-18T12:28:42.447Z INFO  [http] GET /api/products/530 200 in 70 ms user=u-9456
+2026-12-18T12:29:11.608Z INFO  [http] GET /api/products/693 200 in 48 ms user=u-9594
+2026-12-18T12:30:09.537Z INFO  [http] GET /api/products/235 200 in 16 ms user=u-1014
+2026-12-18T12:30:37.574Z INFO  [http] GET /api/products/588 200 in 23 ms user=u-0615
+2026-12-18T12:31:36.450Z INFO  [http] GET /api/products/786 200 in 83 ms user=u-2364
+2026-12-18T12:32:03.835Z INFO  [http] GET /api/products/95 200 in 25 ms user=u-2029
+2026-12-18T12:32:29.845Z WARN  [http] Slow response: GET /api/search took 2272 ms
+2026-12-18T12:33:04.915Z INFO  [http] GET /api/products/302 200 in 47 ms user=u-0764
+2026-12-18T12:33:59.160Z INFO  [http] GET /api/products/537 200 in 41 ms user=u-0764
+2026-12-18T12:34:19.422Z DEBUG [cache] Refreshed 103 items in 2 ms
+2026-12-18T12:35:01.361Z INFO  [http] GET /api/products/584 200 in 84 ms user=u-6469
+2026-12-18T12:35:45.002Z INFO  [http] GET /api/products/315 200 in 74 ms user=u-5306
+2026-12-18T12:36:41.100Z INFO  [http] GET /api/products/601 200 in 5 ms user=u-2472
+2026-12-18T12:37:01.566Z INFO  [http] GET /api/products/581 200 in 38 ms user=u-2182
+2026-12-18T12:37:37.203Z INFO  [http] GET /api/products/421 200 in 81 ms user=u-5992
+2026-12-18T12:37:54.521Z INFO  [http] GET /api/products/110 200 in 7 ms user=u-1543
+2026-12-18T12:38:08.502Z DEBUG [cache] Refreshed 249 items in 20 ms
+2026-12-18T12:38:39.665Z INFO  [checkout] Order 113098 paid by u-2364
+2026-12-18T12:39:05.362Z INFO  [checkout] Order 388827 paid by u-8314
+2026-12-18T12:39:17.879Z INFO  [http] GET /api/products/597 200 in 12 ms user=u-9265
+2026-12-18T12:39:37.020Z INFO  [http] GET /api/products/56 200 in 32 ms user=u-9552
+2026-12-18T12:40:16.450Z WARN  [http] Slow response: GET /api/search took 1223 ms
+2026-12-18T12:40:57.045Z INFO  [http] GET /api/products/164 200 in 79 ms user=u-3518
+2026-12-18T12:41:23.835Z DEBUG [cache] Refreshed 243 items in 10 ms
+2026-12-18T12:41:53.908Z INFO  [http] GET /api/products/508 200 in 12 ms user=u-6852
+2026-12-18T12:42:37.598Z INFO  [http] GET /api/products/227 200 in 56 ms user=u-9029
+2026-12-18T12:43:07.022Z INFO  [checkout] Order 931265 paid by u-6852
+2026-12-18T12:43:22.388Z INFO  [http] GET /api/products/192 200 in 4 ms user=u-1487
+2026-12-18T12:43:51.343Z INFO  [http] GET /api/products/547 200 in 53 ms user=u-0969
+2026-12-18T12:44:22.126Z INFO  [http] GET /api/products/433 200 in 48 ms user=u-4745
+2026-12-18T12:44:44.290Z INFO  [http] GET /api/products/353 200 in 34 ms user=u-9456
+2026-12-18T12:44:56.349Z INFO  [http] GET /api/products/825 200 in 23 ms user=u-6852
+2026-12-18T12:45:41.276Z INFO  [http] GET /api/products/558 200 in 20 ms user=u-4745
+2026-12-18T12:46:13.824Z INFO  [checkout] Order 351851 paid by u-8314
+2026-12-18T12:46:41.414Z INFO  [http] GET /api/products/386 200 in 84 ms user=u-2364
+2026-12-18T12:47:02.516Z WARN  [http] Slow response: GET /api/search took 1837 ms
+2026-12-18T12:47:23.134Z INFO  [http] GET /api/products/724 200 in 37 ms user=u-8859
+2026-12-18T12:48:18.376Z INFO  [http] GET /api/products/548 200 in 35 ms user=u-9552
+2026-12-18T12:48:59.893Z INFO  [http] GET /api/products/769 200 in 19 ms user=u-0764
+2026-12-18T12:49:13.753Z INFO  [checkout] Order 909232 paid by u-3658
+2026-12-18T12:49:25.148Z INFO  [checkout] Order 425885 paid by u-5306
+2026-12-18T12:49:54.181Z INFO  [http] GET /api/products/795 200 in 33 ms user=u-6956
+2026-12-18T12:50:13.069Z DEBUG [cache] Refreshed 297 items in 30 ms
+2026-12-18T12:50:42.304Z INFO  [http] GET /api/products/198 200 in 12 ms user=u-9029
+2026-12-18T12:50:56.836Z INFO  [http] GET /api/products/734 200 in 55 ms user=u-1487
+2026-12-18T12:51:24.475Z INFO  [checkout] Order 912643 paid by u-9549
+2026-12-18T12:52:21.375Z INFO  [http] GET /api/products/696 200 in 88 ms user=u-9265
+2026-12-18T12:53:15.720Z INFO  [http] GET /api/products/717 200 in 63 ms user=u-6852
+2026-12-18T12:54:15.927Z INFO  [http] GET /api/products/644 200 in 16 ms user=u-3518
+2026-12-18T12:54:40.623Z INFO  [http] GET /api/products/752 200 in 32 ms user=u-6469
+2026-12-18T12:55:10.441Z INFO  [http] GET /api/products/203 200 in 42 ms user=u-0951
+2026-12-18T12:55:39.318Z INFO  [http] GET /api/products/645 200 in 85 ms user=u-3518
+2026-12-18T12:56:17.509Z INFO  [http] GET /api/products/734 200 in 70 ms user=u-1145
+2026-12-18T12:57:14.589Z INFO  [http] GET /api/products/358 200 in 4 ms user=u-5992
+2026-12-18T12:58:05.293Z INFO  [checkout] Order 145046 paid by u-2364
+2026-12-18T12:58:46.250Z INFO  [http] GET /api/products/698 200 in 18 ms user=u-6469
+2026-12-18T12:59:35.936Z INFO  [http] GET /api/products/354 200 in 15 ms user=u-1014
+2026-12-18T13:00:20.765Z INFO  [http] GET /api/products/631 200 in 32 ms user=u-3944
+2026-12-18T13:00:57.972Z INFO  [http] GET /api/products/435 200 in 60 ms user=u-0969
+2026-12-18T13:01:41.849Z INFO  [checkout] Order 979637 paid by u-9594
+2026-12-18T13:02:17.210Z INFO  [http] GET /api/products/439 200 in 90 ms user=u-0764
+2026-12-18T13:03:09.501Z INFO  [checkout] Order 898933 paid by u-0615
+2026-12-18T13:03:21.825Z INFO  [checkout] Order 686286 paid by u-1145
+2026-12-18T13:03:40.799Z INFO  [http] GET /api/products/653 200 in 34 ms user=u-2182
+2026-12-18T13:04:03.172Z WARN  [http] Slow response: GET /api/search took 2465 ms
+2026-12-18T13:04:30.651Z INFO  [http] GET /api/products/319 200 in 21 ms user=u-9549
+2026-12-18T13:05:14.494Z INFO  [http] GET /api/products/244 200 in 34 ms user=u-5306
+2026-12-18T13:05:50.958Z INFO  [http] GET /api/products/657 200 in 48 ms user=u-9029
+2026-12-18T13:06:07.601Z INFO  [checkout] Order 690629 paid by u-6852
+2026-12-18T13:06:34.561Z INFO  [checkout] Order 545262 paid by u-8314
+2026-12-18T13:07:17.472Z INFO  [http] GET /api/products/860 200 in 55 ms user=u-1409
+2026-12-18T13:07:33.369Z INFO  [http] GET /api/products/499 200 in 30 ms user=u-6469
+2026-12-18T13:07:46.201Z INFO  [http] GET /api/products/114 200 in 43 ms user=u-9594
+2026-12-18T13:08:44.455Z INFO  [http] GET /api/products/480 200 in 76 ms user=u-2029
+2026-12-18T13:09:09.046Z INFO  [http] GET /api/products/12 200 in 63 ms user=u-3623
+2026-12-18T13:09:23.756Z INFO  [checkout] Order 691033 paid by u-1145
+2026-12-18T13:09:38.444Z INFO  [http] GET /api/products/501 200 in 28 ms user=u-2182
+2026-12-18T13:10:05.093Z INFO  [http] GET /api/products/660 200 in 40 ms user=u-1930
+2026-12-18T13:11:01.257Z INFO  [http] GET /api/products/669 200 in 35 ms user=u-8780
+2026-12-18T13:11:18.793Z INFO  [http] GET /api/products/405 200 in 22 ms user=u-1487
+2026-12-18T13:11:47.538Z WARN  [http] Slow response: GET /api/search took 3793 ms
+2026-12-18T13:12:05.850Z INFO  [checkout] Order 425424 paid by u-1930
+2026-12-18T13:12:31.845Z INFO  [http] GET /api/products/365 200 in 44 ms user=u-7105
+2026-12-18T13:13:00.378Z INFO  [http] GET /api/products/858 200 in 36 ms user=u-6852
+2026-12-18T13:13:13.822Z INFO  [http] GET /api/products/644 200 in 55 ms user=u-0792
+2026-12-18T13:14:10.511Z INFO  [http] GET /api/products/749 200 in 24 ms user=u-9029
+2026-12-18T13:14:50.145Z INFO  [http] GET /api/products/705 200 in 33 ms user=u-8314
+2026-12-18T13:15:07.411Z INFO  [http] GET /api/products/92 200 in 9 ms user=u-9594
+2026-12-18T13:15:41.381Z INFO  [http] GET /api/products/3 200 in 8 ms user=u-1930
+2026-12-18T13:16:34.435Z INFO  [checkout] Order 250116 paid by u-1487
+2026-12-18T13:16:47.727Z INFO  [http] GET /api/products/432 200 in 47 ms user=u-1187
+2026-12-18T13:17:19.845Z INFO  [http] GET /api/products/181 200 in 25 ms user=u-3658
+2026-12-18T13:17:44.576Z INFO  [http] GET /api/products/692 200 in 48 ms user=u-6868
+2026-12-18T13:18:04.331Z INFO  [http] GET /api/products/530 200 in 62 ms user=u-9456
+2026-12-18T13:19:02.886Z DEBUG [cache] Refreshed 89 items in 13 ms
+2026-12-18T13:20:00.830Z INFO  [http] GET /api/products/830 200 in 11 ms user=u-0969
+2026-12-18T13:20:41.584Z INFO  [http] GET /api/products/432 200 in 51 ms user=u-0813
+2026-12-18T13:21:24.886Z INFO  [http] GET /api/products/352 200 in 71 ms user=u-2472
+2026-12-18T13:22:16.757Z INFO  [http] GET /api/products/459 200 in 14 ms user=u-0951
+2026-12-18T13:22:59.594Z INFO  [http] GET /api/products/427 200 in 50 ms user=u-9121
+2026-12-18T13:23:21.267Z INFO  [http] GET /api/products/117 200 in 33 ms user=u-3518
+2026-12-18T13:24:20.767Z INFO  [http] GET /api/products/115 200 in 32 ms user=u-1145
+2026-12-18T13:25:02.686Z INFO  [http] GET /api/products/258 200 in 66 ms user=u-7105
+2026-12-18T13:25:40.586Z INFO  [http] GET /api/products/714 200 in 18 ms user=u-0764
+2026-12-18T13:26:35.871Z INFO  [http] GET /api/products/418 200 in 90 ms user=u-1187
+2026-12-18T13:27:25.515Z INFO  [http] GET /api/products/564 200 in 68 ms user=u-5992
+2026-12-18T13:28:07.527Z WARN  [http] Slow response: GET /api/search took 1418 ms
+2026-12-18T13:28:40.557Z INFO  [http] GET /api/products/176 200 in 28 ms user=u-6868
+2026-12-18T13:29:13.382Z INFO  [http] GET /api/products/795 200 in 83 ms user=u-0792
+2026-12-18T13:29:44.042Z INFO  [http] GET /api/products/16 200 in 80 ms user=u-1409
+2026-12-18T13:30:17.138Z INFO  [http] GET /api/products/437 200 in 15 ms user=u-1930
+2026-12-18T13:31:16.117Z INFO  [http] GET /api/products/746 200 in 49 ms user=u-8314
+2026-12-18T13:31:44.823Z INFO  [checkout] Order 900711 paid by u-5306
+2026-12-18T13:32:36.381Z INFO  [http] GET /api/products/526 200 in 71 ms user=u-9265
+2026-12-18T13:33:22.618Z INFO  [http] GET /api/products/362 200 in 16 ms user=u-9265
+2026-12-18T13:33:59.115Z INFO  [checkout] Order 135805 paid by u-6852
+2026-12-18T13:34:22.457Z INFO  [http] GET /api/products/22 200 in 78 ms user=u-9594
+2026-12-18T13:34:38.113Z INFO  [http] GET /api/products/76 200 in 37 ms user=u-3518
+2026-12-18T13:34:55.894Z DEBUG [cache] Refreshed 361 items in 22 ms
+2026-12-18T13:35:24.896Z INFO  [http] GET /api/products/257 200 in 72 ms user=u-3944
+2026-12-18T13:36:22.350Z INFO  [http] GET /api/products/155 200 in 66 ms user=u-0764
+2026-12-18T13:36:56.857Z INFO  [http] GET /api/products/37 200 in 13 ms user=u-3518
+2026-12-18T13:37:37.614Z INFO  [http] GET /api/products/402 200 in 64 ms user=u-8314
+2026-12-18T13:38:21.234Z INFO  [http] GET /api/products/894 200 in 82 ms user=u-9121
+2026-12-18T13:38:35.221Z INFO  [http] GET /api/products/319 200 in 20 ms user=u-2364
+2026-12-18T13:39:16.838Z INFO  [http] GET /api/products/370 200 in 63 ms user=u-0969
+2026-12-18T13:39:55.362Z INFO  [http] GET /api/products/322 200 in 4 ms user=u-0969
+2026-12-18T13:40:34.021Z INFO  [http] GET /api/products/255 200 in 62 ms user=u-8859
+2026-12-18T13:40:47.687Z INFO  [http] GET /api/products/148 200 in 38 ms user=u-3658
+2026-12-18T13:41:10.268Z INFO  [http] GET /api/products/366 200 in 76 ms user=u-6868
+2026-12-18T13:41:47.715Z WARN  [http] Slow response: GET /api/search took 1139 ms
+2026-12-18T13:42:42.097Z DEBUG [cache] Refreshed 112 items in 25 ms
+2026-12-18T13:43:14.101Z INFO  [http] GET /api/products/372 200 in 40 ms user=u-6852
+2026-12-18T13:44:07.697Z DEBUG [cache] Refreshed 46 items in 10 ms
+2026-12-18T13:45:05.371Z INFO  [http] GET /api/products/522 200 in 85 ms user=u-6852
+2026-12-18T13:45:33.415Z INFO  [http] GET /api/products/343 200 in 11 ms user=u-0969
+2026-12-18T13:46:17.801Z DEBUG [cache] Refreshed 256 items in 17 ms
+2026-12-18T13:46:45.240Z INFO  [http] GET /api/products/358 200 in 23 ms user=u-9549
+2026-12-18T13:47:05.687Z DEBUG [cache] Refreshed 242 items in 13 ms
+2026-12-18T13:47:37.309Z INFO  [http] GET /api/products/173 200 in 79 ms user=u-1187
+2026-12-18T13:47:55.258Z INFO  [checkout] Order 861952 paid by u-6868
+2026-12-18T13:48:32.348Z DEBUG [cache] Refreshed 47 items in 30 ms
+2026-12-18T13:48:52.598Z DEBUG [cache] Refreshed 101 items in 10 ms
+2026-12-18T13:49:31.365Z ERROR [mail] Could not send receipt to customer89@example.com: mailbox full
+2026-12-18T13:50:02.069Z INFO  [checkout] Order 979322 paid by u-3623
+2026-12-18T13:50:28.919Z INFO  [http] GET /api/products/264 200 in 73 ms user=u-2472
+2026-12-18T13:51:16.242Z INFO  [http] GET /api/products/722 200 in 6 ms user=u-1409
+2026-12-18T13:51:28.914Z INFO  [http] GET /api/products/618 200 in 40 ms user=u-0764
+2026-12-18T13:52:11.751Z INFO  [http] GET /api/products/59 200 in 20 ms user=u-8859
+2026-12-18T13:52:23.835Z INFO  [http] GET /api/products/897 200 in 77 ms user=u-0969
+2026-12-18T13:53:09.277Z INFO  [http] GET /api/products/550 200 in 86 ms user=u-5306
+2026-12-18T13:53:51.217Z DEBUG [cache] Refreshed 174 items in 11 ms
+2026-12-18T13:54:45.497Z INFO  [http] GET /api/products/416 200 in 82 ms user=u-0969
+2026-12-18T13:55:03.815Z INFO  [checkout] Order 147672 paid by u-8780
+2026-12-18T13:55:45.506Z INFO  [http] GET /api/products/613 200 in 55 ms user=u-1145
+2026-12-18T13:56:42.026Z INFO  [checkout] Order 432285 paid by u-6868
+2026-12-18T13:57:24.425Z INFO  [http] GET /api/products/629 200 in 46 ms user=u-8314
+2026-12-18T13:57:39.146Z INFO  [http] GET /api/products/543 200 in 15 ms user=u-9265
+2026-12-18T13:58:30.551Z INFO  [http] GET /api/products/697 200 in 79 ms user=u-4745
+2026-12-18T13:58:47.588Z WARN  [http] Slow response: GET /api/search took 2355 ms
+2026-12-18T13:59:09.832Z INFO  [http] GET /api/products/729 200 in 65 ms user=u-6469
+2026-12-18T13:59:58.791Z INFO  [http] GET /api/products/563 200 in 62 ms user=u-4745

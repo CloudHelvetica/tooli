@@ -4,6 +4,7 @@ import Button from '~/components/ui/Button.astro';
 import Select from '~/components/ui/Select.astro';
 import Toggle from '~/components/ui/Toggle.astro';
 import TextArea from '~/components/ui/TextArea.astro';
+import { DOT_EXAMPLES, ENGINES } from './graphviz';
 import { BACKGROUNDS, EXAMPLES, SCALES, THEMES } from './logic';
 ---
 
@@ -16,7 +17,10 @@ import { BACKGROUNDS, EXAMPLES, SCALES, THEMES } from './logic';
 			class="w-56"
 			options={[
 				{ value: '', label: 'Choose an example…' },
-				...Object.entries(EXAMPLES).map(([value, example]) => ({ value, label: example.label })),
+				...Object.entries({ ...EXAMPLES, ...DOT_EXAMPLES }).map(([value, example]) => ({
+					value,
+					label: example.label,
+				})),
 			]}
 		/>
 		<Select
@@ -26,11 +30,41 @@ import { BACKGROUNDS, EXAMPLES, SCALES, THEMES } from './logic';
 			class="w-44"
 			options={Object.entries(THEMES).map(([value, label]) => ({ value, label }))}
 		/>
+		<div id="engine-row" hidden>
+			<Select
+				id="engine"
+				label="Layout"
+				value="dot"
+				class="w-56"
+				options={Object.entries(ENGINES).map(([value, label]) => ({ value, label }))}
+			/>
+		</div>
 	</div>
 
 	<div class="tool-split">
 		<div class="flex min-w-0 flex-col gap-3">
 			<TextArea id="input" label="Mermaid" rows={20} value={EXAMPLES.flowchart.code} paste clear />
+			<p class="text-xs text-muted">
+				Write{' '}
+				<a
+					class="underline hover:text-accent"
+					href="https://mermaid.js.org/intro/"
+					target="_blank"
+					rel="noopener"
+				>
+					Mermaid
+				</a>{' '}
+				or{' '}
+				<a
+					class="underline hover:text-accent"
+					href="https://graphviz.org/doc/info/lang.html"
+					target="_blank"
+					rel="noopener"
+				>
+					Graphviz (DOT)
+				</a>
+				: Tooli recognises which one it is.
+			</p>
 			<div
 				id="diagram-error"
 				role="alert"
@@ -99,8 +133,8 @@ import { BACKGROUNDS, EXAMPLES, SCALES, THEMES } from './logic';
 				</Button>
 			</div>
 			<p class="text-xs text-muted">
-				Diagrams are drawn on your device in a sealed-off frame that can't run scripts on this page or reach
-				the network. Your text isn't saved: copy it or download the SVG to keep it.
+				Diagrams are drawn on your device, sealed off from this page and the network. Your text isn't saved:
+				copy it or download the SVG to keep it.
 			</p>
 		</div>
 	</div>
@@ -126,8 +160,17 @@ import { BACKGROUNDS, EXAMPLES, SCALES, THEMES } from './logic';
 		svgSize,
 		type Background,
 		type DiagramError,
-		type ExampleId,
+		type Example,
 	} from './logic';
+	import {
+		describeDotError,
+		detectLanguage,
+		DOT_EXAMPLES,
+		safeLinks,
+		type Engine,
+		type Language,
+	} from './graphviz';
+	import { renderDot } from './graphviz-client';
 	import { MermaidSandbox } from './sandbox';
 
 	const input = $<HTMLTextAreaElement>('input');
@@ -186,12 +229,31 @@ import { BACKGROUNDS, EXAMPLES, SCALES, THEMES } from './logic';
 		preview.hidden = true;
 	}
 
+	let language: Language = 'mermaid';
+
+	/** Follow the language of the text: only Graphviz has layouts to choose from. */
+	function setLanguage(next: Language): void {
+		if (next === language) return;
+		language = next;
+		$('engine-row').hidden = next !== 'dot';
+		const label = document.querySelector('label[for="input"]');
+		if (label) label.textContent = next === 'dot' ? 'Graphviz (DOT)' : 'Mermaid';
+	}
+
+	/** Lay out DOT text with Graphviz: its SVG, or what is wrong with the text. */
+	async function drawDot(text: string, dark: boolean): Promise<{ svg: string } | { error: DiagramError }> {
+		const { svg, messages } = await renderDot(text, val('engine') as Engine, dark);
+		return svg ? { svg: safeLinks(svg) } : { error: describeDotError(messages, text) };
+	}
+
 	/** Draw the diagram; false when it is already drawn. */
 	async function draw(): Promise<boolean> {
 		const text = input.value;
 		const theme = resolveTheme(val('theme'), siteIsDark());
-		if (`${theme}\n${text}` === drawn) return false;
-		drawn = `${theme}\n${text}`;
+		setLanguage(detectLanguage(text) ?? language);
+		const wanted = `${theme} ${language === 'dot' ? val('engine') : ''}\n${text}`;
+		if (wanted === drawn) return false;
+		drawn = wanted;
 		const dark = isDarkTheme(theme);
 		stage.style.background = (dark ? BACKGROUNDS.dark.color : BACKGROUNDS.white.color) ?? '';
 		$('blocked-note').hidden = true;
@@ -203,21 +265,29 @@ import { BACKGROUNDS, EXAMPLES, SCALES, THEMES } from './logic';
 			setVal('status', '');
 			return true;
 		}
-		const tooLong = checkLength(text);
+		const tooLong = language === 'mermaid' ? checkLength(text) : null;
 		if (tooLong) return fail(tooLong, text);
 		const started = performance.now();
-		const result = await sandbox.render(text, mermaidConfig(theme));
-		// Only files from the web are refused: the frame has no network access.
-		$('blocked-note').hidden = !result.blocked.length || Boolean(result.error);
-		if (result.blocked.length) setVal('blocked-note', blockedNote(result.blocked));
-		if (result.error) {
-			const error = describeError(result.error, text, result.diagramType);
-			return fail(result.blocked.length ? { ...error, detail: blockedNote(result.blocked) } : error, text);
+		let svg: string;
+		if (language === 'dot') {
+			setVal('status', 'Drawing…');
+			const result = await drawDot(text, dark);
+			if ('error' in result) return fail(result.error, text);
+			svg = standaloneSvg(result.svg);
+		} else {
+			const result = await sandbox.render(text, mermaidConfig(theme));
+			// Only files from the web are refused: the frame has no network access.
+			$('blocked-note').hidden = !result.blocked.length || Boolean(result.error);
+			if (result.blocked.length) setVal('blocked-note', blockedNote(result.blocked));
+			if (result.error) {
+				const error = describeError(result.error, text, result.diagramType);
+				return fail(result.blocked.length ? { ...error, detail: blockedNote(result.blocked) } : error, text);
+			}
+			svg = standaloneSvg(result.svg);
 		}
 		failed = false;
 		showDiagramError(null);
 		stage.classList.remove('opacity-50');
-		const svg = standaloneSvg(result.svg);
 		const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
 		if (current) URL.revokeObjectURL(current.url);
 		current = { svg, url };
@@ -256,7 +326,7 @@ import { BACKGROUNDS, EXAMPLES, SCALES, THEMES } from './logic';
 		}
 	}
 
-	persist('diagram', ['theme', 'fit', 'scale', 'background']);
+	persist('diagram', ['theme', 'engine', 'fit', 'scale', 'background']);
 	// Wide diagrams (Gantt charts, timelines) can be read at their real size, scrolling sideways.
 	const fit = () => preview.classList.toggle('max-w-none', !checked('fit'));
 	on('fit', 'change', fit);
@@ -264,7 +334,7 @@ import { BACKGROUNDS, EXAMPLES, SCALES, THEMES } from './logic';
 	sandbox.ready().then(
 		() => {
 			setVal('status', '');
-			live(['input', 'theme'], () => void update(), { debounce: 250 });
+			live(['input', 'theme', 'engine'], () => void update(), { debounce: 250 });
 		},
 		(err: Error) => {
 			showPlaceholder(err.message);
@@ -277,12 +347,14 @@ import { BACKGROUNDS, EXAMPLES, SCALES, THEMES } from './logic';
 	}).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
 	on('example', 'change', () => {
-		const id = val('example') as ExampleId;
-		if (!(id in EXAMPLES)) return;
+		const id = val('example');
+		const examples: Record<string, Example> = { ...EXAMPLES, ...DOT_EXAMPLES };
+		const code = examples[id]?.code;
+		if (!code) return;
 		input.focus();
 		input.select();
 		// insertText keeps the change in the editor's undo history; fall back to setting the value.
-		if (!document.execCommand('insertText', false, EXAMPLES[id].code)) input.value = EXAMPLES[id].code;
+		if (!document.execCommand('insertText', false, code)) input.value = code;
 		input.dispatchEvent(new Event('input'));
 		input.setSelectionRange(0, 0);
 		input.scrollTop = 0;

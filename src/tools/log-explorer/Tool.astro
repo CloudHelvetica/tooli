@@ -1,0 +1,568 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+
+const levels = [
+	{ index: 4, label: 'Errors', color: 'var(--log-error)' },
+	{ index: 3, label: 'Warnings', color: 'var(--log-warning)' },
+	{ index: 2, label: 'Info', color: 'var(--log-other)' },
+	{ index: 1, label: 'Debug', color: 'var(--log-other)' },
+	{ index: 0, label: 'No level', color: 'var(--log-other)' },
+];
+---
+
+<div id="log-tool" class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept=".log,.txt,.out,.err,.json,.jsonl,.ndjson,.gz,text/plain"
+		label="Choose a log file"
+		hint="or drop one of any size on this page, or paste log text"
+		samples={['sample-app.log']}
+	/>
+	<Notice />
+	<div id="progress-row" class="flex items-center gap-3 text-sm text-muted" hidden>
+		<progress id="progress" class="h-2 flex-1 accent-(--accent)" max="1"></progress>
+		<span id="progress-text" role="status"></span>
+	</div>
+
+	<div id="explorer" class="tool-stack" hidden>
+		<p id="summary" class="text-sm text-muted"></p>
+
+		<section class="card flex flex-col gap-3 p-4" aria-label="Filters">
+			<div class="tool-row items-end">
+				<Input
+					id="search"
+					label="Show entries containing"
+					placeholder="e.g. timeout"
+					mono
+					class="min-w-56 flex-1"
+				/>
+				<Toggle id="regex" label="Pattern (regex)" />
+				<Toggle id="match-case" label="Match case" />
+				<Toggle id="exclude" label="Hide matches instead" />
+			</div>
+			<div class="flex flex-wrap items-center gap-2" role="group" aria-label="Levels">
+				{levels.map(({ index, label, color }) => (
+					<label class="chip cursor-pointer select-none has-checked:border-accent has-checked:text-fg has-focus-visible:outline-2 has-focus-visible:outline-accent">
+						<input type="checkbox" class="size-3.5 accent-(--accent)" data-level={index} checked />
+						<span class="size-2 rounded-sm" style={`background:${color}`} />
+						{label}
+						<span class="tabular-nums" data-level-count={index} />
+					</label>
+				))}
+			</div>
+			<div id="active" class="flex flex-wrap items-center gap-2" hidden></div>
+			<Notice id="filter-error" />
+		</section>
+
+		<section id="timeline" class="card flex flex-col gap-3 p-4">
+			<header class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+				<h2 class="text-sm font-semibold">Timeline</h2>
+				<div id="legend" class="flex flex-wrap gap-3 text-xs text-muted"></div>
+			</header>
+			<div id="spikes" class="flex flex-wrap items-center gap-2 text-sm" hidden></div>
+			<div id="chart" class="relative"></div>
+			<p class="text-xs text-muted">
+				<span id="step"></span> Drag across the chart to zoom in on a period.
+			</p>
+			<details class="text-sm">
+				<summary class="cursor-pointer select-none text-muted hover:text-fg">Show as a table</summary>
+				<div class="mt-2 max-h-72 overflow-auto">
+					<table class="w-full text-left text-sm tabular-nums">
+						<thead class="text-xs text-muted">
+							<tr>
+								<th class="py-1 pr-4 font-medium">From</th>
+								<th class="py-1 pr-4 text-right font-medium">Errors</th>
+								<th class="py-1 pr-4 text-right font-medium">Warnings</th>
+								<th class="py-1 text-right font-medium">Other entries</th>
+							</tr>
+						</thead>
+						<tbody id="buckets"></tbody>
+					</table>
+				</div>
+			</details>
+		</section>
+
+		<section id="groups" class="card flex flex-col gap-3 p-4">
+			<header class="flex flex-wrap items-center justify-between gap-2">
+				<h2 class="text-sm font-semibold">Repeated errors and warnings</h2>
+				<span id="group-count" class="text-xs text-muted"></span>
+			</header>
+			<ul id="group-list" class="flex max-h-96 flex-col divide-y divide-line overflow-y-auto"></ul>
+		</section>
+
+		<section class="card flex flex-col gap-3 p-4" aria-labelledby="entries-title">
+			<header class="flex flex-wrap items-center justify-between gap-2">
+				<h2 id="entries-title" class="text-sm font-semibold" aria-live="polite"></h2>
+				<div class="flex flex-wrap items-center gap-1">
+					<button type="button" id="page-first" class="btn btn-ghost btn-sm">
+						First
+					</button>
+					<button type="button" id="page-prev" class="btn btn-ghost btn-sm" aria-label="Previous page">
+						<Icon name="chevron-left" class="size-4" />
+					</button>
+					<span id="page-label" class="px-1 text-xs text-muted tabular-nums"></span>
+					<button type="button" id="page-next" class="btn btn-ghost btn-sm" aria-label="Next page">
+						<Icon name="chevron-right" class="size-4" />
+					</button>
+					<button type="button" id="page-last" class="btn btn-ghost btn-sm">
+						Last
+					</button>
+					<Button id="export" size="sm" icon="download">
+						Save these entries
+					</Button>
+				</div>
+			</header>
+			<ol id="rows" class="mono flex max-h-[70vh] flex-col overflow-auto text-xs"></ol>
+		</section>
+		<p id="zone-note" class="text-xs text-muted"></p>
+	</div>
+</div>
+
+<style is:global>
+	/* Checked for colour-blind separation and contrast on both surfaces. */
+	#log-tool {
+		--log-error: #c62a2f;
+		--log-warning: #c98500;
+		--log-other: #5b5bd6;
+	}
+	.dark #log-tool {
+		--log-error: #e5484d;
+		--log-warning: #c98500;
+		--log-other: #6f71e8;
+	}
+</style>
+
+<script>
+	import { $, checked, clearError, debounce, download, h, on, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles } from '~/lib/files';
+	import { drawTimeline, SERIES, sparkline } from './chart';
+	import { LogClient, type Group, type Query, type QueryResult, type Row, type Summary } from './client';
+
+	const PAGE = 200;
+	const LEVEL_NAMES = ['', 'debug', 'info', 'warning', 'error'];
+	const LEVEL_COLORS = ['', '', '', 'var(--log-warning)', 'var(--log-error)'];
+
+	const client = new LogClient();
+	let name = 'log.txt';
+	let summary: Summary | undefined;
+	let result: QueryResult | undefined;
+	let page = 0;
+	/** The period and group picked on the page, on top of the filter fields. */
+	let period: { from: number; to: number } | undefined;
+	let group: { id: number; text: string } | undefined;
+
+	const plural = (n: number, noun: string) => `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`;
+	// Times are shown as the log has them: those without a zone were read as if they were UTC.
+	const formatWith = (options: Intl.DateTimeFormatOptions) => {
+		const format = new Intl.DateTimeFormat(undefined, { ...options, hourCycle: 'h23', timeZone: 'UTC' });
+		return (time: number) => format.format(time);
+	};
+	const clock = { hour: '2-digit', minute: '2-digit', second: '2-digit' } as const;
+	const fullTime = formatWith({ day: 'numeric', month: 'short', year: 'numeric', ...clock });
+	const DAY = 86_400_000;
+
+	function tickFormat(from: number, to: number, step: number): (time: number) => string {
+		if (step >= DAY)
+			return formatWith({
+				day: 'numeric',
+				month: 'short',
+				...(to - from > 300 * DAY && { year: '2-digit' }),
+			});
+		if (to - from > DAY)
+			return formatWith({ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+		return formatWith(step >= 60_000 ? { hour: '2-digit', minute: '2-digit' } : clock);
+	}
+
+	function stepText(step: number): string {
+		for (const [size, unit] of [
+			[DAY, 'day'],
+			[3_600_000, 'hour'],
+			[60_000, 'minute'],
+			[1000, 'second'],
+		] as const) {
+			if (step >= size)
+				return step === size ? `Each column is one ${unit}.` : `Each column is ${step / size} ${unit}s.`;
+		}
+		return `Each column is ${step} ms.`;
+	}
+
+	// ----- Opening -----
+
+	function busy(share: number | null, text = ''): void {
+		$('progress-row').hidden = share === null;
+		if (share === null) return;
+		$<HTMLProgressElement>('progress').value = share;
+		setVal('progress-text', text);
+	}
+
+	let opening = 0;
+	async function open(file: File): Promise<void> {
+		const run = ++opening;
+		clearError();
+		clearError('filter-error');
+		$('explorer').hidden = true;
+		if (!file.size) {
+			showError(`${file.name} is empty.`);
+			return;
+		}
+		busy(0, `Reading ${file.name}…`);
+		try {
+			const opened = await client.open(file, (share) => {
+				if (run === opening) busy(share, `Reading ${file.name}… ${Math.round(share * 100)}%`);
+			});
+			if (run !== opening) return;
+			if (!opened.entries) throw new Error(`${file.name} has no lines of text.`);
+			summary = opened;
+		} catch (err) {
+			if (run !== opening) return;
+			busy(null);
+			showError((err as Error).message);
+			return;
+		}
+		busy(null);
+		name = file.name;
+		period = undefined;
+		group = undefined;
+		for (const box of levelBoxes) box.checked = true;
+		setVal('search', '');
+		const { lines, entries, size, from, to, format } = summary;
+		const parts = [name, formatBytes(size), plural(lines, 'line')];
+		if (entries !== lines) parts.push(`${entries.toLocaleString()} entries`);
+		if (from <= to) parts.push(`${fullTime(from)} to ${fullTime(to)}`);
+		setVal('summary', parts.join(' · '));
+		setVal(
+			'zone-note',
+			format
+				? 'Times with a time zone are shown in UTC; times without one are shown as the log has them.'
+				: 'No dates were recognised in this log, so there is no timeline.',
+		);
+		$('explorer').hidden = false;
+		await update();
+	}
+
+	// ----- Filtering -----
+
+	const levelBoxes = [...document.querySelectorAll<HTMLInputElement>('input[data-level]')];
+
+	function currentQuery(): Query {
+		const levels = LEVEL_NAMES.map(() => true);
+		for (const box of levelBoxes) levels[Number(box.dataset.level)] = box.checked;
+		return {
+			text: val('search'),
+			regex: checked('regex'),
+			matchCase: checked('match-case'),
+			exclude: checked('exclude'),
+			levels,
+			from: period?.from,
+			to: period?.to,
+			group: group?.id,
+		};
+	}
+
+	async function update(): Promise<void> {
+		if (!summary) return;
+		const run = opening;
+		renderActive();
+		let slow = false;
+		const timer = setTimeout(() => (slow = true), 300);
+		try {
+			const next = await client.query(currentQuery(), (share) => {
+				if (slow && run === opening) busy(share, `Searching… ${Math.round(share * 100)}%`);
+			});
+			// A newer search, or another file, took over.
+			if (!next || run !== opening) return;
+			result = next;
+			clearError('filter-error');
+			busy(null);
+		} catch (err) {
+			if (run !== opening) return;
+			busy(null);
+			showError((err as Error).message, 'filter-error');
+			return;
+		} finally {
+			clearTimeout(timer);
+		}
+		page = 0;
+		renderLevels(result);
+		renderTimeline(result);
+		renderGroups(result);
+		await renderPage();
+	}
+
+	function renderActive(): void {
+		const chip = (text: string, clear: () => void) => {
+			const button = h('button', { type: 'button', class: 'chip max-w-full cursor-pointer hover:text-fg' });
+			button.append(h('span', 'min-w-0 truncate', text), h('span', { 'aria-hidden': 'true' }, '✕'));
+			button.setAttribute('aria-label', `Remove filter: ${text}`);
+			button.addEventListener('click', () => {
+				clear();
+				void update();
+			});
+			return button;
+		};
+		const chips: HTMLElement[] = [];
+		if (period)
+			chips.push(chip(`${fullTime(period.from)} – ${fullTime(period.to + 1)}`, () => (period = undefined)));
+		if (group) chips.push(chip(`Like: ${group.text}`, () => (group = undefined)));
+		$('active').hidden = !chips.length;
+		$('active').replaceChildren(h('span', 'text-xs text-muted', 'Only showing'), ...chips);
+	}
+
+	function renderLevels({ levels }: QueryResult): void {
+		for (const el of document.querySelectorAll<HTMLElement>('[data-level-count]')) {
+			const count = levels[Number(el.dataset.levelCount)]!;
+			el.textContent = count.toLocaleString();
+		}
+	}
+
+	// ----- Timeline -----
+
+	$('legend').append(
+		...SERIES.toReversed().map(({ label, color }) =>
+			h(
+				'span',
+				'flex items-center gap-1.5',
+				h('span', { class: 'size-2.5 rounded-sm', style: `background:${color}` }),
+				label,
+			),
+		),
+	);
+
+	function zoom(first: number, last: number): void {
+		if (!result) return;
+		const from = result.buckets[first]!.start;
+		period = { from, to: result.buckets[last]!.start + result.step - 1 };
+		void update();
+	}
+
+	function drawChart(): void {
+		if (!result?.buckets.length) return;
+		const { buckets, step } = result;
+		drawTimeline($('chart'), {
+			buckets,
+			step,
+			formatTime: fullTime,
+			formatTick: tickFormat(buckets[0]!.start, buckets.at(-1)!.start, step),
+			onSelect: zoom,
+		});
+	}
+
+	function renderTimeline({ buckets, step, spikes, spikesIn }: QueryResult): void {
+		// Stays while a period is picked, so there is a way to see that nothing happened in it.
+		$('timeline').hidden = !buckets.length;
+		if (!buckets.length) return;
+		drawChart();
+		setVal('step', stepText(step));
+		$('spikes').hidden = !spikes.length;
+		$('spikes').replaceChildren(
+			h('span', 'font-medium', spikes.length > 1 ? 'Spikes:' : 'Spike:'),
+			...spikes.map((spike) => {
+				const usual = spike.usual ? `, usually about ${Math.round(spike.usual).toLocaleString()}` : '';
+				const what =
+					spikesIn === 'errors' ? plural(spike.peak, 'error') : `${spike.peak.toLocaleString()} entries`;
+				const button = h(
+					'button',
+					{
+						type: 'button',
+						class: 'chip cursor-pointer border-danger/30 bg-danger-soft text-danger hover:border-danger',
+					},
+					`${fullTime(buckets[spike.first]!.start)}: ${what} in one column${usual}`,
+				);
+				button.addEventListener('click', () => zoom(spike.first, spike.last));
+				return button;
+			}),
+		);
+		$('buckets').replaceChildren(
+			...buckets.map((b) =>
+				h(
+					'tr',
+					'border-t border-line',
+					h('td', 'py-1 pr-4', fullTime(b.start)),
+					h('td', 'py-1 pr-4 text-right', b.error.toLocaleString()),
+					h('td', 'py-1 pr-4 text-right', b.warning.toLocaleString()),
+					h('td', 'py-1 text-right', b.other.toLocaleString()),
+				),
+			),
+		);
+	}
+
+	let width = 0;
+	new ResizeObserver(([entry]) => {
+		const next = Math.round(entry!.contentRect.width);
+		if (next && next !== width) {
+			width = next;
+			drawChart();
+		}
+	}).observe($('chart'));
+
+	// ----- Groups -----
+
+	const levelMark = (level: number) =>
+		h(
+			'span',
+			'flex w-16 shrink-0 items-center gap-1.5 text-xs text-muted',
+			LEVEL_COLORS[level] &&
+				h('span', { class: 'size-2 shrink-0 rounded-sm', style: `background:${LEVEL_COLORS[level]}` }),
+			LEVEL_NAMES[level],
+		);
+
+	function groupItem(item: Group): HTMLElement {
+		const when = Number.isNaN(item.first)
+			? ''
+			: item.first === item.last
+				? fullTime(item.first)
+				: `${fullTime(item.first)} to ${fullTime(item.last)}`;
+		const button = h(
+			'button',
+			{
+				type: 'button',
+				class: 'flex w-full min-w-0 cursor-pointer items-start gap-3 px-1 py-2 text-left hover:bg-surface-2',
+			},
+			h(
+				'span',
+				'min-w-8 shrink-0 text-right text-sm font-semibold sm:w-14 tabular-nums',
+				`${item.count.toLocaleString()}×`,
+			),
+			levelMark(item.level),
+			h(
+				'span',
+				'min-w-0 flex-1',
+				h('span', 'mono block text-xs break-words', item.text),
+				h('span', 'block text-xs text-muted', when),
+			),
+		);
+		if (item.spark.length) button.append(h('span', 'hidden shrink-0 sm:block', sparkline(item.spark)));
+		button.addEventListener('click', () => {
+			group = { id: item.id, text: item.text };
+			void update();
+		});
+		return h('li', null, button);
+	}
+
+	function renderGroups({ groups, groupCount }: QueryResult): void {
+		$('groups').hidden = !groups.length;
+		setVal(
+			'group-count',
+			groupCount > groups.length
+				? `The ${groups.length} most frequent of ${groupCount.toLocaleString()} different messages`
+				: plural(groupCount, 'different message'),
+		);
+		$('group-list').replaceChildren(...groups.map(groupItem));
+	}
+
+	// ----- Entries -----
+
+	async function toggleEntry(item: HTMLElement, row: Row, button: HTMLElement): Promise<void> {
+		const open = item.querySelector('[data-entry]');
+		button.setAttribute('aria-expanded', String(!open));
+		if (open) {
+			open.remove();
+			return;
+		}
+		const box = h('div', { 'data-entry': '', class: 'sticky left-0 mx-2 my-1 flex flex-col gap-2' });
+		item.append(box);
+		const { text, cut } = await client.entry(row.index);
+		box.append(h('pre', 'output max-h-96 overflow-auto whitespace-pre-wrap break-words', text));
+		if (cut) box.append(h('p', 'text-muted', 'Only the first 256 KB of this entry are shown.'));
+	}
+
+	function rowItem(row: Row): HTMLElement {
+		const button = h(
+			'button',
+			{
+				type: 'button',
+				'aria-expanded': 'false',
+				class:
+					'flex w-full cursor-pointer items-baseline gap-3 px-1 py-0.5 text-left whitespace-pre hover:bg-surface-2',
+			},
+			h('span', 'min-w-8 shrink-0 text-right text-muted tabular-nums sm:w-16', row.line.toLocaleString()),
+			levelMark(row.level),
+			h('span', null, row.text),
+			row.more > 0 && h('span', 'chip', `+${plural(row.more, 'line')}`),
+		);
+		const item = h('li', null, button);
+		button.addEventListener('click', () => {
+			// Selecting text to copy it should not open the entry.
+			if (getSelection()?.toString()) return;
+			toggleEntry(item, row, button).catch((err: Error) => showError(err.message));
+		});
+		return item;
+	}
+
+	let pageRun = 0;
+	async function renderPage(): Promise<void> {
+		if (!result) return;
+		const run = ++pageRun;
+		const { matches } = result;
+		const pages = Math.max(1, Math.ceil(matches / PAGE));
+		page = Math.min(Math.max(0, page), pages - 1);
+		const rows = await client.rows(page * PAGE, PAGE);
+		if (run !== pageRun) return;
+		setVal('entries-title', `${matches.toLocaleString()} ${matches === 1 ? 'entry' : 'entries'}`);
+		setVal('page-label', `Page ${(page + 1).toLocaleString()} of ${pages.toLocaleString()}`);
+		for (const id of ['page-first', 'page-prev']) $<HTMLButtonElement>(id).disabled = page === 0;
+		for (const id of ['page-next', 'page-last']) $<HTMLButtonElement>(id).disabled = page >= pages - 1;
+		$<HTMLButtonElement>('export').disabled = !matches;
+		$('rows').replaceChildren(
+			...(rows.length
+				? rows.map(rowItem)
+				: [h('li', 'font-sans text-sm text-muted', 'Nothing matches these filters.')]),
+		);
+		$('rows').scrollTo(0, 0);
+	}
+
+	const goTo = (target: () => number) => () => {
+		page = target();
+		renderPage().catch((err: Error) => showError(err.message));
+	};
+	on(
+		'page-first',
+		'click',
+		goTo(() => 0),
+	);
+	on(
+		'page-prev',
+		'click',
+		goTo(() => page - 1),
+	);
+	on(
+		'page-next',
+		'click',
+		goTo(() => page + 1),
+	);
+	on(
+		'page-last',
+		'click',
+		goTo(() => Infinity),
+	);
+	on('export', 'click', async () => {
+		try {
+			download(
+				`${name.replace(/(\.(log|txt|gz|out|err|jsonl?|ndjson))+$/i, '')}-filtered.log`,
+				await client.export(),
+			);
+		} catch (err) {
+			showError((err as Error).message);
+		}
+	});
+
+	const updateSoon = debounce(() => void update(), 200);
+	on('search', 'input', updateSoon);
+	for (const id of ['regex', 'match-case', 'exclude']) on(id, 'change', () => void update());
+	for (const box of levelBoxes) box.addEventListener('change', () => void update());
+
+	onFiles('drop', ([file]) => file && void open(file));
+	document.addEventListener('paste', (event) => {
+		const target = event.target as HTMLElement;
+		const text = event.clipboardData?.getData('text/plain');
+		if (event.defaultPrevented || !text || target.closest('input, textarea')) return;
+		event.preventDefault();
+		void open(new File([text], 'pasted.log'));
+	});
+</script>

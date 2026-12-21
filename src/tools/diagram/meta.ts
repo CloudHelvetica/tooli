@@ -1,14 +1,19 @@
 import { defineTool } from '~/lib/tool';
 
 export default defineTool({
-	title: 'Mermaid Diagram Editor',
+	title: 'Diagram Studio',
 	description:
-		'Write Mermaid flowcharts, sequence, class, state and ER diagrams, Gantt charts and more with a live preview, then save them as SVG or PNG.',
+		'Write Mermaid or Graphviz text and see the diagram as you type: flowcharts, sequence, class and ER diagrams, Gantt charts, graphs and more. Save them as SVG or PNG.',
 	icon: 'workflow',
 	category: 'generators',
 	also: ['documents'],
 	keywords: [
 		'mermaid',
+		'mermaid editor',
+		'graphviz',
+		'dot',
+		'digraph',
+		'graph',
 		'diagram',
 		'flowchart',
 		'flow chart',
@@ -28,5 +33,9 @@ export default defineTool({
 		'svg',
 		'png',
 	],
-	credits: [{ name: 'Mermaid', url: 'https://mermaid.js.org' }],
+	credits: [
+		{ name: 'Mermaid', url: 'https://mermaid.js.org' },
+		{ name: 'Graphviz (EPL)', url: 'https://graphviz.org' },
+		{ name: 'Viz.js', url: 'https://github.com/mdaines/viz-js' },
+	],
 });

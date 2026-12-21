@@ -30,7 +30,7 @@ Everything runs locally: no network access, no telemetry. File tools read the pa
 | `url_parse`              | A URL's parts with decoded path segments and query parameters.                                              |
 | `qr_code`                | A QR code as SVG, returned or written to a new file.                                                        |
 | `detect_file_type`       | A file's real type from its bytes, with a warning when the name doesn't match, e.g. a program named `.pdf`. |
-| `inspect_image_metadata` | GPS location, camera, serial numbers, dates and other metadata in a JPEG, PNG or WebP.                      |
+| `inspect_image_metadata` | GPS location, camera, serial numbers, dates and other metadata in a JPEG, PNG, WebP, HEIC or AVIF.          |
 | `strip_image_metadata`   | A copy of the image without that metadata, pixels untouched.                                                |
 | `pdf_metadata`           | A PDF's title, author, producer, dates, XMP and leftovers from earlier edits.                               |
 | `clean_pdf_metadata`     | A copy of the PDF without that metadata.                                                                    |

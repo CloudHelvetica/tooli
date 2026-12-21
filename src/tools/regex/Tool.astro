@@ -23,6 +23,16 @@ No address on this line.`;
 		<Input id="flags" label="Flags" value="g" placeholder="gimsuy" mono maxlength={8} class="w-24" />
 	</div>
 	<Notice />
+	<Panel title="In plain English">
+		<p id="explain-summary" class="text-sm"></p>
+		<details id="explain-details" open>
+			<summary class="cursor-pointer select-none text-sm text-muted hover:text-fg">
+				Piece by piece (choose a piece to select it in the pattern)
+			</summary>
+			<div id="explain-parts" class="mt-2 max-h-96 overflow-y-auto"></div>
+			<dl id="explain-flags" class="kv mt-3"></dl>
+		</details>
+	</Panel>
 	<TextArea
 		id="text"
 		label="Test text"
@@ -58,7 +68,8 @@ No address on this line.`;
 
 <script>
 	import { $, attempt, clearError, live, persist, setVal, showError, val } from '~/lib/dom';
-	import { findMatches, replaceMatches, toSegments, type RegexMatch } from './logic';
+	import { explainRegex, type Part } from './explain';
+	import { buildRegex, findMatches, replaceMatches, toSegments, type RegexMatch } from './logic';
 
 	// Two accent shades so neighbouring matches stay distinguishable.
 	const SHADES = ['bg-accent-soft', 'bg-accent/30'];
@@ -103,7 +114,78 @@ No address on this line.`;
 		return item;
 	}
 
+	function selectInPattern(part: Part): void {
+		const input = $<HTMLInputElement>('pattern');
+		input.focus();
+		input.setSelectionRange(part.start, part.end);
+	}
+
+	function partList(parts: Part[]): HTMLElement {
+		const list = el('ol', 'flex flex-col gap-1');
+		for (const part of parts) {
+			const item = el('li', 'min-w-0');
+			const button = el(
+				'button',
+				'flex w-full cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded-md px-2 py-1 text-left text-sm hover:bg-surface-2',
+			) as HTMLButtonElement;
+			button.type = 'button';
+			button.append(
+				el(
+					'code',
+					'mono max-w-full rounded bg-accent-soft px-1.5 py-0.5 break-all',
+					part.source || '(empty)',
+				),
+				el('span', 'min-w-0 flex-1 basis-48 break-words', part.text),
+			);
+			button.addEventListener('click', () => selectInPattern(part));
+			item.append(button);
+			if (part.children.length) {
+				const nested = partList(part.children);
+				nested.classList.add('ml-3', 'mt-1', 'border-l', 'border-line', 'pl-2');
+				item.append(nested);
+			}
+			list.append(item);
+		}
+		return list;
+	}
+
+	/** Explain the pattern, if the browser accepts it: the Notice shows what is wrong otherwise. */
+	function explain(pattern: string, flags: string, valid: boolean): void {
+		const explanation = valid && pattern !== '' ? explainRegex(pattern, flags) : null;
+		setVal(
+			'explain-summary',
+			explanation?.summary ??
+				(valid ? 'Enter a pattern to see what it matches.' : 'Fix the pattern to see what it matches.'),
+		);
+		$('explain-details').hidden = !explanation;
+		$('explain-parts').replaceChildren(...(explanation ? [partList(explanation.parts)] : []));
+		$('explain-flags').replaceChildren(
+			...(explanation?.flags ?? []).flatMap(({ flag, text }) => [
+				el('dt', 'mono', `Flag ${flag}`),
+				el('dd', '', text),
+			]),
+		);
+	}
+
+	const isValid = (pattern: string, flags: string) => {
+		try {
+			buildRegex(pattern, flags);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+
 	persist('regex', ['flags']);
+	let explained = '';
+	live(['pattern', 'flags'], () => {
+		const pattern = val('pattern');
+		const flags = val('flags').trim();
+		// Leaving the field fires `change`: redrawing then would swallow the click that caused it.
+		if (`${flags}/${pattern}` === explained) return;
+		explained = `${flags}/${pattern}`;
+		explain(pattern, flags, isValid(pattern, flags));
+	});
 	live(
 		['pattern', 'flags', 'text', 'replacement'],
 		() => {

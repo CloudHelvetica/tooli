@@ -5,6 +5,11 @@ export const SAMPLE_JWT =
 /** The secret SAMPLE_JWT is signed with. */
 export const SAMPLE_SECRET = 'tooli-sample-secret-for-the-hs256-demo';
 
+/** Example headers: a token, an Express signed cookie (secret "express-secret") and a plain one. */
+export const SAMPLE_COOKIES = `Set-Cookie: __Host-token=${SAMPLE_JWT}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=3600
+Set-Cookie: connect.sid=s%3Ahello-session.OFLQZD17gdf6821S4clHMdqV0UKEp9NpZ0iRMQrHXSY; Path=/; HttpOnly
+Set-Cookie: prefs=%7B%22theme%22%3A%22dark%22%2C%22lang%22%3A%22en%22%7D; Path=/; SameSite=None`;
+
 type JsonObject = Record<string, unknown>;
 
 export interface DecodedJwt {

@@ -1,11 +1,59 @@
 ---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import Input from '~/components/ui/Input.astro';
 import Notice from '~/components/ui/Notice.astro';
 import Panel from '~/components/ui/Panel.astro';
 import Select from '~/components/ui/Select.astro';
 import TextArea from '~/components/ui/TextArea.astro';
+import { ALGORITHMS } from './verify';
+
+const choice =
+	'flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm font-semibold transition-colors hover:border-accent/50 has-checked:border-accent has-checked:bg-accent-soft has-focus-visible:outline-2 has-focus-visible:outline-accent';
 ---
 
-<div class="tool-stack">
+<fieldset class="mb-4 flex flex-col gap-1.5">
+	<legend class="sr-only">What to decode</legend>
+	<div class="grid grid-cols-2 gap-2 sm:w-96">
+		<label class={choice}>
+			<input type="radio" name="mode" value="token" checked class="accent-(--accent)" />
+			<Icon name="key-round" class="size-4" /> Token
+		</label>
+		<label class={choice}>
+			<input type="radio" name="mode" value="cookies" class="accent-(--accent)" />
+			<Icon name="cookie" class="size-4" /> Cookies
+		</label>
+	</div>
+</fieldset>
+
+<div id="cookie-pane" class="tool-stack" hidden>
+	<TextArea
+		id="cookies"
+		label="Cookie or Set-Cookie headers"
+		rows={6}
+		placeholder={'Set-Cookie: session=eyJhbGciOi…; Path=/; HttpOnly; Secure\nCookie: theme=dark; session=…'}
+		paste
+		clear
+	>
+		<button slot="actions" type="button" id="load-cookies" class="btn btn-ghost btn-sm">
+			Load sample
+		</button>
+	</TextArea>
+	<Notice id="cookie-error" />
+	<div id="cookie-secret-row" hidden>
+		<Input
+			id="cookie-secret"
+			label="Secret, to check the signed cookies (Express secret or Flask SECRET_KEY)"
+			mono
+		/>
+	</div>
+	<ul id="cookie-list" class="flex flex-col gap-3"></ul>
+	<p class="text-xs text-muted">
+		Cookies are read on your device. Nothing you paste is stored or sent anywhere.
+	</p>
+</div>
+
+<div id="token-pane" class="tool-stack">
 	<TextArea
 		id="token"
 		label="Token"
@@ -51,12 +99,94 @@ import TextArea from '~/components/ui/TextArea.astro';
 			<TextArea id="header" label="Header" rows={8} readonly copy />
 			<TextArea id="payload" label="Payload" rows={8} readonly copy />
 		</div>
+		<div>
+			<Button id="edit" icon="pencil">
+				Edit claims
+			</Button>
+		</div>
+		<div id="editor" class="card flex flex-col gap-4 p-4" hidden>
+			<header class="flex items-center justify-between gap-2">
+				<h2 class="text-sm font-semibold">Edit and sign</h2>
+				<Button id="edit-close" variant="ghost" size="sm" icon="x">
+					Close
+				</Button>
+			</header>
+			<div class="tool-split">
+				<TextArea id="edit-header" label="Header (editable)" rows={8} />
+				<TextArea id="edit-payload" label="Payload (editable)" rows={8} />
+			</div>
+			<div id="quick-claims" class="flex flex-wrap items-center gap-2">
+				<span class="text-xs text-muted">Set the times:</span>
+				<button type="button" class="chip cursor-pointer hover:text-fg" data-claim="iat" data-in="0">
+					issued now
+				</button>
+				<button type="button" class="chip cursor-pointer hover:text-fg" data-claim="exp" data-in="3600">
+					expires in 1 hour
+				</button>
+				<button type="button" class="chip cursor-pointer hover:text-fg" data-claim="exp" data-in="2592000">
+					expires in 30 days
+				</button>
+				<button type="button" class="chip cursor-pointer hover:text-fg" data-claim="exp" data-in="-3600">
+					expired an hour ago
+				</button>
+				<button type="button" class="chip cursor-pointer hover:text-fg" data-claim="exp" data-in="">
+					no expiry
+				</button>
+			</div>
+			<div class="tool-row">
+				<Select
+					id="edit-alg"
+					label="Sign with"
+					options={[...Object.keys(ALGORITHMS), { value: 'none', label: 'none (unsigned)' }]}
+				/>
+				<div id="edit-encoding-row">
+					<Select
+						id="edit-encoding"
+						label="Secret format"
+						options={[
+							{ value: 'utf8', label: 'Text (UTF-8)' },
+							{ value: 'base64', label: 'Base64 or Base64url' },
+						]}
+					/>
+				</div>
+			</div>
+			<div id="edit-key-row">
+				<TextArea id="edit-key" label="Secret" rows={4} clear />
+			</div>
+			<Notice id="edit-error" />
+			<TextArea id="signed" label="New token" rows={5} readonly copy />
+			<div class="flex flex-wrap items-center gap-3">
+				<Button id="use-signed" icon="arrow-up" disabled>
+					Decode this token
+				</Button>
+				<span class="text-xs text-muted">
+					A server only accepts it if it was signed with that server's own secret or key.
+				</span>
+			</div>
+		</div>
 	</div>
 </div>
 
 <script>
-	import { $, clearError, live, on, setVal, showError, val } from '~/lib/dom';
-	import { decodeJwt, relativeTime, SAMPLE_JWT, SAMPLE_SECRET, summarizeJwt, type JwtStatus } from './logic';
+	import { $, clearError, h, live, on, setVal, showError, val } from '~/lib/dom';
+	import {
+		checkSigned,
+		parseCookies,
+		readValue,
+		type Cookie,
+		type CookieContent,
+		type Issue,
+	} from './cookies';
+	import {
+		decodeJwt,
+		relativeTime,
+		SAMPLE_COOKIES,
+		SAMPLE_JWT,
+		SAMPLE_SECRET,
+		summarizeJwt,
+		type JwtStatus,
+	} from './logic';
+	import { setClaim, signJwt } from './sign';
 	import { usesSecret, verifyJwt, type SecretEncoding, type VerifyStatus } from './verify';
 
 	const STATUS_CLASSES: Record<JwtStatus, string[]> = {
@@ -183,5 +313,204 @@ import TextArea from '~/components/ui/TextArea.astro';
 		setVal('key', SAMPLE_SECRET);
 		setVal('secret-encoding', 'utf8');
 		$('token').dispatchEvent(new Event('input', { bubbles: true }));
+	});
+
+	// ----- Editing and signing -----
+
+	let signRun = 0;
+
+	async function sign(): Promise<void> {
+		if ($('editor').hidden) return;
+		const run = ++signRun;
+		let token = '';
+		try {
+			token = await signJwt(
+				val('edit-header'),
+				val('edit-payload'),
+				val('edit-key'),
+				val('edit-encoding') as SecretEncoding,
+			);
+			if (run !== signRun) return;
+			clearError('edit-error');
+		} catch (err) {
+			if (run !== signRun) return;
+			showError(err instanceof Error ? err.message : String(err), 'edit-error');
+		}
+		setVal('signed', token);
+		$<HTMLButtonElement>('use-signed').disabled = !token;
+	}
+
+	/** Match the algorithm list and the key field to the header as typed. */
+	function syncAlgorithm(): void {
+		let alg: unknown;
+		try {
+			alg = (JSON.parse(val('edit-header')) as { alg?: unknown } | null)?.alg;
+		} catch {
+			return; // Half-typed: keep what is shown.
+		}
+		const select = $<HTMLSelectElement>('edit-alg');
+		select.value = typeof alg === 'string' ? alg : '';
+		const secret = usesSecret(alg);
+		$('edit-encoding-row').hidden = !secret;
+		$('edit-key-row').hidden = alg === 'none';
+		const label = document.querySelector('label[for="edit-key"]');
+		if (label) label.textContent = secret ? 'Secret' : 'Private key (PEM or JWK)';
+		$<HTMLTextAreaElement>('edit-key').placeholder = secret
+			? 'The secret to sign with'
+			: '-----BEGIN PRIVATE KEY-----… or {"kty": …, "d": …}';
+	}
+
+	on('edit', 'click', () => {
+		setVal('edit-header', val('header'));
+		setVal('edit-payload', val('payload'));
+		// The secret that checks an HMAC signature is also the one that makes it.
+		setVal('edit-key', usesSecret(decodeJwt(val('token')).header.alg) ? val('key') : '');
+		setVal('edit-encoding', val('secret-encoding'));
+		$('editor').hidden = false;
+		$('edit').hidden = true;
+		syncAlgorithm();
+		void sign();
+		$('edit-payload').focus();
+	});
+	const closeEditor = () => {
+		$('editor').hidden = true;
+		$('edit').hidden = false;
+		signRun++;
+		for (const id of ['edit-key', 'signed']) setVal(id, '');
+	};
+	on('edit-close', 'click', closeEditor);
+	on('edit-alg', 'change', () => {
+		try {
+			setVal('edit-header', setClaim(val('edit-header'), 'alg', val('edit-alg')));
+		} catch (err) {
+			showError((err as Error).message.replace('payload', 'header'), 'edit-error');
+			return;
+		}
+		syncAlgorithm();
+		void sign();
+	});
+	on('edit-header', 'input', syncAlgorithm);
+	live(['edit-header', 'edit-payload', 'edit-key', 'edit-encoding'], () => void sign(), { debounce: 150 });
+	on('quick-claims', 'click', (event) => {
+		const chip = (event.target as HTMLElement).closest<HTMLElement>('[data-claim]');
+		if (!chip) return;
+		const offset = chip.dataset.in;
+		const time = offset === '' ? undefined : Math.floor(Date.now() / 1000) + Number(offset);
+		try {
+			setVal('edit-payload', setClaim(val('edit-payload'), chip.dataset.claim!, time));
+		} catch (err) {
+			showError((err as Error).message, 'edit-error');
+			return;
+		}
+		void sign();
+	});
+	on('use-signed', 'click', () => {
+		const secret = usesSecret(val('edit-alg'));
+		const [token, key, encoding] = [val('signed'), val('edit-key'), val('edit-encoding')];
+		closeEditor();
+		setVal('token', token);
+		// A private key stays out of the public key field.
+		setVal('key', secret ? key : '');
+		if (secret) setVal('secret-encoding', encoding);
+		$('token').dispatchEvent(new Event('input', { bubbles: true }));
+		$('token').scrollIntoView({ block: 'center' });
+	});
+
+	// ----- Cookies -----
+
+	function setMode(mode: string): void {
+		for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="mode"]')) {
+			radio.checked = radio.value === mode;
+		}
+		$('token-pane').hidden = mode !== 'token';
+		$('cookie-pane').hidden = mode !== 'cookies';
+	}
+	for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="mode"]')) {
+		radio.addEventListener('change', () => setMode(radio.value));
+	}
+	setMode(document.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value ?? 'token');
+
+	const ISSUE_LABELS: Record<Issue['level'], { text: string; classes: string }> = {
+		error: { text: 'Refused', classes: 'bg-danger-soft text-danger border-danger/30' },
+		warning: { text: 'Risk', classes: 'bg-accent-soft text-accent border-accent/30' },
+		info: { text: 'Note', classes: '' },
+	};
+
+	async function signatureChip(content: CookieContent): Promise<HTMLElement | null> {
+		if (!content.signed) return null;
+		const secret = val('cookie-secret');
+		if (!secret) return h('span', 'chip', 'Signature not checked');
+		const ok = await checkSigned(content.signed, secret);
+		return ok
+			? h('span', 'chip bg-success-soft text-success border-success/30', 'Signature valid')
+			: h('span', 'chip bg-danger-soft text-danger border-danger/30', 'Invalid signature');
+	}
+
+	async function cookieCard(cookie: Cookie, content: CookieContent): Promise<HTMLElement> {
+		const open = content.jwt && h('button', { type: 'button', class: 'btn btn-sm' }, 'Open token');
+		if (open) {
+			open.addEventListener('click', () => {
+				setVal('token', content.jwt!);
+				setVal('key', '');
+				setMode('token');
+				$('token').dispatchEvent(new Event('input', { bubbles: true }));
+				$('token').focus();
+			});
+		}
+		const attributes = cookie.attributes.map(([name, value]) =>
+			h('span', 'chip max-w-full break-all', value ? `${name}=${value}` : name),
+		);
+		const issues = cookie.issues.map(({ level, text }) =>
+			h(
+				'li',
+				'flex items-start gap-2 text-sm',
+				h('span', `chip shrink-0 ${ISSUE_LABELS[level].classes}`, ISSUE_LABELS[level].text),
+				h('span', 'min-w-0', text),
+			),
+		);
+		return h(
+			'li',
+			'card flex flex-col gap-3 p-4',
+			h(
+				'div',
+				'flex flex-wrap items-center gap-2',
+				h('h2', 'min-w-0 font-semibold break-all', cookie.name || '(no name)'),
+				h('span', 'chip', content.kind),
+				await signatureChip(content),
+				h('span', 'ml-auto text-xs text-muted', `${cookie.size.toLocaleString()} bytes`),
+				open || null,
+			),
+			h('pre', 'output max-h-64 overflow-auto', content.text ?? (cookie.value || '(empty)')),
+			content.signed?.at && h('p', 'text-sm text-muted', `Signed ${dateFormat.format(content.signed.at)}.`),
+			attributes.length > 0 && h('div', 'flex flex-wrap gap-1.5', ...attributes),
+			issues.length > 0 && h('ul', 'flex flex-col gap-1.5', ...issues),
+		);
+	}
+
+	let cookieRun = 0;
+	live(
+		['cookies', 'cookie-secret'],
+		async () => {
+			const run = ++cookieRun;
+			let cookies: Cookie[] = [];
+			try {
+				cookies = parseCookies(val('cookies'));
+				clearError('cookie-error');
+			} catch (err) {
+				showError((err as Error).message, 'cookie-error');
+			}
+			const contents = await Promise.all(cookies.map((cookie) => readValue(cookie.value)));
+			const cards = await Promise.all(cookies.map((cookie, i) => cookieCard(cookie, contents[i]!)));
+			if (run !== cookieRun) return;
+			$('cookie-secret-row').hidden = !contents.some((content) => content.signed);
+			$('cookie-list').replaceChildren(...cards);
+		},
+		{ debounce: 150 },
+	);
+
+	on('load-cookies', 'click', () => {
+		setVal('cookies', SAMPLE_COOKIES);
+		setVal('cookie-secret', 'express-secret');
+		$('cookies').dispatchEvent(new Event('input', { bubbles: true }));
 	});
 </script>
