@@ -19,7 +19,15 @@ export interface ConnectOptions {
 
 export type Packet =
 	| { type: 'connack'; sessionPresent: boolean; code: number }
-	| { type: 'publish'; topic: string; payload: Uint8Array; qos: QoS; retain: boolean; dup: boolean; id?: number }
+	| {
+			type: 'publish';
+			topic: string;
+			payload: Uint8Array;
+			qos: QoS;
+			retain: boolean;
+			dup: boolean;
+			id?: number;
+	  }
 	| { type: 'puback' | 'pubrec' | 'pubrel' | 'pubcomp' | 'unsuback'; id: number }
 	| { type: 'suback'; id: number; granted: number[] }
 	| { type: 'pingresp' }

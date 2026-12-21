@@ -14,7 +14,12 @@ import {
 } from './logic';
 
 const host = (address: string, port = 50000): Candidate => ({ type: 'host', protocol: 'udp', address, port });
-const srflx = (address: string, port: number, relatedPort = 50000, relatedAddress = '192.168.1.20'): Candidate => ({
+const srflx = (
+	address: string,
+	port: number,
+	relatedPort = 50000,
+	relatedAddress = '192.168.1.20',
+): Candidate => ({
 	type: 'srflx',
 	protocol: 'udp',
 	address,
@@ -29,12 +34,16 @@ describe('parseCandidate', () => {
 			host('192.168.1.20'),
 		);
 		expect(
-			parseCandidate('candidate:842163049 1 UDP 1677729535 203.0.113.7 61234 typ srflx raddr 192.168.1.20 rport 50000'),
+			parseCandidate(
+				'candidate:842163049 1 UDP 1677729535 203.0.113.7 61234 typ srflx raddr 192.168.1.20 rport 50000',
+			),
 		).toEqual(srflx('203.0.113.7', 61234));
-		expect(parseCandidate('a=candidate:3 1 tcp 1518280447 10.0.0.5 9 typ host tcptype active')).toMatchObject({
-			protocol: 'tcp',
-			type: 'host',
-		});
+		expect(parseCandidate('a=candidate:3 1 tcp 1518280447 10.0.0.5 9 typ host tcptype active')).toMatchObject(
+			{
+				protocol: 'tcp',
+				type: 'host',
+			},
+		);
 		expect(parseCandidate('candidate:4 1 udp 1 abc.local 5 typ host')?.address).toBe('abc.local');
 		expect(parseCandidate('')).toBeUndefined();
 		expect(parseCandidate('candidate:1 1 udp 1 1.2.3.4 x typ host')).toBeUndefined();
@@ -67,7 +76,10 @@ describe('classifyNat', () => {
 	});
 
 	it('recognises a symmetric NAT when the public port changes per server', () => {
-		const report = classifyNat([host('192.168.1.20'), srflx('203.0.113.7', 61234), srflx('203.0.113.7', 40001)], 3);
+		const report = classifyNat(
+			[host('192.168.1.20'), srflx('203.0.113.7', 61234), srflx('203.0.113.7', 40001)],
+			3,
+		);
 		expect(report.kind).toBe('strict');
 		expect(report.title).toMatch(/symmetric/);
 	});
@@ -86,7 +98,9 @@ describe('classifyNat', () => {
 	});
 
 	it('handles public addresses, hidden local ones, IPv6 and carrier NAT', () => {
-		expect(classifyNat([host('203.0.113.7'), srflx('203.0.113.7', 50000, 50000, '203.0.113.7')], 2).kind).toBe('none');
+		expect(
+			classifyNat([host('203.0.113.7'), srflx('203.0.113.7', 50000, 50000, '203.0.113.7')], 2).kind,
+		).toBe('none');
 		const hidden = classifyNat([host('ab12.local'), srflx('203.0.113.7', 61234, 0, '0.0.0.0')], 2);
 		expect(hidden.localHidden).toBe(true);
 		expect(hidden.localAddresses).toEqual([]);
@@ -138,15 +152,15 @@ describe('speed and ping', () => {
 	});
 
 	it('describes the route', () => {
-		expect(routeDescription({ type: 'host', address: 'a.local' }, { type: 'host', address: '192.168.1.9' })).toMatch(
-			/local network/,
-		);
-		expect(routeDescription({ type: 'srflx', address: '203.0.113.7' }, { type: 'srflx', address: '198.51.100.2' })).toMatch(
-			/across the internet/,
-		);
-		expect(routeDescription({ type: 'prflx', address: '192.168.1.4' }, { type: 'host', address: '192.168.1.9' })).toMatch(
-			/local network/,
-		);
+		expect(
+			routeDescription({ type: 'host', address: 'a.local' }, { type: 'host', address: '192.168.1.9' }),
+		).toMatch(/local network/);
+		expect(
+			routeDescription({ type: 'srflx', address: '203.0.113.7' }, { type: 'srflx', address: '198.51.100.2' }),
+		).toMatch(/across the internet/);
+		expect(
+			routeDescription({ type: 'prflx', address: '192.168.1.4' }, { type: 'host', address: '192.168.1.9' }),
+		).toMatch(/local network/);
 		expect(routeDescription({ type: 'relay' }, { type: 'host' })).toMatch(/relay/);
 		expect(routeDescription(undefined, undefined)).toBe('');
 	});

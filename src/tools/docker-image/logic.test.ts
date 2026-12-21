@@ -49,7 +49,9 @@ describe('planImage', () => {
 	it('follows an OCI index through a platform index to the manifest', async () => {
 		const files = {
 			'index.json': {
-				manifests: [{ digest: 'sha256:aaa', annotations: { 'io.containerd.image.name': 'docker.io/library/app:1' } }],
+				manifests: [
+					{ digest: 'sha256:aaa', annotations: { 'io.containerd.image.name': 'docker.io/library/app:1' } },
+				],
 			},
 			'blobs/sha256/aaa': {
 				manifests: [
@@ -129,7 +131,14 @@ describe('config', () => {
 
 describe('analyzeLayers', () => {
 	const layers = [
-		[dir('app'), file('app/a.txt', 100), file('app/b.txt', 50), file('etc/secret.key', 30), dir('cache'), file('cache/big', 1000)],
+		[
+			dir('app'),
+			file('app/a.txt', 100),
+			file('app/b.txt', 50),
+			file('etc/secret.key', 30),
+			dir('cache'),
+			file('cache/big', 1000),
+		],
 		[file('app/a.txt', 120), file('app/.wh.b.txt', 0), file('new.txt', 5)],
 		[file('.wh.cache', 0), dir('etc'), file('etc/.wh..wh..opq', 0), file('etc/fresh', 7)],
 	];

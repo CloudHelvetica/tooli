@@ -15,7 +15,11 @@ export interface Candidate {
 
 /** Parse an ICE candidate line ("candidate:842163049 1 udp 1677729535 203.0.113.7 51234 typ srflx raddr …"). */
 export function parseCandidate(line: string): Candidate | undefined {
-	const parts = line.trim().replace(/^a=/, '').replace(/^candidate:/, '').split(/\s+/);
+	const parts = line
+		.trim()
+		.replace(/^a=/, '')
+		.replace(/^candidate:/, '')
+		.split(/\s+/);
 	if (parts.length < 8 || parts[6] !== 'typ') return undefined;
 	const protocol = parts[2]!.toLowerCase();
 	const type = parts[7]!;
@@ -115,7 +119,8 @@ export function classifyNat(candidates: readonly Candidate[], serversAnswered: n
 			...base,
 			kind: 'friendly',
 			title: 'IPv6 only, no address translation seen',
-			detail: 'This device reached the servers over IPv6, which normally needs no translation. Direct connections usually work, as long as a firewall allows them.',
+			detail:
+				'This device reached the servers over IPv6, which normally needs no translation. Direct connections usually work, as long as a firewall allows them.',
 		};
 	}
 	// Group by the local socket each mapping belongs to.
@@ -131,7 +136,8 @@ export function classifyNat(candidates: readonly Candidate[], serversAnswered: n
 			...base,
 			kind: 'strict',
 			title: 'Strict NAT (symmetric)',
-			detail: 'The router gives this device a different public port for every server it talks to, so another device can’t guess where to reach it. Direct connections to other networks often fail and need a relay; calls and games may report a “strict” NAT. Connections within the same network are unaffected.',
+			detail:
+				'The router gives this device a different public port for every server it talks to, so another device can’t guess where to reach it. Direct connections to other networks often fail and need a relay; calls and games may report a “strict” NAT. Connections within the same network are unaffected.',
 		};
 	}
 	if (v4.some((c) => localAddresses.includes(c.address))) {
@@ -139,7 +145,8 @@ export function classifyNat(candidates: readonly Candidate[], serversAnswered: n
 			...base,
 			kind: 'none',
 			title: 'No NAT: a public address',
-			detail: 'This device has a public address of its own. Other devices can reach it directly unless a firewall stops them.',
+			detail:
+				'This device has a public address of its own. Other devices can reach it directly unless a firewall stops them.',
 		};
 	}
 	if (serversAnswered < 2) {
@@ -147,14 +154,16 @@ export function classifyNat(candidates: readonly Candidate[], serversAnswered: n
 			...base,
 			kind: 'unknown',
 			title: 'Behind a NAT; type not confirmed',
-			detail: 'Only one STUN server replied, and telling an easy NAT from a strict one takes two. Try again in a moment.',
+			detail:
+				'Only one STUN server replied, and telling an easy NAT from a strict one takes two. Try again in a moment.',
 		};
 	}
 	return {
 		...base,
 		kind: 'friendly',
 		title: 'Friendly NAT (consistent mapping)',
-		detail: 'The router keeps one public port for this device whichever server it talks to, so other devices can find it. Direct connections for calls, games and file transfers usually work.',
+		detail:
+			'The router keeps one public port for this device whichever server it talks to, so other devices can find it. Direct connections for calls, games and file transfers usually work.',
 	};
 }
 
@@ -234,7 +243,10 @@ export function speedVerdict(value: number): string {
 }
 
 /** How the two devices reach each other, from the selected candidate pair. */
-export function routeDescription(local?: Candidate | { type: string; address?: string }, remote?: { type: string; address?: string }): string {
+export function routeDescription(
+	local?: Candidate | { type: string; address?: string },
+	remote?: { type: string; address?: string },
+): string {
 	if (!local || !remote) return '';
 	if (local.type === 'relay' || remote.type === 'relay') {
 		return 'Through a relay server, so this measures the relay, not your network.';

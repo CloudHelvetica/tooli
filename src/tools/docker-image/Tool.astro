@@ -46,9 +46,7 @@ import Select from '~/components/ui/Select.astro';
 				</details>
 			</Panel>
 			<Panel title="Layers">
-				<p class="text-sm text-muted">
-					Bottom layer first. Click one to see what it changed.
-				</p>
+				<p class="text-sm text-muted">Bottom layer first. Click one to see what it changed.</p>
 				<ol id="layers" class="flex max-h-128 flex-col overflow-auto text-sm"></ol>
 			</Panel>
 		</div>
@@ -171,7 +169,9 @@ import Select from '~/components/ui/Select.astro';
 				status('Unpacking the compressed archive…');
 				outer = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
 			} else if (detectCompression(head) === 'zstd') {
-				throw new Error('This archive is zstd-compressed, which browsers can’t unpack. Run “zstd -d” on it first.');
+				throw new Error(
+					'This archive is zstd-compressed, which browsers can’t unpack. Run “zstd -d” on it first.',
+				);
 			}
 			status('Reading the image…');
 			const entries = new Map<string, TarItem>();
@@ -180,7 +180,11 @@ import Select from '~/components/ui/Select.astro';
 			// Old archives store repeated layers as links to the first copy.
 			const resolve = (path: string): TarItem | undefined => {
 				let item = entries.get(path);
-				for (let hops = 0; item && (item.type === 'symlink' || item.type === 'hardlink') && hops < 8; hops++) {
+				for (
+					let hops = 0;
+					item && (item.type === 'symlink' || item.type === 'hardlink') && hops < 8;
+					hops++
+				) {
 					const base = item.type === 'symlink' ? path.slice(0, path.lastIndexOf('/') + 1) : '';
 					const parts: string[] = [];
 					for (const part of (base + item.linkname).split('/')) {
@@ -251,7 +255,11 @@ import Select from '~/components/ui/Select.astro';
 			h('option', { value: 'largest' }, 'Final filesystem, largest files first'),
 			h('option', { value: 'wasted' }, `Wasted space (${formatBytes(analysis.wastedBytes)})`),
 			...layers.map((layer, i) =>
-				h('option', { value: `layer:${i}` }, `Changes in layer ${i + 1}${layer.command ? `: ${layer.command.slice(0, 60)}` : ''}`),
+				h(
+					'option',
+					{ value: `layer:${i}` },
+					`Changes in layer ${i + 1}${layer.command ? `: ${layer.command.slice(0, 60)}` : ''}`,
+				),
 			),
 		);
 		setVal('filter', '');
@@ -262,7 +270,13 @@ import Select from '~/components/ui/Select.astro';
 		const rows: [string, string][] = config
 			? [
 					['Platform', [config.os, config.architecture].filter(Boolean).join('/')],
-					['Built', config.created.replace('T', ' ').replace(/\.\d+Z$/, 'Z').replace('Z', ' UTC')],
+					[
+						'Built',
+						config.created
+							.replace('T', ' ')
+							.replace(/\.\d+Z$/, 'Z')
+							.replace('Z', ' UTC'),
+					],
 					['Runs as', config.user || 'root (no USER set)'],
 					['Starts with', [...config.entrypoint, ...config.cmd].join(' ')],
 					['Working folder', config.workdir],
@@ -279,7 +293,9 @@ import Select from '~/components/ui/Select.astro';
 			...(config?.labels ?? []).map(([k, v]): [string, string] => [`label ${k}`, v]),
 		];
 		$('env-box').hidden = pairs.length === 0;
-		$('env').replaceChildren(...pairs.flatMap(([k, v]) => [h('dt', 'mono text-xs', k), h('dd', null, v || '(empty)')]));
+		$('env').replaceChildren(
+			...pairs.flatMap(([k, v]) => [h('dt', 'mono text-xs', k), h('dd', null, v || '(empty)')]),
+		);
 	}
 
 	function renderFindings(): void {
@@ -291,7 +307,13 @@ import Select from '~/components/ui/Select.astro';
 					'li',
 					'flex flex-col gap-1',
 					h('p', null, h('span', 'font-semibold', title), ` ${detail}`),
-					lines.length ? h('ul', 'mono flex flex-col gap-0.5 text-xs break-all text-muted', ...lines.map((l) => h('li', null, l))) : null,
+					lines.length
+						? h(
+								'ul',
+								'mono flex flex-col gap-0.5 text-xs break-all text-muted',
+								...lines.map((l) => h('li', null, l)),
+							)
+						: null,
 				),
 			);
 
@@ -341,11 +363,16 @@ import Select from '~/components/ui/Select.astro';
 			finding(
 				`${formatBytes(analysis.wastedBytes)} wasted (${(share * 100).toFixed(0)}% of the image).`,
 				'Files added in one layer and then replaced or removed in another still take up space. Combine those steps into one RUN, or use a multi-stage build.',
-				analysis.wasted.slice(0, 5).map((w) => `/${w.path} — ${formatBytes(w.size)}, ${w.reason} in layer ${w.by + 1}`),
+				analysis.wasted
+					.slice(0, 5)
+					.map((w) => `/${w.path} — ${formatBytes(w.size)}, ${w.reason} in layer ${w.by + 1}`),
 			);
 		}
 		if (layers.some((layer) => layer.compression === 'zstd')) {
-			finding('Some layers are zstd-compressed.', 'Browsers can’t unpack those, so their files aren’t listed.');
+			finding(
+				'Some layers are zstd-compressed.',
+				'Browsers can’t unpack those, so their files aren’t listed.',
+			);
 		}
 		$('findings').hidden = items.length === 0;
 		$('finding-list').replaceChildren(...items);
@@ -359,7 +386,11 @@ import Select from '~/components/ui/Select.astro';
 				const stat = analysis!.layers[i]!;
 				const button = h(
 					'button',
-					{ type: 'button', class: 'flex w-full flex-col gap-1 border-b border-line px-1 py-2 text-left hover:bg-surface-2', 'data-layer': i },
+					{
+						type: 'button',
+						class: 'flex w-full flex-col gap-1 border-b border-line px-1 py-2 text-left hover:bg-surface-2',
+						'data-layer': i,
+					},
 					h(
 						'span',
 						'flex items-baseline justify-between gap-3',
@@ -385,7 +416,10 @@ import Select from '~/components/ui/Select.astro';
 					h(
 						'span',
 						'h-1 overflow-hidden rounded-full bg-surface-2',
-						h('span', { class: 'block h-full rounded-full bg-accent', style: `width:${(stat.bytes / largest) * 100}%` }),
+						h('span', {
+							class: 'block h-full rounded-full bg-accent',
+							style: `width:${(stat.bytes / largest) * 100}%`,
+						}),
 					),
 				);
 				return h('li', null, button);
@@ -415,12 +449,20 @@ import Select from '~/components/ui/Select.astro';
 				type: openable ? 'button' : undefined,
 				title: `/${path}`,
 			},
-			folder ? h('span', 'w-3 shrink-0 text-muted', open.has(folder.path) ? '▾' : '▸') : depth ? h('span', 'w-3 shrink-0') : null,
+			folder
+				? h('span', 'w-3 shrink-0 text-muted', open.has(folder.path) ? '▾' : '▸')
+				: depth
+					? h('span', 'w-3 shrink-0')
+					: null,
 			h('span', `mono min-w-0 break-all ${folder ? 'font-semibold' : ''}`, folder ? `${label}/` : label),
 			item?.type === 'symlink' ? h('span', 'mono shrink-0 text-xs text-muted', `→ ${item.linkname}`) : null,
 			chip ? h('span', `chip shrink-0 ${chipClass}`, chip) : null,
 			note ? h('span', 'shrink-0 text-xs text-muted', note) : null,
-			h('span', 'ml-auto shrink-0 tabular-nums text-muted', folder || item?.type === 'file' || !item ? formatBytes(size) : ''),
+			h(
+				'span',
+				'ml-auto shrink-0 tabular-nums text-muted',
+				folder || item?.type === 'file' || !item ? formatBytes(size) : '',
+			),
 		);
 		if (folder) row.dataset.folder = folder.path;
 		else if (openable) {
@@ -470,14 +512,17 @@ import Select from '~/components/ui/Select.astro';
 		if (view === 'tree' && !query) {
 			treeRows(tree, 0, rows);
 			total = rows.length;
-			note = 'Folders show the total size of what is inside. Click a folder to open it, or a file to look at it.';
+			note =
+				'Folders show the total size of what is inside. Click a folder to open it, or a file to look at it.';
 		} else if (view === 'tree' || view === 'largest') {
 			const files = [...analysis.final.entries()]
 				.filter(([path, f]) => f.item.type !== 'directory' && match(path))
 				.sort((a, b) => b[1].item.size - a[1].item.size);
 			total = files.length;
 			for (const [path, f] of files.slice(0, SHOWN)) {
-				rows.push(fileRow({ path, size: f.item.size, layer: f.layer, item: f.item, note: `layer ${f.layer + 1}` }));
+				rows.push(
+					fileRow({ path, size: f.item.size, layer: f.layer, item: f.item, note: `layer ${f.layer + 1}` }),
+				);
 			}
 			note = `${plural(total, 'file')}${query ? ' match' : ''}, largest first.`;
 		} else if (view === 'wasted') {
@@ -514,7 +559,8 @@ import Select from '~/components/ui/Select.astro';
 						layer: change.kind === 'removed' ? undefined : index,
 						item: change.kind === 'removed' ? undefined : layer.items.find((i) => i.name === change.path),
 						chip: change.kind,
-						chipClass: change.kind === 'removed' ? 'text-danger' : change.kind === 'added' ? 'text-success' : '',
+						chipClass:
+							change.kind === 'removed' ? 'text-danger' : change.kind === 'added' ? 'text-success' : '',
 					}),
 				);
 			}
@@ -523,7 +569,8 @@ import Select from '~/components/ui/Select.astro';
 					? 'This layer is zstd-compressed, which browsers can’t unpack.'
 					: `${layer.command ? `${layer.command.slice(0, 200)} — ` : ''}${plural(total, 'file')} ${query ? 'match' : 'changed'}.`;
 		}
-		if (total > rows.length) note += ` Showing the first ${rows.length.toLocaleString()}; narrow it down with Find files.`;
+		if (total > rows.length)
+			note += ` Showing the first ${rows.length.toLocaleString()}; narrow it down with Find files.`;
 		setVal('files-note', note);
 		$('files').replaceChildren(...rows);
 	}
@@ -551,13 +598,19 @@ import Select from '~/components/ui/Select.astro';
 		);
 		const text = $('preview-text');
 		text.hidden = true;
-		setVal('preview-note', layer.compression === 'gzip' ? 'Unpacking the layer up to this file…' : 'Opening…');
+		setVal(
+			'preview-note',
+			layer.compression === 'gzip' ? 'Unpacking the layer up to this file…' : 'Opening…',
+		);
 		panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 		try {
 			const data = await readFile(layer, item, TEXT_LIMIT);
 			if (previewed?.item !== item) return;
 			if (data.subarray(0, 4096).includes(0)) {
-				setVal('preview-note', 'This isn’t text, so there is nothing to show. Download it to open it elsewhere.');
+				setVal(
+					'preview-note',
+					'This isn’t text, so there is nothing to show. Download it to open it elsewhere.',
+				);
 				return;
 			}
 			text.textContent = new TextDecoder().decode(data);
@@ -595,10 +648,14 @@ import Select from '~/components/ui/Select.astro';
 	on('preview-download', 'click', async () => {
 		if (!previewed) return;
 		const { layer, item } = previewed;
-		if (item.size > DOWNLOAD_LIMIT) return showError('That file is over 1 GB: too large to extract in a browser tab.');
+		if (item.size > DOWNLOAD_LIMIT)
+			return showError('That file is over 1 GB: too large to extract in a browser tab.');
 		try {
 			const data = await readFile(layers[layer]!, item);
-			download(item.name.slice(item.name.lastIndexOf('/') + 1) || 'file', new Blob([data as Uint8Array<ArrayBuffer>]));
+			download(
+				item.name.slice(item.name.lastIndexOf('/') + 1) || 'file',
+				new Blob([data as Uint8Array<ArrayBuffer>]),
+			);
 		} catch (err) {
 			showError(message(err));
 		}

@@ -64,7 +64,10 @@ describe('addresses and messages', () => {
 		expect(showPayload('{"a":1}', false)).toEqual({ kind: 'text', text: '{"a":1}' });
 		expect(showPayload('{not json', true).kind).toBe('text');
 		expect(showPayload(text('21.5'), true)).toEqual({ kind: 'text', text: '21.5' });
-		expect(showPayload(new Uint8Array([0xff, 0x00, 0x10]), true)).toEqual({ kind: 'binary', text: 'ff 00 10' });
+		expect(showPayload(new Uint8Array([0xff, 0x00, 0x10]), true)).toEqual({
+			kind: 'binary',
+			text: 'ff 00 10',
+		});
 		expect(showPayload(new Uint8Array([0x41, 0x00, 0x42]), true).kind).toBe('binary');
 		expect(showPayload('x'.repeat(100), false, 10).text).toBe(`${'x'.repeat(10)} …`);
 		expect(byteLength('é')).toBe(2);
@@ -89,11 +92,15 @@ describe('addresses and messages', () => {
 describe('MQTT packets', () => {
 	it('encodes CONNECT', () => {
 		const bytes = encodeConnect({ clientId: 'abc', keepAlive: 60, clean: true });
-		expect([...bytes]).toEqual([0x10, 15, 0, 4, 0x4d, 0x51, 0x54, 0x54, 4, 0x02, 0, 60, 0, 3, 0x61, 0x62, 0x63]);
+		expect([...bytes]).toEqual([
+			0x10, 15, 0, 4, 0x4d, 0x51, 0x54, 0x54, 4, 0x02, 0, 60, 0, 3, 0x61, 0x62, 0x63,
+		]);
 		const auth = encodeConnect({ clientId: 'c', username: 'u', password: 'p', keepAlive: 0, clean: false });
 		expect(auth[9]).toBe(0xc0);
 		expect([...auth.subarray(12)]).toEqual([0, 1, 0x63, 0, 1, 0x75, 0, 1, 0x70]);
-		expect(() => encodeConnect({ clientId: 'c', password: 'p', keepAlive: 0, clean: true })).toThrow(MqttError);
+		expect(() => encodeConnect({ clientId: 'c', password: 'p', keepAlive: 0, clean: true })).toThrow(
+			MqttError,
+		);
 		expect(() => encodeConnect({ clientId: '', keepAlive: 0, clean: false })).toThrow(/fresh session/);
 	});
 
@@ -104,9 +111,15 @@ describe('MQTT packets', () => {
 		expect([...encodePublish({ topic: 'a', payload: text('x'), qos: 1, retain: true, id: 10 })]).toEqual([
 			0x33, 6, 0, 1, 0x61, 0, 10, 0x78,
 		]);
-		expect(() => encodePublish({ topic: 'a/#', payload: text(''), qos: 0, retain: false })).toThrow(/wildcards/);
-		expect(() => encodePublish({ topic: 'a', payload: text(''), qos: 1, retain: false })).toThrow(/packet id/);
-		expect([...encodeSubscribe(1, [{ filter: 'a/#', qos: 1 }])]).toEqual([0x82, 8, 0, 1, 0, 3, 0x61, 0x2f, 0x23, 1]);
+		expect(() => encodePublish({ topic: 'a/#', payload: text(''), qos: 0, retain: false })).toThrow(
+			/wildcards/,
+		);
+		expect(() => encodePublish({ topic: 'a', payload: text(''), qos: 1, retain: false })).toThrow(
+			/packet id/,
+		);
+		expect([...encodeSubscribe(1, [{ filter: 'a/#', qos: 1 }])]).toEqual([
+			0x82, 8, 0, 1, 0, 3, 0x61, 0x2f, 0x23, 1,
+		]);
 		expect([...encodeUnsubscribe(2, ['a'])]).toEqual([0xa2, 5, 0, 2, 0, 1, 0x61]);
 		expect([...encodePuback(258)]).toEqual([0x40, 2, 1, 2]);
 		expect([...encodePingreq()]).toEqual([0xc0, 0]);
@@ -121,11 +134,19 @@ describe('MQTT packets', () => {
 
 	it('decodes packets however the bytes are split', () => {
 		const stream = new Uint8Array([
-			0x20, 2, 1, 0, // CONNACK, session present
-			0x90, 3, 0, 1, 1, // SUBACK id 1 granted QoS 1
+			0x20,
+			2,
+			1,
+			0, // CONNACK, session present
+			0x90,
+			3,
+			0,
+			1,
+			1, // SUBACK id 1 granted QoS 1
 			...encodePublish({ topic: 'room/temp', payload: text('21.5'), qos: 1, retain: true, id: 7 }),
 			...encodePublish({ topic: 'big', payload: new Uint8Array(300).fill(9), qos: 0, retain: false }),
-			0xd0, 0, // PINGRESP
+			0xd0,
+			0, // PINGRESP
 		]);
 		for (const size of [1, 2, 5, 64, stream.length]) {
 			const reader = new PacketReader();
@@ -142,7 +163,9 @@ describe('MQTT packets', () => {
 	});
 
 	it('rejects malformed packets', () => {
-		expect(() => new PacketReader().push(new Uint8Array([0x30, 0xff, 0xff, 0xff, 0xff, 1]))).toThrow(MqttError);
+		expect(() => new PacketReader().push(new Uint8Array([0x30, 0xff, 0xff, 0xff, 0xff, 1]))).toThrow(
+			MqttError,
+		);
 		expect(() => new PacketReader().push(new Uint8Array([0x30, 1, 0]))).toThrow(/malformed/);
 		expect(() => new PacketReader().push(new Uint8Array([0x20, 1, 0]))).toThrow(/malformed/);
 	});

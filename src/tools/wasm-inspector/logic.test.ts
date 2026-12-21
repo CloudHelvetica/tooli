@@ -115,7 +115,14 @@ describe('parseWasm', () => {
 			return [0, content.length, ...content];
 		};
 		const bytes = new Uint8Array([
-			0, 0x61, 0x73, 0x6d, 1, 0, 0, 0,
+			0,
+			0x61,
+			0x73,
+			0x6d,
+			1,
+			0,
+			0,
+			0,
 			...custom('producers', [1, ...text('language'), 1, ...text('Rust'), ...text('1.80')]),
 			...custom('target_features', [2, 0x2b, ...text('simd128'), 0x2d, ...text('atomics')]),
 			...custom('sourceMappingURL', text('app.wasm.map')),

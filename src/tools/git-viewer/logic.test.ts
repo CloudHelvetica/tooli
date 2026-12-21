@@ -14,7 +14,9 @@ import {
 } from './repo';
 import { changeSummary, formatWhen, isBinary, shortMessage, unifiedDiff } from './logic';
 
-const archive = new Uint8Array(readFileSync(new URL('../../../public/samples/sample-repo.tar', import.meta.url)));
+const archive = new Uint8Array(
+	readFileSync(new URL('../../../public/samples/sample-repo.tar', import.meta.url)),
+);
 const entries = new Map<string, Uint8Array>();
 for (const entry of readTar(archive)) if (entry.type === 'file') entries.set(entry.name, entry.data);
 
@@ -36,9 +38,9 @@ describe('findGitDir', () => {
 	it('finds the .git folder in a project, a bare repository, or nothing', () => {
 		expect(findGitDir(entries.keys())).toBe('repo/.git/');
 		expect(findGitDir(['HEAD', 'objects/pack/p.idx', 'refs/heads/main'])).toBe('');
-		expect(findGitDir(['x/a.git/HEAD', 'x/a.git/objects/ab/cd', 'x/sub/.git/HEAD', 'x/sub/.git/objects/ab/cd'])).toBe(
-			'x/sub/.git/',
-		);
+		expect(
+			findGitDir(['x/a.git/HEAD', 'x/a.git/objects/ab/cd', 'x/sub/.git/HEAD', 'x/sub/.git/objects/ab/cd']),
+		).toBe('x/sub/.git/');
 		expect(findGitDir(['HEAD', 'README.md'])).toBeUndefined();
 		expect(findGitDir(['p/.git/logs/HEAD', 'p/.git/objects/aa/bb'])).toBeUndefined();
 	});
@@ -159,7 +161,12 @@ describe('parsers', () => {
 			'Body',
 		].join('\n');
 		const commit = parseCommit('c'.repeat(40), new TextEncoder().encode(raw));
-		expect(commit.author).toEqual({ name: 'Zoë Q', email: 'zoe@example.com', time: 1700000000, zone: '-0500' });
+		expect(commit.author).toEqual({
+			name: 'Zoë Q',
+			email: 'zoe@example.com',
+			time: 1700000000,
+			zone: '-0500',
+		});
 		expect(commit.committer.name).toBe('NoEmail 1700000001 +0000');
 		expect(commit.signed).toBe(true);
 		expect(commit.message).toBe('Subject\n\nBody');
@@ -168,7 +175,12 @@ describe('parsers', () => {
 
 	it('parses trees and packed refs', () => {
 		const oid = Uint8Array.from({ length: 20 }, (_, i) => i);
-		const tree = new Uint8Array([...new TextEncoder().encode('100644 a b.txt\0'), ...oid, ...new TextEncoder().encode('40000 dir\0'), ...oid]);
+		const tree = new Uint8Array([
+			...new TextEncoder().encode('100644 a b.txt\0'),
+			...oid,
+			...new TextEncoder().encode('40000 dir\0'),
+			...oid,
+		]);
 		expect(parseTree(tree)).toEqual([
 			{ mode: '100644', name: 'a b.txt', oid: '000102030405060708090a0b0c0d0e0f10111213' },
 			{ mode: '40000', name: 'dir', oid: '000102030405060708090a0b0c0d0e0f10111213' },
@@ -203,15 +215,21 @@ describe('display helpers', () => {
 				{ path: 'd', status: 'deleted' },
 			]),
 		).toBe('1 added, 2 changed, 1 deleted');
-		expect(formatWhen({ name: '', email: '', time: 1767258000, zone: '+0100' })).toBe('2026-01-01 10:00 +0100');
-		expect(formatWhen({ name: '', email: '', time: 1767258000, zone: '-0530' })).toBe('2026-01-01 03:30 -0530');
+		expect(formatWhen({ name: '', email: '', time: 1767258000, zone: '+0100' })).toBe(
+			'2026-01-01 10:00 +0100',
+		);
+		expect(formatWhen({ name: '', email: '', time: 1767258000, zone: '-0530' })).toBe(
+			'2026-01-01 03:30 -0530',
+		);
 	});
 
 	it('makes a unified diff with line numbers and counts', () => {
 		const diff = unifiedDiff('a\nb\nc\nd\ne\nf\ng\nh\n', 'a\nb\nc\nD\ne\nf\ng\nh\nnew\n');
 		expect(diff.added).toBe(2);
 		expect(diff.removed).toBe(1);
-		expect(diff.lines.filter((l) => l.kind !== 'context').map((l) => [l.kind, l.text, l.before, l.after])).toEqual([
+		expect(
+			diff.lines.filter((l) => l.kind !== 'context').map((l) => [l.kind, l.text, l.before, l.after]),
+		).toEqual([
 			['hunk', '@@ -1,8 +1,9 @@', undefined, undefined],
 			['removed', 'd', 4, undefined],
 			['added', 'D', undefined, 4],

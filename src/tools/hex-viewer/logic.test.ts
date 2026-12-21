@@ -149,7 +149,9 @@ describe('formatting', () => {
 
 describe('parseExecutable', () => {
 	it('reads a real Linux program', async () => {
-		const data = new Uint8Array(readFileSync(new URL('../../../public/samples/sample-program.elf', import.meta.url)));
+		const data = new Uint8Array(
+			readFileSync(new URL('../../../public/samples/sample-program.elf', import.meta.url)),
+		);
 		const exe = (await parseExecutable(reader(data), data.length))!;
 		const summary = Object.fromEntries(exe.summary);
 		expect(exe.format).toBe('ELF');

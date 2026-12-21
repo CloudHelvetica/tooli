@@ -43,7 +43,12 @@ export class SpeedSession {
 	private busy = false;
 	private pongs = new Map<number, (at: number) => void>();
 	/** Counting incoming test data: set while a flood is expected. */
-	private counter?: { samples: { bytes: number; ms: number }[]; bytes: number; since: number; onSample?: (mbps: number) => void };
+	private counter?: {
+		samples: { bytes: number; ms: number }[];
+		bytes: number;
+		since: number;
+		onSample?: (mbps: number) => void;
+	};
 	private waiting?: { type: Message['t']; resolve: (message: Message) => void; reject: (err: Error) => void };
 
 	constructor(pc: RTCPeerConnection) {
@@ -56,7 +61,9 @@ export class SpeedSession {
 		this.ready = new Promise((resolve, reject) => {
 			if (this.channel.readyState === 'open') return resolve();
 			this.channel.addEventListener('open', () => resolve(), { once: true });
-			this.channel.addEventListener('error', () => reject(new Error('The test channel couldn’t open.')), { once: true });
+			this.channel.addEventListener('error', () => reject(new Error('The test channel couldn’t open.')), {
+				once: true,
+			});
 		});
 		this.channel.addEventListener('message', (event) => this.receive(event.data as string | ArrayBuffer));
 		this.channel.addEventListener('close', () => {

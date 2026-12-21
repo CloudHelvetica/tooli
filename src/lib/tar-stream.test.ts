@@ -52,7 +52,9 @@ describe('walkTar', () => {
 	});
 
 	it('reads a gzipped archive through DecompressionStream', async () => {
-		const gz = new Blob([archive as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new CompressionStream('gzip'));
+		const gz = new Blob([archive as Uint8Array<ArrayBuffer>])
+			.stream()
+			.pipeThrough(new CompressionStream('gzip'));
 		const bytes = new Uint8Array(await new Response(gz).arrayBuffer());
 		const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
 		expect((await all(streamCursor(stream))).length).toBe(5);

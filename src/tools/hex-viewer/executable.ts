@@ -97,7 +97,13 @@ const ELF_TYPES: Record<number, string> = {
 	3: 'Shared library or position-independent executable',
 	4: 'Core dump',
 };
-const ELF_OS: Record<number, string> = { 0: 'System V / Linux', 3: 'Linux', 6: 'Solaris', 9: 'FreeBSD', 12: 'OpenBSD' };
+const ELF_OS: Record<number, string> = {
+	0: 'System V / Linux',
+	3: 'Linux',
+	6: 'Solaris',
+	9: 'FreeBSD',
+	12: 'OpenBSD',
+};
 const PT: Record<number, string> = {
 	1: 'LOAD',
 	2: 'DYNAMIC',
@@ -139,7 +145,14 @@ async function parseElf(read: ReadAt, size: number, head: Uint8Array): Promise<E
 	};
 
 	// Program headers: what the loader maps.
-	const segments: { type: number; flags: number; offset: number; filesz: number; memsz: number; vaddr: number }[] = [];
+	const segments: {
+		type: number;
+		flags: number;
+		offset: number;
+		filesz: number;
+		memsz: number;
+		vaddr: number;
+	}[] = [];
 	const ph = await table(phoff, phentsize, phnum, 'program header');
 	for (let i = 0; ph && i < Math.min(phnum, 4096); i++) {
 		const at = i * phentsize;
@@ -237,7 +250,9 @@ async function parseElf(read: ReadAt, size: number, head: Uint8Array): Promise<E
 	if (note && note.length >= 16) {
 		const n = new View(note, little);
 		const start = 12 + Math.ceil(n.u32(0) / 4) * 4;
-		buildId = [...note.subarray(start, start + n.u32(4))].map((b) => b.toString(16).padStart(2, '0')).join('');
+		buildId = [...note.subarray(start, start + n.u32(4))]
+			.map((b) => b.toString(16).padStart(2, '0'))
+			.join('');
 	}
 
 	const dynamicallyLinked = segments.some((s) => s.type === 2);
@@ -289,7 +304,8 @@ async function parseElf(read: ReadAt, size: number, head: Uint8Array): Promise<E
 				]
 			: [];
 
-	const flagText = (flags: number) => `${flags & 4 ? 'r' : '-'}${flags & 2 ? 'w' : '-'}${flags & 1 ? 'x' : '-'}`;
+	const flagText = (flags: number) =>
+		`${flags & 4 ? 'r' : '-'}${flags & 2 ? 'w' : '-'}${flags & 1 ? 'x' : '-'}`;
 	const regions: Region[] = [
 		...sections
 			.filter((s) => s.type !== 0)
@@ -321,7 +337,11 @@ async function parseElf(read: ReadAt, size: number, head: Uint8Array): Promise<E
 		['Entry point', entry ? hex(entry) : ''],
 		[
 			'Linking',
-			dynamicallyLinked ? `Dynamic${interpreter ? `, loader ${interpreter}` : ''}` : type === 1 ? '' : 'Static',
+			dynamicallyLinked
+				? `Dynamic${interpreter ? `, loader ${interpreter}` : ''}`
+				: type === 1
+					? ''
+					: 'Static',
 		],
 		['Library name', soname],
 		['Library search path', runpath],
@@ -456,9 +476,7 @@ async function parsePe(read: ReadAt, size: number, head: Uint8Array): Promise<Ex
 					name: 'Code signature',
 					on: signature.size > 0,
 					detail:
-						signature.size > 0
-							? 'Carries an Authenticode signature (not verified here).'
-							: 'Not signed.',
+						signature.size > 0 ? 'Carries an Authenticode signature (not verified here).' : 'Not signed.',
 				},
 			]
 		: [];
@@ -501,14 +519,7 @@ async function parsePe(read: ReadAt, size: number, head: Uint8Array): Promise<Ex
 
 	const summary: [string, string][] = [
 		['Format', optionalSize ? `PE (Windows), ${plus ? '64' : '32'}-bit` : 'COFF object'],
-		[
-			'Kind',
-			isDll
-				? 'Library (DLL)'
-				: characteristics & 2
-					? 'Program (EXE)'
-					: 'Object file',
-		],
+		['Kind', isDll ? 'Library (DLL)' : characteristics & 2 ? 'Program (EXE)' : 'Object file'],
 		['Processor', PE_MACHINES[machine] ?? `Machine ${hex(machine, 4)}`],
 		['Runs as', optionalSize ? (PE_SUBSYSTEMS[subsystem] ?? `Subsystem ${subsystem}`) : ''],
 		['Entry point', entry ? hex(imageBase + entry) : ''],
@@ -573,7 +584,8 @@ async function parseMachSlice(read: ReadAt, size: number, base: number): Promise
 	const flags = h.u32(24);
 	const headerSize = wide ? 32 : 28;
 	const warnings: string[] = [];
-	if (base + headerSize + commandBytes > size) warnings.push('The load commands run past the end of the file.');
+	if (base + headerSize + commandBytes > size)
+		warnings.push('The load commands run past the end of the file.');
 	const c = new View(
 		await read(base + headerSize, Math.min(commandBytes, size - base - headerSize, 4 * 1024 * 1024)),
 		little,
@@ -626,7 +638,9 @@ async function parseMachSlice(read: ReadAt, size: number, base: number): Promise
 		} else if (cmd === 0x8000001c) {
 			rpaths.push(c.text(at + c.u32(at + 8), cmdSize - c.u32(at + 8)));
 		} else if (cmd === 0x1b) {
-			const bytes = [...c.bytes.subarray(at + 8, at + 24)].map((b) => b.toString(16).padStart(2, '0')).join('');
+			const bytes = [...c.bytes.subarray(at + 8, at + 24)]
+				.map((b) => b.toString(16).padStart(2, '0'))
+				.join('');
 			uuid = bytes.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5').toUpperCase();
 		} else if (cmd === 0x32) {
 			platform = `${MACH_PLATFORMS[c.u32(at + 8)] ?? `platform ${c.u32(at + 8)}`} ${version(c.u32(at + 12))} or later (SDK ${version(c.u32(at + 16))})`;
@@ -723,7 +737,9 @@ async function parseMachO(read: ReadAt, size: number, head: Uint8Array): Promise
 		checks: inner?.checks ?? [],
 		warnings: [
 			...(inner?.warnings ?? []),
-			...(count > 1 && inner ? [`Details below are for the first slice (${names[slices.indexOf(first!)]}).`] : []),
+			...(count > 1 && inner
+				? [`Details below are for the first slice (${names[slices.indexOf(first!)]}).`]
+				: []),
 		],
 	};
 }

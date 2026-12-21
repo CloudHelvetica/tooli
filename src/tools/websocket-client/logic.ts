@@ -13,9 +13,11 @@ export function urlProblem(input: string, pageProtocol: string): string {
 	if (url.protocol === 'http:' || url.protocol === 'https:') {
 		return `WebSocket addresses start with ws:// or wss://. Try ${url.protocol === 'https:' ? 'wss' : 'ws'}://${url.host}${url.pathname}${url.search}`;
 	}
-	if (url.protocol !== 'ws:' && url.protocol !== 'wss:') return 'The address must start with ws:// or wss://.';
+	if (url.protocol !== 'ws:' && url.protocol !== 'wss:')
+		return 'The address must start with ws:// or wss://.';
 	if (url.hash) return 'WebSocket addresses can’t contain a # part.';
-	const local = /^(localhost|127(\.\d+){3}|\[::1\])$/.test(url.hostname) || url.hostname.endsWith('.localhost');
+	const local =
+		/^(localhost|127(\.\d+){3}|\[::1\])$/.test(url.hostname) || url.hostname.endsWith('.localhost');
 	if (url.protocol === 'ws:' && pageProtocol === 'https:' && !local) {
 		return 'Browsers block unencrypted ws:// connections from a secure page, except to this computer (localhost). Use wss:// instead.';
 	}
@@ -26,7 +28,8 @@ export function urlProblem(input: string, pageProtocol: string): string {
 export function parseProtocols(input: string): string[] {
 	const names = input.split(/[\s,]+/).filter(Boolean);
 	for (const name of names) {
-		if (!/^[!#$%&'*+\-.^_`|~0-9a-zA-Z]+$/.test(name)) throw new Error(`“${name}” isn’t a valid subprotocol name.`);
+		if (!/^[!#$%&'*+\-.^_`|~0-9a-zA-Z]+$/.test(name))
+			throw new Error(`“${name}” isn’t a valid subprotocol name.`);
 	}
 	if (new Set(names).size !== names.length) throw new Error('Each subprotocol can be listed only once.');
 	return names;
@@ -117,7 +120,8 @@ const CLOSE_CODES: Record<number, string> = {
 };
 
 export function closeText(code: number, reason: string): string {
-	const meaning = CLOSE_CODES[code] ?? (code >= 4000 ? 'a code defined by the application' : 'an unassigned code');
+	const meaning =
+		CLOSE_CODES[code] ?? (code >= 4000 ? 'a code defined by the application' : 'an unassigned code');
 	return `Code ${code}: ${meaning}${reason ? ` — “${reason}”` : ''}`;
 }
 
@@ -139,6 +143,9 @@ export interface LogEntry {
 export function exportLog(entries: readonly LogEntry[]): string {
 	const marks = { in: '←', out: '→', note: '•', error: '!' };
 	return entries
-		.map((e) => `${clock(e.time)} ${marks[e.direction]} ${e.topic !== undefined ? `[${e.topic}] ` : ''}${e.text}`)
+		.map(
+			(e) =>
+				`${clock(e.time)} ${marks[e.direction]} ${e.topic !== undefined ? `[${e.topic}] ` : ''}${e.text}`,
+		)
 		.join('\n');
 }

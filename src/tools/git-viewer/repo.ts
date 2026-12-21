@@ -87,7 +87,9 @@ function hex(bytes: Uint8Array): string {
 
 export async function inflate(data: Uint8Array): Promise<Uint8Array> {
 	try {
-		const stream = new Blob([data as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('deflate'));
+		const stream = new Blob([data as Uint8Array<ArrayBuffer>])
+			.stream()
+			.pipeThrough(new DecompressionStream('deflate'));
 		return new Uint8Array(await new Response(stream).arrayBuffer());
 	} catch {
 		throw new GitError('An object in the repository is damaged and can’t be unpacked.');
@@ -159,7 +161,8 @@ export function parseTree(data: Uint8Array): TreeEntry[] {
 	while (at < data.length) {
 		const space = data.indexOf(0x20, at);
 		const nul = data.indexOf(0, space);
-		if (space < 0 || nul < 0 || nul + 20 > data.length) throw new GitError('A folder listing in the repository is damaged.');
+		if (space < 0 || nul < 0 || nul + 20 > data.length)
+			throw new GitError('A folder listing in the repository is damaged.');
 		entries.push({
 			mode: latin1.decode(data.subarray(at, space)),
 			name: utf8.decode(data.subarray(space + 1, nul)),
@@ -185,7 +188,8 @@ export function applyDelta(base: Uint8Array, delta: Uint8Array): Uint8Array {
 	};
 	const baseSize = size();
 	const resultSize = size();
-	if (baseSize !== base.length) throw new GitError('A packed object doesn’t match the object it was built from.');
+	if (baseSize !== base.length)
+		throw new GitError('A packed object doesn’t match the object it was built from.');
 	const out = new Uint8Array(resultSize);
 	let written = 0;
 	while (at < delta.length) {
@@ -207,7 +211,8 @@ export function applyDelta(base: Uint8Array, delta: Uint8Array): Uint8Array {
 			out.set(base.subarray(offset, offset + length), written);
 			written += length;
 		} else if (op) {
-			if (at + op > delta.length || written + op > resultSize) throw new GitError('A packed object is damaged.');
+			if (at + op > delta.length || written + op > resultSize)
+				throw new GitError('A packed object is damaged.');
 			out.set(delta.subarray(at, at + op), written);
 			at += op;
 			written += op;
@@ -347,13 +352,18 @@ export class Repo {
 
 	static async open(files: GitFiles): Promise<Repo> {
 		const headFile = await files.read('HEAD');
-		if (!headFile) throw new GitError('That isn’t a Git repository: there is no HEAD file. Choose the project folder, or its .git folder.');
+		if (!headFile)
+			throw new GitError(
+				'That isn’t a Git repository: there is no HEAD file. Choose the project folder, or its .git folder.',
+			);
 		const config = utf8.decode((await files.read('config')) ?? new Uint8Array());
 		if (/objectformat\s*=\s*sha256/i.test(config)) {
 			throw new GitError('This repository uses SHA-256 object names, which this viewer can’t read yet.');
 		}
 		if (/refstorage\s*=\s*reftable/i.test(config)) {
-			throw new GitError('This repository stores its branches in the newer “reftable” format, which this viewer can’t read yet.');
+			throw new GitError(
+				'This repository stores its branches in the newer “reftable” format, which this viewer can’t read yet.',
+			);
 		}
 		const repo = new Repo(files);
 		for (const path of await files.list('objects/pack')) {
@@ -393,7 +403,9 @@ export class Repo {
 			refs.push({ name, kind, oid: commit, short: name.replace(/^refs\/(heads|tags|remotes)\//, '') });
 		}
 		const order = { branch: 0, remote: 1, tag: 2, other: 3 };
-		this.refs = refs.sort((a, b) => order[a.kind] - order[b.kind] || a.short.localeCompare(b.short, undefined, { numeric: true }));
+		this.refs = refs.sort(
+			(a, b) => order[a.kind] - order[b.kind] || a.short.localeCompare(b.short, undefined, { numeric: true }),
+		);
 		if (head.startsWith('ref: ')) {
 			this.headRef = head.slice(5).trim();
 			this.head = this.refs.find((ref) => ref.name === this.headRef)?.oid;
@@ -438,7 +450,9 @@ export class Repo {
 			const offset = pack.index.find(oid);
 			if (offset !== undefined) return this.remember(oid, await this.packed(pack, offset, 0));
 		}
-		throw new GitError(`Object ${oid.slice(0, 10)} is not in this repository (a shallow or partial clone leaves history out).`);
+		throw new GitError(
+			`Object ${oid.slice(0, 10)} is not in this repository (a shallow or partial clone leaves history out).`,
+		);
 	}
 
 	private async packed(pack: Pack, offset: number, depth: number): Promise<GitObject> {
@@ -485,7 +499,8 @@ export class Repo {
 
 	async commit(oid: string): Promise<Commit> {
 		const object = await this.object(oid);
-		if (object.type !== 'commit') throw new GitError(`${oid.slice(0, 10)} is a ${object.type}, not a commit.`);
+		if (object.type !== 'commit')
+			throw new GitError(`${oid.slice(0, 10)} is a ${object.type}, not a commit.`);
 		return parseCommit(oid, object.data);
 	}
 
@@ -569,7 +584,11 @@ export class Repo {
 	}
 
 	/** Files that differ between two trees (either may be undefined: an empty tree). */
-	async diffTrees(before: string | undefined, after: string | undefined, limit = 3000): Promise<FileChange[]> {
+	async diffTrees(
+		before: string | undefined,
+		after: string | undefined,
+		limit = 3000,
+	): Promise<FileChange[]> {
 		const changes: FileChange[] = [];
 		const special = (mode?: string): FileChange['special'] =>
 			mode === '160000' ? 'submodule' : mode === '120000' ? 'link' : undefined;
@@ -597,8 +616,10 @@ export class Repo {
 						after: yFile.oid,
 						special: special(yFile.mode) ?? special(xFile.mode),
 					});
-				} else if (xFile) changes.push({ path, status: 'deleted', before: xFile.oid, special: special(xFile.mode) });
-				else if (yFile) changes.push({ path, status: 'added', after: yFile.oid, special: special(yFile.mode) });
+				} else if (xFile)
+					changes.push({ path, status: 'deleted', before: xFile.oid, special: special(xFile.mode) });
+				else if (yFile)
+					changes.push({ path, status: 'added', after: yFile.oid, special: special(yFile.mode) });
 			}
 		};
 		await walk(before, after, '');

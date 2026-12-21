@@ -24,7 +24,9 @@ import NextTools from '~/components/NextTools.astro';
 				rows="8"
 				spellcheck="false"
 				aria-label="WebAssembly text"
-				placeholder={'(module\n  (func (export "add") (param i32 i32) (result i32)\n    local.get 0\n    local.get 1\n    i32.add))'}
+				placeholder={
+					'(module\n  (func (export "add") (param i32 i32) (result i32)\n    local.get 0\n    local.get 1\n    i32.add))'
+				}
 			></textarea>
 			<div class="tool-row">
 				<Button id="compile" variant="primary" icon="hammer">
@@ -206,7 +208,13 @@ import NextTools from '~/components/NextTools.astro';
 							),
 						),
 					)
-				: [h('p', 'text-muted', module.imports.length ? 'No imports match.' : 'No imports: it runs on its own.')]),
+				: [
+						h(
+							'p',
+							'text-muted',
+							module.imports.length ? 'No imports match.' : 'No imports: it runs on its own.',
+						),
+					]),
 		);
 
 		const exports = module.exports.filter((e) => matches(query, e.name));
@@ -236,9 +244,7 @@ import NextTools from '~/components/NextTools.astro';
 			'functions-note',
 			all.length
 				? `${all.length.toLocaleString()} functions, ${formatBytes(code)} of code. ${
-						module.hasNames
-							? ''
-							: 'The file has no name section, so only exported functions have names.'
+						module.hasNames ? '' : 'The file has no name section, so only exported functions have names.'
 					}`
 				: 'The module defines no functions.',
 		);
@@ -363,7 +369,10 @@ import NextTools from '~/components/NextTools.astro';
 		fileName = name;
 		wat = text;
 		setVal('filter', '');
-		setVal('wat-note', 'The whole module as readable instructions. Large files take a moment and a lot of memory.');
+		setVal(
+			'wat-note',
+			'The whole module as readable instructions. Large files take a moment and a lot of memory.',
+		);
 		$('download-wasm').hidden = !text;
 		render();
 		if (text) offerNext([{ name: withExtension(name, 'wasm'), data }]);

@@ -12,8 +12,8 @@ const stat = 'card flex flex-col gap-1 p-3';
 
 	<Panel title="Speed between two devices">
 		<p class="text-sm text-muted">
-			Open this page on two devices, connect them with a code, and measure how fast data really moves
-			between them: over your Wi-Fi or cables if they share a network, or across the internet if they don’t.
+			Open this page on two devices, connect them with a code, and measure how fast data really moves between
+			them: over your Wi-Fi or cables if they share a network, or across the internet if they don’t.
 		</p>
 
 		<div id="connect" class="tool-split">
@@ -39,7 +39,8 @@ const stat = 'card flex flex-col gap-1 p-3';
 							id="code-qr"
 							role="img"
 							aria-label="QR code that opens this page with the code filled in"
-							class="block aspect-square w-full"></svg>
+							class="block aspect-square w-full"
+						></svg>
 					</div>
 					<p class="text-xs text-muted">On a phone, scan this with the camera. On a laptop, type the code.</p>
 				</div>
@@ -47,7 +48,9 @@ const stat = 'card flex flex-col gap-1 p-3';
 			<form id="join-form" class="flex flex-col gap-3">
 				<h3 class="text-sm font-semibold">Have a code?</h3>
 				<div class="flex flex-col gap-1.5">
-					<label class="label" for="join-code">Code from the other device</label>
+					<label class="label" for="join-code">
+						Code from the other device
+					</label>
 					<input
 						id="join-code"
 						class="input mono"
@@ -76,7 +79,12 @@ const stat = 'card flex flex-col gap-1 p-3';
 				<label class="label" for="relays">
 					Nostr relays to meet through, one per line (blank for public defaults)
 				</label>
-				<textarea id="relays" class="input mono" rows="2" placeholder="wss://relay.example.com" spellcheck="false"
+				<textarea
+					id="relays"
+					class="input mono"
+					rows="2"
+					placeholder="wss://relay.example.com"
+					spellcheck="false"
 				></textarea>
 				<p class="text-xs text-muted">
 					Relays only help the devices find each other; test data never passes through them. Both devices need
@@ -99,20 +107,28 @@ const stat = 'card flex flex-col gap-1 p-3';
 			<div id="results" class="grid grid-cols-2 gap-3 lg:grid-cols-4" hidden>
 				<div class={stat}>
 					<span class="text-xs text-muted">This device → other</span>
-					<span id="up" class="text-xl font-semibold tabular-nums">—</span>
+					<span id="up" class="text-xl font-semibold tabular-nums">
+						—
+					</span>
 				</div>
 				<div class={stat}>
 					<span class="text-xs text-muted">Other → this device</span>
-					<span id="down" class="text-xl font-semibold tabular-nums">—</span>
+					<span id="down" class="text-xl font-semibold tabular-nums">
+						—
+					</span>
 				</div>
 				<div class={stat}>
 					<span class="text-xs text-muted">Ping (round trip)</span>
-					<span id="ping" class="text-xl font-semibold tabular-nums">—</span>
+					<span id="ping" class="text-xl font-semibold tabular-nums">
+						—
+					</span>
 					<span id="ping-range" class="text-xs text-muted"></span>
 				</div>
 				<div class={stat}>
 					<span class="text-xs text-muted">Jitter</span>
-					<span id="jitter" class="text-xl font-semibold tabular-nums">—</span>
+					<span id="jitter" class="text-xl font-semibold tabular-nums">
+						—
+					</span>
 					<span id="loss" class="text-xs text-muted"></span>
 				</div>
 			</div>
@@ -123,16 +139,16 @@ const stat = 'card flex flex-col gap-1 p-3';
 			</div>
 			<p class="text-xs text-muted">
 				The data travels through the browsers’ encrypted WebRTC channel, which itself tops out at a few
-				hundred megabits per second on most devices. A very fast wired link will read lower here than its
-				true capacity; Wi-Fi and internet links are measured faithfully.
+				hundred megabits per second on most devices. A very fast wired link will read lower here than its true
+				capacity; Wi-Fi and internet links are measured faithfully.
 			</p>
 		</div>
 	</Panel>
 
 	<Panel title="Your router’s NAT">
 		<p class="text-sm text-muted">
-			Finds the address this device has on the internet and whether your router lets other devices connect
-			to it directly, which is what video calls, games and peer-to-peer transfers need.
+			Finds the address this device has on the internet and whether your router lets other devices connect to
+			it directly, which is what video calls, games and peer-to-peer transfers need.
 		</p>
 		<div class="tool-row">
 			<Button id="check-nat" icon="radar">
@@ -272,7 +288,10 @@ const stat = 'card flex flex-col gap-1 p-3';
 		setVal('ping', formatMs(result.ping.average));
 		setVal('ping-range', `${formatMs(result.ping.min)} to ${formatMs(result.ping.max)}`);
 		setVal('jitter', formatMs(result.ping.jitter));
-		setVal('loss', result.ping.loss ? `${Math.round(result.ping.loss * 100)}% of pings unanswered` : 'no pings lost');
+		setVal(
+			'loss',
+			result.ping.loss ? `${Math.round(result.ping.loss * 100)}% of pings unanswered` : 'no pings lost',
+		);
 		$('verdict').hidden = false;
 		setVal('verdict', speedVerdict(Math.min(result.up, result.down)));
 		setVal('progress', note ? `Test ${note}.` : '');
@@ -384,17 +403,23 @@ const stat = 'card flex flex-col gap-1 p-3';
 		button.disabled = true;
 		setVal('nat-status', 'Asking STUN servers…');
 		try {
-			if (typeof RTCPeerConnection === 'undefined') throw new Error('This browser has WebRTC switched off, so the check can’t run.');
+			if (typeof RTCPeerConnection === 'undefined')
+				throw new Error('This browser has WebRTC switched off, so the check can’t run.');
 			// One connection asks every server from the same local port (to compare the answers);
 			// one more per server shows how many servers answered at all.
-			const [all, ...each] = await Promise.all([gather(STUN), ...STUN.map((server) => gather([server], 4000))]);
+			const [all, ...each] = await Promise.all([
+				gather(STUN),
+				...STUN.map((server) => gather([server], 4000)),
+			]);
 			const answered = each.filter((list) => list.some((c) => c.type === 'srflx')).length;
 			const report = classifyNat(all!, answered);
 			$('nat-result').hidden = false;
 			setVal('nat-title', report.title);
 			setVal('nat-detail', report.detail);
 			const local = report.localAddresses.length
-				? report.localAddresses.map((a) => `${a}${addressKind(a) === 'cgnat' ? ' (carrier NAT range)' : ''}`).join(', ')
+				? report.localAddresses
+						.map((a) => `${a}${addressKind(a) === 'cgnat' ? ' (carrier NAT range)' : ''}`)
+						.join(', ')
 				: report.localHidden
 					? 'Hidden by the browser (it does this to protect your privacy)'
 					: 'Not reported';
@@ -402,7 +427,12 @@ const stat = 'card flex flex-col gap-1 p-3';
 				['Public address', report.publicAddresses.join(', ') || 'Not found'],
 				['Local address', local],
 				['IPv6', report.ipv6 ? 'Yes' : 'Not seen'],
-				['Carrier-grade NAT', report.carrierNat ? 'Yes: your provider shares one public address between customers, so port forwarding won’t work' : ''],
+				[
+					'Carrier-grade NAT',
+					report.carrierNat
+						? 'Yes: your provider shares one public address between customers, so port forwarding won’t work'
+						: '',
+				],
 				['STUN servers that answered', `${answered} of ${STUN.length}`],
 			];
 			$('nat-facts').replaceChildren(

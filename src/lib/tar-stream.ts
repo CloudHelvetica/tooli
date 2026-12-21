@@ -106,7 +106,9 @@ export async function* walkTar(cursor: ByteCursor): AsyncGenerator<TarItem> {
 		const header = await cursor.read(BLOCK);
 		if (header.length < BLOCK || header.every((byte) => byte === 0)) return;
 		if (!checksumOk(header)) {
-			throw new TarError(offset === 0 ? 'This is not a tar archive.' : `Corrupt tar header at byte ${offset}.`);
+			throw new TarError(
+				offset === 0 ? 'This is not a tar archive.' : `Corrupt tar header at byte ${offset}.`,
+			);
 		}
 		offset += BLOCK;
 		const flag = header[156] ? String.fromCharCode(header[156]) : '';

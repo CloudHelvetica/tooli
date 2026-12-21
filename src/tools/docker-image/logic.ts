@@ -52,7 +52,10 @@ export async function planImage(names: ReadonlySet<string>, readText: ReadText):
 		const index = parseJson(await readText('index.json'), 'index.json');
 		let candidates: any[] = Array.isArray(index.manifests) ? index.manifests : [];
 		let tags = candidates
-			.map((m) => m.annotations?.['io.containerd.image.name'] ?? m.annotations?.['org.opencontainers.image.ref.name'])
+			.map(
+				(m) =>
+					m.annotations?.['io.containerd.image.name'] ?? m.annotations?.['org.opencontainers.image.ref.name'],
+			)
 			.filter(Boolean)
 			.map(String);
 		let others: string[] = [];
@@ -64,7 +67,9 @@ export async function planImage(names: ReadonlySet<string>, readText: ReadText):
 			const chosen = real[0] ?? candidates[0];
 			if (!chosen?.digest) break;
 			const describe = (m: any) =>
-				m.platform ? [m.platform.os, m.platform.architecture, m.platform.variant].filter(Boolean).join('/') : '';
+				m.platform
+					? [m.platform.os, m.platform.architecture, m.platform.variant].filter(Boolean).join('/')
+					: '';
 			others = real.slice(1).map(describe).filter(Boolean);
 			const path = blobPath(chosen.digest);
 			if (!names.has(path)) throw new ImageError(`The image refers to ${path}, which is not in the file.`);
@@ -235,7 +240,13 @@ export function analyzeLayers(layers: readonly (readonly TarItem[])[]): Analysis
 				if ((!childrenOnly && name === path) || name.startsWith(prefix) || (childrenOnly && path === '')) {
 					final.delete(name);
 					if (file.item.type === 'file' && file.item.size) {
-						wasted.push({ path: name, size: file.item.size, layer: file.layer, reason: 'removed', by: index });
+						wasted.push({
+							path: name,
+							size: file.item.size,
+							layer: file.layer,
+							reason: 'removed',
+							by: index,
+						});
 					}
 					if (name === path || file.item.type !== 'directory') {
 						stat.removed++;
@@ -382,7 +393,8 @@ export function sensitiveReason(path: string): string {
 	if (/(^|\/)\.aws\/credentials$/.test(lower)) return 'AWS credentials';
 	if (/(^|\/)\.docker\/config\.json$/.test(lower)) return 'Docker registry login';
 	if (/(^|\/)\.kube\/config$/.test(lower)) return 'Kubernetes credentials';
-	if (/\.tfstate(\.backup)?$/.test(base) || base === 'terraform.tfvars') return 'Terraform state or variables';
+	if (/\.tfstate(\.backup)?$/.test(base) || base === 'terraform.tfvars')
+		return 'Terraform state or variables';
 	if (base === '.htpasswd') return 'Password file';
 	if (/(^|\/)\.git\/config$/.test(lower)) return 'Git repository (history may hold secrets)';
 	if (/^(secrets?|credentials?)\.(ya?ml|json|txt|properties)$/.test(base)) return 'Secrets file';

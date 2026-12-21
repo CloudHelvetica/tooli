@@ -80,10 +80,11 @@ import Toggle from '~/components/ui/Toggle.astro';
 				id="map"
 				class="h-8 w-full cursor-pointer rounded-md border border-line bg-surface-2"
 				role="img"
-				aria-label="How random the bytes look across the file"></canvas>
+				aria-label="How random the bytes look across the file"
+			></canvas>
 			<p id="map-note" class="text-xs text-muted">
-				How random the bytes look across the file: taller and redder means compressed or encrypted, short
-				and blue means repetitive. Click to jump there.
+				How random the bytes look across the file: taller and redder means compressed or encrypted, short and
+				blue means repetitive. Click to jump there.
 			</p>
 		</div>
 
@@ -160,7 +161,15 @@ import Toggle from '~/components/ui/Toggle.astro';
 				Readable text hidden among the bytes: messages, file paths, web addresses, version numbers.
 			</p>
 			<div class="tool-row">
-				<Input id="strings-min" label="Shortest length" type="number" min="3" max="64" value="6" class="w-32" />
+				<Input
+					id="strings-min"
+					label="Shortest length"
+					type="number"
+					min="3"
+					max="64"
+					value="6"
+					class="w-32"
+				/>
 				<Button id="find-strings" icon="text-search">
 					Find text
 				</Button>
@@ -178,7 +187,19 @@ import Toggle from '~/components/ui/Toggle.astro';
 </div>
 
 <script>
-	import { $, checked, clearError, copyText, debounce, download, h, on, setVal, showError, val } from '~/lib/dom';
+	import {
+		$,
+		checked,
+		clearError,
+		copyText,
+		debounce,
+		download,
+		h,
+		on,
+		setVal,
+		showError,
+		val,
+	} from '~/lib/dom';
 	import { formatBytes, withSuffix } from '~/lib/file-utils';
 	import { onFiles } from '~/lib/files';
 	import { parseExecutable } from './executable';
@@ -320,7 +341,9 @@ import Toggle from '~/components/ui/Toggle.astro';
 							class: `inline-block w-[3ch] cursor-pointer rounded-sm text-center ${state}${changed}${dim}${c === 8 ? ' ml-[1ch]' : ''}`,
 							'data-o': offset,
 						},
-						offset === cursor && pending !== undefined ? `${pending.toString(16).toUpperCase()}_` : hexByte(value),
+						offset === cursor && pending !== undefined
+							? `${pending.toString(16).toUpperCase()}_`
+							: hexByte(value),
 					),
 				);
 				textCells.push(
@@ -421,7 +444,9 @@ import Toggle from '~/components/ui/Toggle.astro';
 		const exe = await parseExecutable(read, size);
 		if (id !== loadId || !exe) return;
 		$('exe').hidden = false;
-		$('exe-summary').replaceChildren(...exe.summary.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]));
+		$('exe-summary').replaceChildren(
+			...exe.summary.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]),
+		);
 		$('exe-checks').replaceChildren(
 			...exe.checks.map((check) =>
 				h(
@@ -453,8 +478,16 @@ import Toggle from '~/components/ui/Toggle.astro';
 					'tr',
 					`border-t border-line align-baseline ${inFile ? 'cursor-pointer hover:bg-surface-2' : 'text-muted'}`,
 					h('td', 'mono py-1 pr-3 break-all', region.name),
-					h('td', 'mono py-1 pr-3 tabular-nums', inFile ? `0x${region.offset.toString(16).toUpperCase()}` : '—'),
-					h('td', 'py-1 pr-3 text-right whitespace-nowrap tabular-nums', inFile ? formatBytes(region.size) : '—'),
+					h(
+						'td',
+						'mono py-1 pr-3 tabular-nums',
+						inFile ? `0x${region.offset.toString(16).toUpperCase()}` : '—',
+					),
+					h(
+						'td',
+						'py-1 pr-3 text-right whitespace-nowrap tabular-nums',
+						inFile ? formatBytes(region.size) : '—',
+					),
 					h('td', 'py-1 text-xs text-muted', region.detail),
 				);
 				if (inFile) {
@@ -767,7 +800,8 @@ import Toggle from '~/components/ui/Toggle.astro';
 	for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy-as]')) {
 		button.addEventListener('click', async () => {
 			const data = await selected();
-			if (data) void copyText(formatSelection(data, button.dataset.copyAs as 'hex' | 'c' | 'base64' | 'text'));
+			if (data)
+				void copyText(formatSelection(data, button.dataset.copyAs as 'hex' | 'c' | 'base64' | 'text'));
 		});
 	}
 	on('save-selection', 'click', () => {
@@ -809,7 +843,11 @@ import Toggle from '~/components/ui/Toggle.astro';
 	});
 
 	on('find-strings', 'click', () => void scanStrings());
-	on('strings-filter', 'input', debounce(() => strings.length && renderStrings(), 150));
+	on(
+		'strings-filter',
+		'input',
+		debounce(() => strings.length && renderStrings(), 150),
+	);
 	$('strings').addEventListener('click', (event) => {
 		const item = (event.target as HTMLElement).closest<HTMLElement>('li');
 		if (!item) return;

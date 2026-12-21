@@ -24,7 +24,14 @@ import Select from '~/components/ui/Select.astro';
 				nothing is uploaded or changed.
 			</p>
 		</div>
-		<input id="folder-input" type="file" class="sr-only" tabindex="-1" aria-hidden="true" {...{ webkitdirectory: true }} />
+		<input
+			id="folder-input"
+			type="file"
+			class="sr-only"
+			tabindex="-1"
+			aria-hidden="true"
+			{...{ webkitdirectory: true }}
+		/>
 	</FileDrop>
 	<p id="status" class="text-sm text-muted" role="status" hidden></p>
 	<Notice />
@@ -48,7 +55,9 @@ import Select from '~/components/ui/Select.astro';
 			<div class="card flex flex-col overflow-hidden">
 				<p id="log-note" class="border-b border-line bg-surface-2 px-3 py-2 text-xs text-muted"></p>
 				<ol id="log" class="max-h-[40rem] overflow-auto text-sm"></ol>
-				<button id="more" type="button" class="btn btn-ghost btn-sm m-2" hidden>Load more</button>
+				<button id="more" type="button" class="btn btn-ghost btn-sm m-2" hidden>
+					Load more
+				</button>
 			</div>
 
 			<div id="detail" class="card flex min-w-0 flex-col gap-4 p-4" hidden>
@@ -160,7 +169,9 @@ import Select from '~/components/ui/Select.astro';
 				['other', 'Other'],
 			];
 			select.replaceChildren(
-				...(repo.head && !repo.headRef ? [h('option', { value: repo.head }, `HEAD (${short(repo.head)})`)] : []),
+				...(repo.head && !repo.headRef
+					? [h('option', { value: repo.head }, `HEAD (${short(repo.head)})`)]
+					: []),
 				...groups.flatMap(([kind, label]) => {
 					const refs = repo!.refs.filter((r) => r.kind === kind);
 					if (!refs.length) return [];
@@ -190,7 +201,9 @@ import Select from '~/components/ui/Select.astro';
 
 	function startOid(): string | undefined {
 		const value = val('ref');
-		return repo?.refs.find((r) => r.name === value)?.oid ?? (/^[0-9a-f]{40}$/.test(value) ? value : undefined);
+		return (
+			repo?.refs.find((r) => r.name === value)?.oid ?? (/^[0-9a-f]{40}$/.test(value) ? value : undefined)
+		);
 	}
 
 	async function startLog(): Promise<void> {
@@ -247,7 +260,9 @@ import Select from '~/components/ui/Select.astro';
 							'data-oid': c.oid,
 						},
 						h('span', 'line-clamp-2 break-words', shortMessage(c.message)),
-						refs.length ? h('span', 'flex flex-wrap gap-1', ...refs.map((r) => h('span', 'chip text-accent', r))) : null,
+						refs.length
+							? h('span', 'flex flex-wrap gap-1', ...refs.map((r) => h('span', 'chip text-accent', r)))
+							: null,
 						h(
 							'span',
 							'flex justify-between gap-2 text-xs text-muted',
@@ -300,15 +315,28 @@ import Select from '~/components/ui/Select.astro';
 			...(commit.signed ? [h('span', 'chip', 'Signed (not verified)')] : []),
 			...(commit.parents.length > 1 ? [h('span', 'chip', 'Merge')] : []),
 		);
-		const id = h('button', { type: 'button', class: 'mono text-left underline decoration-dotted underline-offset-4', title: 'Copy the commit id' }, commit.oid);
+		const id = h(
+			'button',
+			{
+				type: 'button',
+				class: 'mono text-left underline decoration-dotted underline-offset-4',
+				title: 'Copy the commit id',
+			},
+			commit.oid,
+		);
 		id.addEventListener('click', () => void copyText(commit.oid));
 		const parents = commit.parents.map((p) => {
-			const link = h('button', { type: 'button', class: 'mono mr-2 text-accent underline underline-offset-4' }, short(p));
+			const link = h(
+				'button',
+				{ type: 'button', class: 'mono mr-2 text-accent underline underline-offset-4' },
+				short(p),
+			);
 			link.addEventListener('click', () => void repo!.commit(p).then(show, (err) => showError(message(err))));
 			return link;
 		});
 		const person = (p: Commit['author']) => `${p.name}${p.email ? ` <${p.email}>` : ''} · ${formatWhen(p)}`;
-		const sameCommitter = commit.committer.name === commit.author.name && commit.committer.time === commit.author.time;
+		const sameCommitter =
+			commit.committer.name === commit.author.name && commit.committer.time === commit.author.time;
 		$('meta').replaceChildren(
 			h('dt', null, 'Commit'),
 			h('dd', null, id),
@@ -340,7 +368,11 @@ import Select from '~/components/ui/Select.astro';
 				}
 			}
 			if (missing) {
-				if (current === commit) setVal('changes-note', 'The commit before this one isn’t in this copy of the repository (a shallow clone), so there is nothing to compare with. Its files are under “All files at this commit”.');
+				if (current === commit)
+					setVal(
+						'changes-note',
+						'The commit before this one isn’t in this copy of the repository (a shallow clone), so there is nothing to compare with. Its files are under “All files at this commit”.',
+					);
 				return;
 			}
 			const changes = await repo.diffTrees(before, commit.tree);
@@ -361,7 +393,11 @@ import Select from '~/components/ui/Select.astro';
 		const body = h('div', { class: 'overflow-x-auto pb-2', hidden: true });
 		const button = h(
 			'button',
-			{ type: 'button', class: 'flex w-full items-baseline gap-2 py-1.5 text-left hover:bg-surface-2', 'aria-expanded': 'false' },
+			{
+				type: 'button',
+				class: 'flex w-full items-baseline gap-2 py-1.5 text-left hover:bg-surface-2',
+				'aria-expanded': 'false',
+			},
 			h('span', `chip w-16 shrink-0 justify-center ${colour}`, label),
 			h('span', 'mono break-all', change.path),
 			change.special ? h('span', 'chip shrink-0', change.special) : null,
@@ -381,19 +417,29 @@ import Select from '~/components/ui/Select.astro';
 		note('Comparing…');
 		try {
 			if (change.special === 'submodule') {
-				return note(`Submodule pointer: ${change.before ? short(change.before) : 'none'} → ${change.after ? short(change.after) : 'none'}`);
+				return note(
+					`Submodule pointer: ${change.before ? short(change.before) : 'none'} → ${change.after ? short(change.after) : 'none'}`,
+				);
 			}
 			const [before, after] = await Promise.all([
 				change.before ? repo.blob(change.before) : new Uint8Array(),
 				change.after ? repo.blob(change.after) : new Uint8Array(),
 			]);
 			const sizes = `${formatBytes(before.length)} → ${formatBytes(after.length)}`;
-			if (isBinary(before) || isBinary(after)) return note(`Not text, so there are no lines to compare (${sizes}).`);
-			if (before.length > DIFF_LIMIT || after.length > DIFF_LIMIT) return note(`Too large to compare line by line (${sizes}).`);
+			if (isBinary(before) || isBinary(after))
+				return note(`Not text, so there are no lines to compare (${sizes}).`);
+			if (before.length > DIFF_LIMIT || after.length > DIFF_LIMIT)
+				return note(`Too large to compare line by line (${sizes}).`);
 			const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 			const diff = unifiedDiff(decode(before), decode(after));
-			if (!diff.lines.length) return note('Only the file’s mode changed (for example, it was made executable).');
-			const styles = { added: 'bg-success-soft', removed: 'bg-danger-soft', hunk: 'bg-surface-2 text-muted', context: '' };
+			if (!diff.lines.length)
+				return note('Only the file’s mode changed (for example, it was made executable).');
+			const styles = {
+				added: 'bg-success-soft',
+				removed: 'bg-danger-soft',
+				hunk: 'bg-surface-2 text-muted',
+				context: '',
+			};
 			const marks = { added: '+', removed: '−', hunk: ' ', context: ' ' };
 			const table = h('table', 'mono w-full border-collapse text-xs');
 			for (const line of diff.lines.slice(0, 5000)) {
@@ -401,15 +447,27 @@ import Select from '~/components/ui/Select.astro';
 					h(
 						'tr',
 						styles[line.kind],
-						h('td', 'w-10 px-1 text-right align-top text-muted select-none', line.before ? String(line.before) : ''),
-						h('td', 'w-10 px-1 text-right align-top text-muted select-none', line.after ? String(line.after) : ''),
+						h(
+							'td',
+							'w-10 px-1 text-right align-top text-muted select-none',
+							line.before ? String(line.before) : '',
+						),
+						h(
+							'td',
+							'w-10 px-1 text-right align-top text-muted select-none',
+							line.after ? String(line.after) : '',
+						),
 						h('td', 'w-4 text-center align-top select-none', marks[line.kind]),
 						h('td', 'pr-2 whitespace-pre-wrap break-all', line.text || ' '),
 					),
 				);
 			}
 			target.replaceChildren(
-				h('p', 'py-1 text-xs text-muted', `${diff.added} added, ${diff.removed} removed${diff.lines.length > 5000 ? ' (showing the first 5,000 lines)' : ''}`),
+				h(
+					'p',
+					'py-1 text-xs text-muted',
+					`${diff.added} added, ${diff.removed} removed${diff.lines.length > 5000 ? ' (showing the first 5,000 lines)' : ''}`,
+				),
 				table,
 			);
 		} catch (err) {
@@ -428,7 +486,11 @@ import Select from '~/components/ui/Select.astro';
 			if (!entry || current !== commit || folder !== at) return;
 			const parts = at.split('/').filter(Boolean);
 			const crumb = (label: string, path: string) => {
-				const link = h('button', { type: 'button', class: 'text-accent underline underline-offset-4' }, label);
+				const link = h(
+					'button',
+					{ type: 'button', class: 'text-accent underline underline-offset-4' },
+					label,
+				);
 				link.addEventListener('click', () => {
 					folder = path;
 					$('file-view').hidden = true;
@@ -438,7 +500,9 @@ import Select from '~/components/ui/Select.astro';
 			};
 			$('crumbs').replaceChildren(
 				crumb('/', ''),
-				...parts.flatMap((part, i) => [crumb(part, parts.slice(0, i + 1).join('/')), h('span', 'text-muted', '/')]).slice(0, -1),
+				...parts
+					.flatMap((part, i) => [crumb(part, parts.slice(0, i + 1).join('/')), h('span', 'text-muted', '/')])
+					.slice(0, -1),
 			);
 			if (!isTree(entry)) return void viewFile(entry, at);
 			$('file-view').hidden = true;
@@ -448,15 +512,34 @@ import Select from '~/components/ui/Select.astro';
 			$('files').hidden = false;
 			$('files').replaceChildren(
 				...entries.map((e: TreeEntry) => {
-					const kind = isTree(e) ? 'folder' : e.mode === '160000' ? 'submodule' : e.mode === '120000' ? 'link' : e.mode === '100755' ? 'program' : '';
+					const kind = isTree(e)
+						? 'folder'
+						: e.mode === '160000'
+							? 'submodule'
+							: e.mode === '120000'
+								? 'link'
+								: e.mode === '100755'
+									? 'program'
+									: '';
 					const row = h(
 						'button',
-						{ type: 'button', class: 'flex w-full items-baseline gap-2 border-b border-line py-1.5 text-left hover:bg-surface-2' },
-						h('span', `mono break-all ${isTree(e) ? 'font-semibold' : ''}`, isTree(e) ? `${e.name}/` : e.name),
+						{
+							type: 'button',
+							class:
+								'flex w-full items-baseline gap-2 border-b border-line py-1.5 text-left hover:bg-surface-2',
+						},
+						h(
+							'span',
+							`mono break-all ${isTree(e) ? 'font-semibold' : ''}`,
+							isTree(e) ? `${e.name}/` : e.name,
+						),
 						kind && kind !== 'folder' ? h('span', 'chip shrink-0', kind) : null,
 					);
 					row.addEventListener('click', () => {
-						if (e.mode === '160000') return showError(`“${e.name}” is a submodule: another repository, pinned at ${short(e.oid)}. Its files aren’t stored here.`);
+						if (e.mode === '160000')
+							return showError(
+								`“${e.name}” is a submodule: another repository, pinned at ${short(e.oid)}. Its files aren’t stored here.`,
+							);
 						folder = at ? `${at}/${e.name}` : e.name;
 						void renderFiles();
 					});
@@ -501,8 +584,9 @@ import Select from '~/components/ui/Select.astro';
 		if (files[0]) void openRepo(fromArchive(files[0]));
 	});
 	on('pick-folder', 'click', async () => {
-		const picker = (window as unknown as { showDirectoryPicker?: (options?: object) => Promise<FileSystemDirectoryHandle> })
-			.showDirectoryPicker;
+		const picker = (
+			window as unknown as { showDirectoryPicker?: (options?: object) => Promise<FileSystemDirectoryHandle> }
+		).showDirectoryPicker;
 		if (!picker) return $<HTMLInputElement>('folder-input').click();
 		try {
 			const handle = await picker({ mode: 'read' });
@@ -516,15 +600,17 @@ import Select from '~/components/ui/Select.astro';
 		const files = [...(input.files ?? [])];
 		input.value = '';
 		if (!files.length) return;
-		void openRepo(
-			(async () => fromFileList(files))(),
-		);
+		void openRepo((async () => fromFileList(files))());
 	});
 	on('ref', 'change', () => {
 		setVal('search', '');
 		void startLog();
 	});
-	on('search', 'input', debounce(() => void search(), 200));
+	on(
+		'search',
+		'input',
+		debounce(() => void search(), 200),
+	);
 	on('more', 'click', () => void loadMore());
 	$('log').addEventListener('click', (event) => {
 		const button = (event.target as HTMLElement).closest<HTMLElement>('[data-oid]');

@@ -219,7 +219,7 @@ function pages(count: number): string {
 }
 
 export function memoryText(l: Limits): string {
-	const parts = [`starts at ${pages(l.min)} (${l.min} ${l.min === 1 ? "page" : "pages"})`];
+	const parts = [`starts at ${pages(l.min)} (${l.min} ${l.min === 1 ? 'page' : 'pages'})`];
 	parts.push(l.max === undefined ? 'no maximum' : `can grow to ${pages(l.max)}`);
 	if (l.shared) parts.push('shared between threads');
 	if (l.memory64) parts.push('64-bit addresses');
@@ -531,8 +531,10 @@ export function describeOrigin(module: WasmModule): string {
 	);
 	if (tools.length) return tools.join(', ');
 	const from = new Set(module.imports.map((i) => i.module));
-	if (from.has('wasi_snapshot_preview1') || from.has('wasi_unstable')) return 'Uses WASI (a system interface)';
-	if ([...from].some((m) => m.startsWith('__wbindgen') || m === 'wbg')) return 'Looks like Rust with wasm-bindgen';
+	if (from.has('wasi_snapshot_preview1') || from.has('wasi_unstable'))
+		return 'Uses WASI (a system interface)';
+	if ([...from].some((m) => m.startsWith('__wbindgen') || m === 'wbg'))
+		return 'Looks like Rust with wasm-bindgen';
 	if (module.imports.some((i) => i.module === 'env' && i.name.startsWith('emscripten_')))
 		return 'Looks like Emscripten (C or C++)';
 	if (from.has('go') || from.has('gojs')) return 'Looks like Go';

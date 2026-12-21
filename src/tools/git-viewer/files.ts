@@ -23,11 +23,18 @@ function fromBlobs(blobs: Map<string, Blob>, prefix: string): GitFiles {
 			return blob ? new Uint8Array(await blob.arrayBuffer()) : undefined;
 		},
 		slice: async (path, start, end) =>
-			new Uint8Array(await blobs.get(prefix + path)!.slice(start, end).arrayBuffer()),
+			new Uint8Array(
+				await blobs
+					.get(prefix + path)!
+					.slice(start, end)
+					.arrayBuffer(),
+			),
 		size: async (path) => blobs.get(prefix + path)!.size,
 		list: async (folder) => {
 			const start = `${prefix}${folder}/`;
-			return [...blobs.keys()].filter((name) => name.startsWith(start)).map((name) => name.slice(prefix.length));
+			return [...blobs.keys()]
+				.filter((name) => name.startsWith(start))
+				.map((name) => name.slice(prefix.length));
 		},
 	};
 }
@@ -39,7 +46,12 @@ export function fromFileList(list: File[]): OpenedRepo {
 	const prefix = findGitDir(blobs.keys());
 	if (prefix === undefined) throw new GitError(NOT_A_REPO);
 	const top = [...blobs.keys()][0]?.split('/')[0] ?? 'repository';
-	const name = prefix.replace(/\/?\.git\/$/, '').split('/').filter(Boolean).at(-1) ?? top;
+	const name =
+		prefix
+			.replace(/\/?\.git\/$/, '')
+			.split('/')
+			.filter(Boolean)
+			.at(-1) ?? top;
 	return { files: fromBlobs(blobs, prefix), name };
 }
 
@@ -75,7 +87,9 @@ export async function fromDirectory(root: FileSystemDirectoryHandle): Promise<Op
 	const walk = async (folder: string, out: string[]): Promise<void> => {
 		const handle = await dir(folder);
 		if (!handle) return;
-		for await (const [name, entry] of (handle as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+		for await (const [name, entry] of (
+			handle as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }
+		).entries()) {
 			if (entry.kind === 'directory') await walk(`${folder}/${name}`, out);
 			else out.push(`${folder}/${name}`);
 		}
@@ -85,7 +99,8 @@ export async function fromDirectory(root: FileSystemDirectoryHandle): Promise<Op
 			const found = await file(path);
 			return found ? new Uint8Array(await found.arrayBuffer()) : undefined;
 		},
-		slice: async (path, start, end) => new Uint8Array(await (await file(path))!.slice(start, end).arrayBuffer()),
+		slice: async (path, start, end) =>
+			new Uint8Array(await (await file(path))!.slice(start, end).arrayBuffer()),
 		size: async (path) => (await file(path))!.size,
 		list: async (folder) => {
 			const out: string[] = [];
@@ -104,7 +119,9 @@ export async function fromArchive(file: File): Promise<OpenedRepo> {
 	if (head[0] === 0x50 && head[1] === 0x4b) {
 		const source = blobSource(file);
 		const archive = await readZip(source);
-		const items = new Map(archive.items.filter((item) => !item.directory).map((item) => [item.name.replace(/\\/g, '/'), item]));
+		const items = new Map(
+			archive.items.filter((item) => !item.directory).map((item) => [item.name.replace(/\\/g, '/'), item]),
+		);
 		const prefix = findGitDir(items.keys());
 		if (prefix === undefined) throw new GitError('That zip has no Git repository inside (no .git folder).');
 		const cache = new Map<string, Promise<Uint8Array>>();
@@ -138,7 +155,9 @@ export async function fromArchive(file: File): Promise<OpenedRepo> {
 			if (item.type === 'file') blobs.set(item.name, tar.slice(item.offset, item.offset + item.size));
 		}
 	} catch {
-		throw new GitError('That file isn’t a zip or tar archive. Choose a repository folder, or an archive of one.');
+		throw new GitError(
+			'That file isn’t a zip or tar archive. Choose a repository folder, or an archive of one.',
+		);
 	}
 	const prefix = findGitDir(blobs.keys());
 	if (prefix === undefined) throw new GitError('That archive has no Git repository inside (no .git folder).');

@@ -56,7 +56,10 @@ export function unifiedDiff(before: string, after: string): Diff {
 	let added = 0;
 	let removed = 0;
 	for (const hunk of patch.hunks) {
-		lines.push({ kind: 'hunk', text: `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@` });
+		lines.push({
+			kind: 'hunk',
+			text: `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
+		});
 		let oldLine = hunk.oldStart;
 		let newLine = hunk.newStart;
 		for (const line of hunk.lines) {

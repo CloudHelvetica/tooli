@@ -13,7 +13,8 @@ export function inspect(bytes: Uint8Array, little: boolean): Inspected[] {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	const out: Inspected[] = [];
 	const has = (n: number) => bytes.length >= n;
-	const float = (v: number) => (Number.isInteger(v) && Math.abs(v) < 1e15 ? v.toFixed(1) : String(+v.toPrecision(9)));
+	const float = (v: number) =>
+		Number.isInteger(v) && Math.abs(v) < 1e15 ? v.toFixed(1) : String(+v.toPrecision(9));
 	if (!has(1)) return out;
 	const b = bytes[0]!;
 	out.push({ label: 'Binary', value: b.toString(2).padStart(8, '0') });
@@ -52,7 +53,8 @@ export function inspect(bytes: Uint8Array, little: boolean): Inspected[] {
 
 function utf8Char(bytes: Uint8Array): string {
 	const b = bytes[0]!;
-	const length = b < 0x80 ? 1 : b >= 0xc2 && b < 0xe0 ? 2 : b >= 0xe0 && b < 0xf0 ? 3 : b >= 0xf0 && b < 0xf5 ? 4 : 0;
+	const length =
+		b < 0x80 ? 1 : b >= 0xc2 && b < 0xe0 ? 2 : b >= 0xe0 && b < 0xf0 ? 3 : b >= 0xf0 && b < 0xf5 ? 4 : 0;
 	if (!length || bytes.length < length) return '';
 	try {
 		const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length));
@@ -99,7 +101,8 @@ export function parsePattern(query: string, mode: SearchMode): Uint8Array {
 	}
 	const digits = query.replace(/0x/gi, '').replace(/[\s,:\-]/g, '');
 	if (!digits) throw new Error('Type some hex bytes to find, such as 89 50 4E 47.');
-	if (/[^0-9a-f]/i.test(digits)) throw new Error('Hex bytes use only 0-9 and A-F. Switch to Text to search for words.');
+	if (/[^0-9a-f]/i.test(digits))
+		throw new Error('Hex bytes use only 0-9 and A-F. Switch to Text to search for words.');
 	if (digits.length % 2) throw new Error('Hex bytes come in pairs of digits: one is missing.');
 	const out = new Uint8Array(digits.length / 2);
 	for (let i = 0; i < out.length; i++) out[i] = parseInt(digits.slice(i * 2, i * 2 + 2), 16);
@@ -131,7 +134,12 @@ export function indexOfBytes(haystack: Uint8Array, needle: Uint8Array, from = 0,
 }
 
 /** Last index of `needle` that starts before `before`, or -1. */
-export function lastIndexOfBytes(haystack: Uint8Array, needle: Uint8Array, before: number, ignoreCase = false): number {
+export function lastIndexOfBytes(
+	haystack: Uint8Array,
+	needle: Uint8Array,
+	before: number,
+	ignoreCase = false,
+): number {
 	const fold = (b: number) => (ignoreCase && b >= 0x41 && b <= 0x5a ? b + 32 : b);
 	const n = needle.length;
 	if (!n) return -1;
@@ -250,7 +258,7 @@ export function patchedParts(size: number, patches: Patches): ([start: number, e
 	const offsets = [...patches.keys()].filter((o) => o >= 0 && o < size).sort((a, b) => a - b);
 	const parts: ([number, number] | Uint8Array)[] = [];
 	let position = 0;
-	for (let i = 0; i < offsets.length; ) {
+	for (let i = 0; i < offsets.length;) {
 		let end = i;
 		while (end + 1 < offsets.length && offsets[end + 1] === offsets[end]! + 1) end++;
 		const from = offsets[i]!;
@@ -275,7 +283,10 @@ export function asciiChar(value: number): string {
 }
 
 export function formatOffset(offset: number, size: number): string {
-	return offset.toString(16).toUpperCase().padStart(size > 0xffffffff ? 12 : 8, '0');
+	return offset
+		.toString(16)
+		.toUpperCase()
+		.padStart(size > 0xffffffff ? 12 : 8, '0');
 }
 
 /** Bytes as text for copying: "hex" → "DE AD BE EF", "c" → "0xDE, 0xAD", "base64", or "text". */
@@ -284,6 +295,7 @@ export function formatSelection(bytes: Uint8Array, format: 'hex' | 'c' | 'base64
 	if (format === 'c') return Array.from(bytes, (b) => `0x${hexByte(b)}`).join(', ');
 	if (format === 'text') return new TextDecoder().decode(bytes);
 	let binary = '';
-	for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+	for (let i = 0; i < bytes.length; i += 0x8000)
+		binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
 	return btoa(binary);
 }
