@@ -1,9 +1,9 @@
 import { defineTool } from '~/lib/tool';
 
 export default defineTool({
-	title: 'Certificate Decoder',
+	title: 'Certificate & Chain Viewer',
 	description:
-		'Decode X.509 certificates, chains and CSRs: names, expiry, SANs, key type, usages and fingerprints — and check which certificate signed which.',
+		'Drop a PEM or CRT file to see its certificate chain from server to root, with expiry dates, key strength and every detail, and check which certificate signed which. Reads CSRs too.',
 	icon: 'file-badge',
 	category: 'security',
 	accepts: [
@@ -33,6 +33,9 @@ export default defineTool({
 		'pkcs10',
 		'pkcs7',
 		'chain',
+		'chain viewer',
+		'certificate decoder',
+		'key strength',
 		'expiry',
 		'san',
 		'fingerprint',

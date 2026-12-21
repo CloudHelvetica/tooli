@@ -33,6 +33,18 @@ export interface HeifInfo {
 	exif?: Uint8Array;
 	/** Whether the file carries XMP metadata. */
 	xmp: boolean;
+	/** Where every EXIF and XMP item's bytes are, for blanking them. */
+	metadata: HeifMetadata[];
+	/** Whether an embedded (ICC) colour profile is used. */
+	profile: boolean;
+}
+
+export interface HeifMetadata {
+	kind: 'exif' | 'xmp';
+	/** Byte ranges in the file, `end` not included. More than one if the item is split up. */
+	ranges: { start: number; end: number }[];
+	/** Set when the item has data, but stored in a way (`construction_method`) we don't read. */
+	unreachable?: true;
 }
 
 const HEVC_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs']);
@@ -287,19 +299,23 @@ export function readHeif(bytes: Uint8Array): HeifInfo {
 	}
 	const idat = child('idat');
 
-	function itemData(id: number): Uint8Array | undefined {
+	function itemRanges(id: number): { start: number; end: number }[] {
 		const loc = locations.get(id);
-		if (!loc || !loc.extents.length) return undefined;
+		if (!loc) return [];
 		const source = loc.method === 1 ? idat : loc.method === 0 ? { start: 0, end: bytes.length } : undefined;
-		if (!source) return undefined;
-		const parts: Uint8Array[] = [];
-		for (const { offset, length } of loc.extents) {
+		if (!source) return [];
+		return loc.extents.map(({ offset, length }) => {
 			const start = source.start + loc.baseOffset + offset;
 			const end = length === 0 ? source.end : start + length;
 			if (start < source.start || end > source.end || start > end)
 				throw invalid('an item points outside the file');
-			parts.push(bytes.subarray(start, end));
-		}
+			return { start, end };
+		});
+	}
+
+	function itemData(id: number): Uint8Array | undefined {
+		const parts = itemRanges(id).map(({ start, end }) => bytes.subarray(start, end));
+		if (!parts.length) return undefined;
 		if (parts.length === 1) return parts[0];
 		const out = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0));
 		let at = 0;
@@ -358,7 +374,17 @@ export function readHeif(bytes: Uint8Array): HeifInfo {
 			if (4 + skip < data.length) exif = unwrapExif(data.subarray(4 + skip));
 		}
 	}
-	const xmp = items.some((i) => i.type === 'mime' && /rdf\+xml/i.test(i.contentType));
+	const isXmp = (i: (typeof items)[number]) => i.type === 'mime' && /rdf\+xml/i.test(i.contentType);
+	const metadata: HeifMetadata[] = items
+		.filter((i) => i.type === 'Exif' || isXmp(i))
+		.map((i) => {
+			const ranges = itemRanges(i.id);
+			const unreachable = !ranges.length && !!locations.get(i.id)?.extents.length;
+			return { kind: i.type === 'Exif' ? 'exif' : 'xmp', ranges, ...(unreachable && { unreachable }) };
+		});
+	const profile = props.some(
+		(p) => p.type === 'colr' && p.end - p.start >= 4 && /^(prof|rICC)$/.test(fourcc(bytes, p.start)),
+	);
 
 	return {
 		brand: ftyp.brand,
@@ -368,8 +394,80 @@ export function readHeif(bytes: Uint8Array): HeifInfo {
 		thumbnails: thumbs.size,
 		auxiliary,
 		exif,
-		xmp,
+		xmp: items.some(isXmp),
+		metadata,
+		profile,
 	};
+}
+
+/** Top-level boxes that never hold part of the still image: vendor data, content credentials, video. */
+const EXTRA_BOXES: Record<string, string> = {
+	uuid: 'Vendor data or content credentials',
+	mpvd: 'Motion photo video',
+	sefd: 'Samsung data',
+};
+
+/** An EXIF item with nothing in it: the offset to its TIFF header, then an empty directory. */
+const EMPTY_EXIF = [0, 0, 0, 0, 0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+const EMPTY_XMP = new TextEncoder().encode('<x:xmpmeta xmlns:x="adobe:ns:meta/"/>');
+
+/**
+ * A copy of the file with its EXIF, XMP and vendor boxes overwritten. Nothing moves, so the image
+ * data and the offsets that point to it stay as they are and nothing is re-encoded.
+ */
+export function blankHeifMetadata(bytes: Uint8Array): {
+	bytes: Uint8Array;
+	info: HeifInfo;
+	removed: { label: string; size: number }[];
+} {
+	const info = readHeif(bytes);
+	const out = bytes.slice();
+	const removed: { label: string; size: number }[] = [];
+	for (const { kind, ranges, unreachable } of info.metadata) {
+		// Better no file than one that only looks clean.
+		if (unreachable) throw new Error("This image stores its metadata in a way Tooli can't remove.");
+		const size = ranges.reduce((sum, r) => sum + r.end - r.start, 0);
+		if (!size) continue;
+		for (const { start, end } of ranges) out.fill(kind === 'xmp' ? 0x20 : 0, start, end);
+		const empty = kind === 'xmp' ? EMPTY_XMP : EMPTY_EXIF;
+		const [first] = ranges;
+		if (first!.end - first!.start >= empty.length) out.set(empty, first!.start);
+		removed.push({ label: kind === 'xmp' ? 'XMP' : 'EXIF', size });
+	}
+	const top = boxes(bytes, 0, bytes.length);
+	// Animations keep a second set of metadata in their track list.
+	const movie = top.find((box) => box.type === 'moov');
+	if (movie && hasBox(bytes, movie, ['udta', 'meta']))
+		throw new Error("This is an animation with metadata in its video track, which Tooli can't remove.");
+	let end = top.at(-1)?.end ?? 0;
+	if (end + 8 <= bytes.length && /^(mdat|meta|moov|free|skip)$/.test(fourcc(bytes, end + 4)))
+		throw invalid('it is cut short');
+	if (end < bytes.length) removed.push({ label: 'Data after the image', size: bytes.length - end });
+	for (const box of top.toReversed()) {
+		const label = EXTRA_BOXES[box.type];
+		if (!label) continue;
+		removed.push({ label, size: box.end - box.start });
+		// Cut it off the end of the file, or leave free space where it was.
+		if (box.end === end) {
+			end = headerStart(top, box);
+		} else {
+			out.fill(0, box.start, box.end);
+			out.set([0x66, 0x72, 0x65, 0x65], headerStart(top, box) + 4); // "free"
+		}
+	}
+	return { bytes: out.subarray(0, end), info, removed };
+}
+
+/** Whether the bytes of a box mention any of these box types, at any depth. */
+function hasBox(bytes: Uint8Array, { start, end }: Box, types: string[]): boolean {
+	for (let i = start; i + 4 <= end; i++) if (types.includes(fourcc(bytes, i))) return true;
+	return false;
+}
+
+/** Where a top-level box's size field is: right after the box before it. */
+function headerStart(top: Box[], box: Box): number {
+	const index = top.indexOf(box);
+	return index === 0 ? 0 : top[index - 1]!.end;
 }
 
 /**

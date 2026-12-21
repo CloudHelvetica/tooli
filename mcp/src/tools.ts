@@ -703,7 +703,7 @@ export interface ImageMetadataResult {
 	orientation: number;
 }
 
-/** Read the metadata in a JPEG, PNG or WebP without changing anything. */
+/** Read the metadata in a JPEG, PNG, WebP, HEIC or AVIF without changing anything. */
 export function inspectImageMetadata(path: string): ImageMetadataResult {
 	const source = resolve(path);
 	const result = stripMetadata(readFile(source), { keepOrientation: false, keepColorProfile: false });
@@ -730,7 +730,7 @@ export interface StripImageResult {
 }
 
 /**
- * Write a copy of a JPEG, PNG or WebP without EXIF, GPS, XMP, IPTC, comments or text chunks,
+ * Write a copy of a JPEG, PNG, WebP, HEIC or AVIF without EXIF, GPS, XMP, IPTC, comments or text chunks,
  * byte for byte otherwise (no re-encoding). Never overwrites: the output must not exist.
  */
 export function stripImageMetadata(

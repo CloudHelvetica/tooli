@@ -1,9 +1,9 @@
 import { defineTool } from '~/lib/tool';
 
 export default defineTool({
-	title: 'JWT Decoder & Verifier',
+	title: 'JWT & Cookie Workbench',
 	description:
-		'Decode a JSON Web Token to inspect its header, claims and expiry, and verify its signature with a secret, public key, certificate or JWKS.',
+		'Decode a JSON Web Token, verify its signature, edit its claims and sign it again. Read Cookie and Set-Cookie headers and find missing protections.',
 	icon: 'key-round',
 	category: 'encoding',
 	also: ['security'],
@@ -24,5 +24,14 @@ export default defineTool({
 		'rs256',
 		'es256',
 		'eddsa',
+		'jwt decoder',
+		'sign',
+		'edit',
+		'cookie',
+		'set-cookie',
+		'samesite',
+		'httponly',
+		'flask session',
+		'express session',
 	],
 });

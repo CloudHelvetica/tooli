@@ -13,6 +13,7 @@ import {
 	webpChunk,
 	type TiffSpec,
 } from '~/lib/testing/images';
+import { box, buildHeif, ispe, u32 } from '~/lib/testing/heif';
 import { crc32, concatBytes } from '~/lib/zip';
 import { detectFormat, stripMetadata, xmpCoordinate, xmpProperty, type StripOptions } from './image-metadata';
 
@@ -96,7 +97,7 @@ describe('detectFormat', () => {
 	});
 
 	it('explains unsupported files', () => {
-		expect(() => stripMetadata(text('GIF89a....'), KEEP)).toThrow(/Not a JPEG, PNG or WebP/);
+		expect(() => stripMetadata(text('GIF89a....'), KEEP)).toThrow(/Not a JPEG, PNG, WebP, HEIC or AVIF/);
 	});
 });
 
@@ -324,5 +325,37 @@ describe('XMP helpers', () => {
 		expect(xmpCoordinate('0,7.5W')).toBeCloseTo(-0.125, 4);
 		expect(xmpCoordinate('37,46,29.64N')).toBeCloseTo(37.7749, 4);
 		expect(xmpCoordinate('nonsense')).toBeUndefined();
+	});
+});
+
+describe('HEIC and AVIF', () => {
+	const file = (brands: string[]) =>
+		buildHeif({
+			brands,
+			items: [
+				{ id: 1, type: 'hvc1', props: [ispe(64, 48)] },
+				{ id: 2, type: 'Exif', data: concatBytes([u32(0), buildTiff(PHOTO)]) },
+			],
+		});
+
+	it('removes EXIF and reports what it said', () => {
+		const photo = concatBytes([file(['heic', 'mif1']), box('uuid', text('claims'))]);
+		const result = stripMetadata(photo, KEEP);
+		expect(result.format).toBe('heic');
+		expect(result.removed.map((r) => r.split(' · ')[0])).toEqual([
+			'EXIF',
+			'Vendor data or content credentials',
+		]);
+		expect(result.findings.some((f) => f.value.includes('iPhone 15 Pro'))).toBe(true);
+		expect(contains(result.bytes, 'iPhone')).toBe(false);
+		expect(result.kept).toEqual([]);
+		const again = stripMetadata(result.bytes, KEEP);
+		expect(again).toMatchObject({ removed: [], findings: [], bytes: result.bytes });
+	});
+
+	it('recognises AVIF', () => {
+		expect(detectFormat(file(['avif', 'mif1', 'miaf']))).toBe('avif');
+		expect(detectFormat(file(['mif1', 'avif']))).toBe('avif');
+		expect(detectFormat(box('ftyp', text('isom')))).toBeNull();
 	});
 });

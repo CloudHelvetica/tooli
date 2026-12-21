@@ -1,5 +1,5 @@
 /**
- * Remove metadata from JPEG, PNG and WebP files without re-encoding them:
+ * Remove metadata from JPEG, PNG, WebP, HEIC and AVIF files without re-encoding them:
  * the image data is copied byte for byte, so there is no quality loss.
  *
  * Each container is walked block by block. Blocks needed to show the image
@@ -18,10 +18,11 @@ import {
 	type ExifData,
 	type ExifValue,
 } from '~/lib/exif';
+import { blankHeifMetadata, isHeic } from '~/lib/heif';
 import { formatBytes } from '~/lib/file-utils';
 import { concatBytes, crc32 } from '~/lib/zip';
 
-export type ImageFormat = 'jpeg' | 'png' | 'webp';
+export type ImageFormat = 'jpeg' | 'png' | 'webp' | 'heic' | 'avif';
 
 export interface StripOptions {
 	/** Re-add a minimal EXIF block holding only the orientation, so photos aren't shown sideways. */
@@ -61,12 +62,23 @@ interface Collected {
 	keptProfile: boolean;
 }
 
-export const MIME: Record<ImageFormat, string> = { jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+export const MIME: Record<ImageFormat, string> = {
+	jpeg: 'image/jpeg',
+	png: 'image/png',
+	webp: 'image/webp',
+	heic: 'image/heic',
+	avif: 'image/avif',
+};
 
 export function detectFormat(bytes: Uint8Array): ImageFormat | null {
 	if (startsWith(bytes, [0xff, 0xd8, 0xff])) return 'jpeg';
 	if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'png';
 	if (startsWith(bytes, 'RIFF') && startsWith(bytes, 'WEBP', 8)) return 'webp';
+	if (startsWith(bytes, 'ftyp', 4)) {
+		if (isHeic(bytes)) return 'heic';
+		if (startsWith(bytes, 'avif', 8) || startsWith(bytes, 'avis', 8) || startsWith(bytes, 'mif1', 8))
+			return 'avif';
+	}
 	return null;
 }
 
@@ -74,7 +86,7 @@ export function stripMetadata(bytes: Uint8Array, options: StripOptions): StripRe
 	const format = detectFormat(bytes);
 	if (!format) {
 		throw new Error(
-			'Not a JPEG, PNG or WebP file. Other formats (HEIC, AVIF, GIF…) can be cleaned by converting them with the Image Converter.',
+			'Not a JPEG, PNG, WebP, HEIC or AVIF file. Other formats (GIF, TIFF…) can be cleaned by converting them with the Image Converter.',
 		);
 	}
 
@@ -90,7 +102,8 @@ export function stripMetadata(bytes: Uint8Array, options: StripOptions): StripRe
 		}
 	}
 	const orientation = exif ? orientationOf(exif) : 1;
-	const reAdd = options.keepOrientation && orientation !== 1;
+	// HEIC and AVIF store the rotation with the image itself, so theirs is never lost.
+	const reAdd = options.keepOrientation && orientation !== 1 && format !== 'heic' && format !== 'avif';
 	const result = reAdd ? walk(format, bytes, options, orientation) : probe;
 
 	const findings: Finding[] = [];
@@ -136,6 +149,7 @@ function groupRemoved(removed: Collected['removed']): string[] {
 function walk(format: ImageFormat, bytes: Uint8Array, options: StripOptions, orientation: number): Collected {
 	if (format === 'jpeg') return stripJpeg(bytes, options, orientation);
 	if (format === 'png') return stripPng(bytes, options, orientation);
+	if (format === 'heic' || format === 'avif') return stripHeif(bytes);
 	return stripWebp(bytes, options, orientation);
 }
 
@@ -433,6 +447,29 @@ function stripWebp(b: Uint8Array, options: StripOptions, orientation: number): C
 	head.set(b.subarray(8, 12), 8);
 	found.bytes = concatBytes([head, body]);
 	return found;
+}
+
+/* ---------------------------------------------------------------- HEIC and AVIF */
+
+function stripHeif(b: Uint8Array): Collected {
+	const { bytes, info, removed } = blankHeifMetadata(b);
+	// A file cleaned before still has its (empty) blocks: don't report those as metadata again.
+	const cleaned = bytes.length === b.length && bytes.every((byte, i) => byte === b[i]);
+	return {
+		bytes,
+		removed: cleaned ? [] : removed,
+		exif: cleaned ? undefined : info.exif,
+		xmp: cleaned
+			? []
+			: info.metadata
+					.filter((item) => item.kind === 'xmp')
+					.map((item) =>
+						utf8.decode(concatBytes(item.ranges.map(({ start, end }) => b.subarray(start, end)))),
+					),
+		iptc: [],
+		texts: [],
+		keptProfile: info.profile,
+	};
 }
 
 /* ---------------------------------------------------------------- Summaries */

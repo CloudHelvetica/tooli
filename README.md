@@ -118,6 +118,10 @@ chevrotain (Apache-2.0) and the [Eclipse Layout Kernel](https://github.com/kiele
 (EPL-2.0 or GPL-3.0); their sources are at those links. The SVG optimiser bundles
 [SVGO](https://github.com/svg/svgo) (MIT) and sax (BlueOak-1.0.0).
 
+Graphviz diagrams are drawn by [Viz.js](https://github.com/mdaines/viz-js) (MIT), which contains
+[Graphviz](https://graphviz.org) (EPL-2.0) compiled to WebAssembly, unmodified; its source is at
+[gitlab.com/graphviz/graphviz](https://gitlab.com/graphviz/graphviz).
+
 The Linux sandbox serves binaries from Alpine Linux 3.25.0 for x86, downloaded at build time from
 Alpine's release mirror and checked against pinned checksums: the `linux-lts` kernel and six of its
 modules (GPL-2.0) and the minimal root filesystem (BusyBox, GPL-2.0; musl, MIT; and others). They are

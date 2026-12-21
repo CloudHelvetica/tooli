@@ -29,7 +29,7 @@ export interface VerifyResult {
 
 type Family = 'hmac' | 'rsa' | 'ec' | 'okp';
 
-interface AlgSpec {
+export interface AlgSpec {
 	family: Family;
 	importParams: AlgorithmIdentifier | HmacImportParams | RsaHashedImportParams | EcKeyImportParams;
 	verifyParams: AlgorithmIdentifier | RsaPssParams | EcdsaParams;
@@ -105,9 +105,9 @@ const CURVE_OIDS: Record<string, string> = {
 	'1.3.132.0.10': 'secp256k1',
 };
 
-class KeyError extends Error {}
+export class KeyError extends Error {}
 
-interface KeyCandidate {
+export interface KeyCandidate {
 	describe: string;
 	/** Present for keys given as JWK. */
 	jwk?: JsonWebKey & { kid?: string; alg?: string; use?: string };
@@ -141,7 +141,7 @@ function toPkcs8(label: string, der: Uint8Array): Uint8Array {
 	return encodeDer(0x30, new Uint8Array([0x02, 0x01, 0x00]), algorithm, encodeDer(0x04, der));
 }
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
 	try {
 		return JSON.parse(text);
 	} catch {
@@ -149,9 +149,9 @@ function parseJson(text: string): unknown {
 	}
 }
 
-type Jwk = NonNullable<KeyCandidate['jwk']>;
+export type Jwk = NonNullable<KeyCandidate['jwk']>;
 
-function jwkCandidates(json: unknown, kid: unknown): KeyCandidate[] {
+export function jwkCandidates(json: unknown, kid: unknown): KeyCandidate[] {
 	if (typeof json !== 'object' || json === null) throw new KeyError('Expected a JWK or JWKS object.');
 	const set = (json as { keys?: unknown }).keys;
 	if (Array.isArray(set)) {
@@ -172,7 +172,7 @@ function jwkCandidates(json: unknown, kid: unknown): KeyCandidate[] {
 	return [{ jwk, describe: jwk.kid ? `the JWK with kid “${jwk.kid}”` : 'the JWK' }];
 }
 
-function keyCandidates(text: string, kid: unknown): { candidates: KeyCandidate[]; warning?: string } {
+export function keyCandidates(text: string, kid: unknown): { candidates: KeyCandidate[]; warning?: string } {
 	const trimmed = text.trim();
 	if (trimmed.startsWith('{')) return { candidates: jwkCandidates(parseJson(trimmed), kid) };
 	if (trimmed.includes('-----BEGIN')) {
@@ -216,7 +216,7 @@ function keyCandidates(text: string, kid: unknown): { candidates: KeyCandidate[]
 }
 
 /** Check that a key's AlgorithmIdentifier suits the token's algorithm. */
-function checkAlgorithm(algorithm: Asn1, alg: string, spec: AlgSpec): AlgSpec {
+export function checkAlgorithm(algorithm: Asn1, alg: string, spec: AlgSpec): AlgSpec {
 	const oid = readOid(child(algorithm, 0));
 	const family: Family | undefined =
 		oid === OID.RSA || oid === OID.RSA_PSS
@@ -243,7 +243,7 @@ function keyName(family: Family): string {
 	return { hmac: 'a shared secret', rsa: 'an RSA key', ec: 'an EC key', okp: 'an Ed25519 key' }[family];
 }
 
-const KTY: Record<Family, string> = { hmac: 'oct', rsa: 'RSA', ec: 'EC', okp: 'OKP' };
+export const KTY: Record<Family, string> = { hmac: 'oct', rsa: 'RSA', ec: 'EC', okp: 'OKP' };
 
 /** Only the public members, so a pasted private JWK can't be used to sign anything. */
 function publicJwk(jwk: Jwk, alg: string, spec: AlgSpec): { jwk: JsonWebKey; spec: AlgSpec } {
@@ -299,7 +299,7 @@ async function importPublic(
 	return { key: await crypto.subtle.importKey('jwk', jwk, used.importParams, false, ['verify']), spec: used };
 }
 
-function secretBytes(text: string, encoding: SecretEncoding): Uint8Array {
+export function secretBytes(text: string, encoding: SecretEncoding): Uint8Array {
 	// A trailing line break is almost always from copying, not part of the secret.
 	const secret = text.replace(/\r?\n$/, '');
 	if (encoding === 'utf8') return new TextEncoder().encode(secret);

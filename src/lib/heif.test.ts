@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHeic, photoDetails, readHeif, withPrimaryItem } from './heif';
+import { blankHeifMetadata, isHeic, photoDetails, readHeif, withPrimaryItem } from './heif';
 import { auxC, box, buildHeif, irot, ispe, u32 } from './testing/heif';
 import { buildTiff } from './testing/images';
 import { concatBytes } from './zip';
@@ -161,5 +161,79 @@ describe('photoDetails', () => {
 	it('ignores a GPS block with no position', () => {
 		const tiff = buildTiff({ image: [], gps: [{ tag: 0, type: 'byte', value: [2, 3, 0, 0] }] });
 		expect(photoDetails(tiff).location).toBeUndefined();
+	});
+});
+
+describe('blankHeifMetadata', () => {
+	const count = (haystack: Uint8Array, needle: string) =>
+		new TextDecoder('latin1').decode(haystack).split(needle).length - 1;
+
+	it('blanks the EXIF of a real HEIC in place, leaving the image data alone', () => {
+		const { bytes, info, removed } = blankHeifMetadata(REAL_HEIC);
+		expect(removed.map((r) => r.label)).toEqual(['EXIF']);
+		expect(photoDetails(info.exif).location).toBeDefined();
+		expect(bytes.length).toBe(REAL_HEIC.length);
+		const after = readHeif(bytes);
+		expect(photoDetails(after.exif)).toEqual({});
+		expect(after.images).toEqual(readHeif(REAL_HEIC).images);
+		// Only bytes inside the EXIF item changed.
+		const [{ start, end }] = info.metadata[0]!.ranges as [{ start: number; end: number }];
+		bytes.forEach((byte, i) => {
+			if (i < start || i >= end) expect(byte).toBe(REAL_HEIC[i]);
+		});
+		expect(blankHeifMetadata(bytes).bytes).toEqual(bytes);
+	});
+
+	it.each([true, false])('blanks XMP and EXIF items (idat: %s)', (idat) => {
+		const xmp = new TextEncoder().encode('<x:xmpmeta>made by Ada Lovelace, in a garden</x:xmpmeta>');
+		const file = buildHeif({
+			idat,
+			items: [
+				{ id: 1, type: 'hvc1', props: [ispe(64, 48)] },
+				{ id: 2, type: 'Exif', data: concatBytes([u32(0), gpsTiff]) },
+				{ id: 3, type: 'mime', contentType: 'application/rdf+xml', data: xmp },
+			],
+		});
+		const { bytes, removed } = blankHeifMetadata(file);
+		expect(removed.map((r) => r.label)).toEqual(['EXIF', 'XMP']);
+		expect(count(file, 'Ada') + count(file, 'iPhone')).toBe(2);
+		expect(count(bytes, 'Ada') + count(bytes, 'iPhone')).toBe(0);
+		expect(readHeif(bytes).images).toHaveLength(1);
+	});
+
+	it('cuts off vendor boxes at the end and frees those in the middle', () => {
+		const secret = new TextEncoder().encode('secret clip');
+		const file = buildHeif({ items: [{ id: 1, type: 'hvc1' }] });
+		const end = blankHeifMetadata(concatBytes([file, box('uuid', secret), box('mpvd', secret)]));
+		expect(end.bytes).toEqual(file);
+		expect(end.removed).toHaveLength(2);
+		const middle = blankHeifMetadata(concatBytes([file, box('uuid', secret), box('abcd', u32(1))]));
+		expect(count(middle.bytes, 'secret')).toBe(0);
+		expect(count(middle.bytes, 'free')).toBe(1);
+		expect(readHeif(middle.bytes).images).toHaveLength(1);
+		const trailing = blankHeifMetadata(concatBytes([file, secret]));
+		expect(trailing.bytes).toEqual(file);
+	});
+
+	it('refuses files whose metadata it cannot reach, instead of calling them clean', () => {
+		const movie = new TextEncoder().encode('....udta secret');
+		expect(() => blankHeifMetadata(concatBytes([REAL_HEIC, box('moov', movie)]))).toThrow(/animation/);
+
+		const file = buildHeif({
+			idat: true,
+			items: [
+				{ id: 1, type: 'hvc1' },
+				{ id: 2, type: 'Exif', data: concatBytes([u32(0), gpsTiff]) },
+			],
+		});
+		// In the item location box, change item 2 from construction method 1 (idat) to 2 (another item).
+		const iloc = new TextDecoder('latin1').decode(file).indexOf('iloc');
+		const at = new TextDecoder('latin1').decode(file).indexOf('\0\x02\0\x01', iloc + 12);
+		file[at + 3] = 2;
+		expect(() => blankHeifMetadata(file)).toThrow(/can't remove/);
+	});
+
+	it('refuses a file that is cut short', () => {
+		expect(() => blankHeifMetadata(REAL_HEIC.subarray(0, REAL_HEIC.length - 20))).toThrow(/damaged/);
 	});
 });

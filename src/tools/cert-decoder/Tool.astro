@@ -27,18 +27,19 @@ import TextArea from '~/components/ui/TextArea.astro';
 	/>
 	<Notice />
 	<p id="notes" class="text-sm text-muted" hidden></p>
+	<div id="chains" class="flex flex-col gap-3"></div>
 	<ol id="results" class="flex flex-col gap-3"></ol>
 </div>
 
 <template id="card-template">
 	<li class="card p-4 flex flex-col gap-3">
-		<div class="flex items-start gap-3">
+		<div class="flex flex-wrap items-start gap-3">
 			<span class="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
 				<Icon name="file-badge" class="size-5" />
 			</span>
-			<div class="min-w-0 flex-1">
+			<div class="min-w-40 flex-1">
 				<p data-kind class="text-xs text-muted"></p>
-				<h2 data-title class="text-lg font-semibold break-all"></h2>
+				<h2 data-title class="text-lg font-semibold wrap-anywhere"></h2>
 			</div>
 			<span data-status class="chip border shrink-0"></span>
 		</div>
@@ -56,9 +57,18 @@ import TextArea from '~/components/ui/TextArea.astro';
 </template>
 
 <script>
-	import { $, clearError, copyText, live, on, setVal, showError, val } from '~/lib/dom';
+	import { $, clearError, copyText, h, live, on, setVal, showError, val } from '~/lib/dom';
 	import { formatBytes } from '~/lib/file-utils';
 	import { onFiles, readBytes } from '~/lib/files';
+	import {
+		buildChains,
+		chainProblems,
+		firstToExpire,
+		keyStrength,
+		role,
+		type Chain,
+		type Rating,
+	} from './chain';
 	import { SAMPLE_CHAIN } from './fixtures';
 	import {
 		checkSignature,
@@ -86,6 +96,13 @@ import TextArea from '~/components/ui/TextArea.astro';
 		bad: ['bg-danger-soft', 'text-danger', 'border-danger/30'],
 		neutral: ['bg-surface-2', 'text-muted', 'border-line'],
 	};
+	const STRENGTH: Record<Rating, { label: string; classes: string[] }> = {
+		strong: { label: 'Strong key', classes: NOTE_CLASSES.good },
+		fine: { label: 'Key is fine', classes: NOTE_CLASSES.neutral },
+		weak: { label: 'Weak key', classes: NOTE_CLASSES.bad },
+		unknown: { label: 'Unknown key', classes: NOTE_CLASSES.neutral },
+	};
+	const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 	const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' });
 	const template = $<HTMLTemplateElement>('card-template');
 	const copyTemplate = $<HTMLTemplateElement>('copy-template');
@@ -176,6 +193,7 @@ import TextArea from '~/components/ui/TextArea.astro';
 			status.classList.add(...STATUS_CLASSES.csr);
 		}
 		addField(fields, 'Public key', item.publicKey.description);
+		addField(fields, 'Key strength', keyStrength(item.publicKey).text);
 		if (item.type !== 'public-key') {
 			addField(fields, 'Signature algorithm', item.signatureAlgorithm);
 			addExtensions(fields, item.extensions);
@@ -226,8 +244,87 @@ import TextArea from '~/components/ui/TextArea.astro';
 		}
 	}
 
+	/** One chain, from the server's certificate down to the root. Each step leads to its details below. */
+	function chainPanel(chain: Chain, all: Certificate[], cards: Map<Certificate, HTMLElement>): HTMLElement {
+		const { certificates, complete } = chain;
+		const first = firstToExpire(chain);
+		const title = (cert: Certificate) =>
+			commonName(cert.subject) ??
+			cert.extensions.subjectAltNames[0] ??
+			(formatName(cert.subject) || '(no name)');
+		const steps = certificates.map((cert, i) => {
+			const { status, text } = validity(cert);
+			const strength = STRENGTH[keyStrength(cert.publicKey).rating];
+			const button = h(
+				'button',
+				{
+					type: 'button',
+					class:
+						'flex w-full min-w-0 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-line px-3 py-2 text-left hover:border-accent',
+				},
+				h(
+					'span',
+					'min-w-0 flex-1 basis-56',
+					h('span', 'block text-xs text-muted', `#${all.indexOf(cert) + 1} · ${role(cert)}`),
+					h('span', 'block font-semibold break-all', title(cert)),
+					h(
+						'span',
+						'block text-xs text-muted',
+						`${shortDate.format(cert.notBefore)} – ${shortDate.format(cert.notAfter)} · ${cert.publicKey.description}`,
+					),
+				),
+				h('span', `chip border ${strength.classes.join(' ')}`, strength.label),
+				h('span', `chip border ${STATUS_CLASSES[status].join(' ')}`, text),
+			);
+			button.addEventListener('click', () => {
+				const card = cards.get(cert);
+				card?.scrollIntoView({ block: 'start' });
+				card?.focus();
+			});
+			return h(
+				'li',
+				'flex flex-col gap-1',
+				i > 0 && h('span', 'pl-4 text-xs text-muted', '↑ issued by'),
+				button,
+			);
+		});
+		if (!complete) {
+			const missing = commonName(certificates.at(-1)!.issuer) ?? formatName(certificates.at(-1)!.issuer);
+			steps.push(
+				h(
+					'li',
+					'flex flex-col gap-1',
+					h('span', 'pl-4 text-xs text-muted', '↑ issued by'),
+					h(
+						'span',
+						'rounded-lg border border-dashed border-line px-3 py-2 text-sm text-muted',
+						`${missing} (not in the input)`,
+					),
+				),
+			);
+		}
+		const problems = chainProblems(chain, all);
+		const summary = `${certificates.length} certificate${certificates.length === 1 ? '' : 's'}, ${
+			complete ? 'complete up to the root' : 'without the root, which devices normally have already'
+		}. First to expire: ${title(first)}, on ${shortDate.format(first.notAfter)}.`;
+		return h(
+			'section',
+			'card flex flex-col gap-3 p-4',
+			h('h2', 'text-sm font-semibold', 'Chain'),
+			h('p', 'text-sm text-muted', summary),
+			problems.length > 0 &&
+				h(
+					'ul',
+					'flex flex-col gap-1 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger',
+					...problems.map((problem) => h('li', null, problem)),
+				),
+			h('ol', 'flex flex-col gap-1', ...steps),
+		);
+	}
+
 	function render(input: string | Uint8Array): void {
 		const current = ++run;
+		$('chains').replaceChildren();
 		list.replaceChildren();
 		$('notes').hidden = true;
 		if (typeof input === 'string' && input.trim() === '') {
@@ -248,6 +345,18 @@ import TextArea from '~/components/ui/TextArea.astro';
 		}
 		const cards = result.items.map((item, i) => card(item, i, result.items));
 		list.append(...cards);
+		const certificates = result.items.filter((item) => item.type === 'certificate');
+		if (certificates.length) {
+			const cardOf = new Map<Certificate, HTMLElement>();
+			result.items.forEach((item, i) => {
+				if (item.type !== 'certificate') return;
+				cards[i]!.tabIndex = -1;
+				cardOf.set(item, cards[i]!);
+			});
+			$('chains').append(
+				...buildChains(certificates).map((chain) => chainPanel(chain, result.items as Certificate[], cardOf)),
+			);
+		}
 		void checkChain(result.items, cards, current);
 	}
 

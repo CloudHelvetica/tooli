@@ -65,12 +65,32 @@ const examples = [
 		<ol id="runs" class="flex flex-col gap-1.5"></ol>
 		<p id="zone-note" class="text-xs text-muted"></p>
 	</Panel>
+
+	<Panel title="Calendar">
+		<div slot="actions" class="flex items-center gap-1">
+			<button type="button" id="month-prev" class="btn btn-ghost btn-sm" aria-label="Previous month">
+				<Icon name="chevron-left" class="size-4" />
+			</button>
+			<span id="month-label" class="min-w-32 text-center text-sm font-medium" aria-live="polite"></span>
+			<button type="button" id="month-next" class="btn btn-ghost btn-sm" aria-label="Next month">
+				<Icon name="chevron-right" class="size-4" />
+			</button>
+			<button type="button" id="month-first" class="btn btn-ghost btn-sm">
+				Next run
+			</button>
+		</div>
+		<div id="calendar" class="grid grid-cols-7 gap-1"></div>
+		<div id="day" class="border-t border-line pt-3" hidden>
+			<p id="day-title" class="text-sm font-medium"></p>
+			<ul id="day-times" class="mono mt-2 flex max-h-48 flex-wrap gap-1.5 overflow-y-auto"></ul>
+		</div>
+	</Panel>
 </div>
 
 <script>
 	import cronstrue from 'cronstrue';
-	import { $, attempt, live, persist, setVal, val } from '~/lib/dom';
-	import { expandMacro, nextRuns } from './logic';
+	import { $, attempt, h, live, on, persist, setVal, val } from '~/lib/dom';
+	import { expandMacro, monthRuns, nextRuns, type CalendarDay } from './logic';
 
 	persist('cron', ['zone']);
 
@@ -95,11 +115,124 @@ const examples = [
 		}
 	}
 
+	const isUtc = () => val('zone') === 'utc';
+	const pad = (n: number) => String(n).padStart(2, '0');
+	const clock = (run: Date) =>
+		isUtc()
+			? `${pad(run.getUTCHours())}:${pad(run.getUTCMinutes())}`
+			: `${pad(run.getHours())}:${pad(run.getMinutes())}`;
+
+	// Weeks start on the day usual where the visitor is. Firefox doesn't say: use Monday there.
+	const locale = new Intl.Locale(navigator.language) as Intl.Locale & {
+		getWeekInfo?: () => { firstDay: number };
+		weekInfo?: { firstDay: number };
+	};
+	const firstDay = ((locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 1) % 7;
+
+	/** The month on show, and the day whose times are listed. */
+	const shown = { year: 0, month: 0, day: 0 };
+
+	function showMonthOf(date: Date): void {
+		shown.year = isUtc() ? date.getUTCFullYear() : date.getFullYear();
+		shown.month = isUtc() ? date.getUTCMonth() : date.getMonth();
+		shown.day = 0;
+	}
+
+	function showDay(day: CalendarDay | undefined): void {
+		$('day').hidden = !day;
+		if (!day) return;
+		const date = new Date(Date.UTC(shown.year, shown.month, day.day));
+		const title = date.toLocaleDateString(undefined, { dateStyle: 'full', timeZone: 'UTC' });
+		setVal(
+			'day-title',
+			`${title}: ${day.runs.length.toLocaleString()} run${day.runs.length === 1 ? '' : 's'}`,
+		);
+		$('day-times').replaceChildren(...day.runs.map((run) => h('li', 'chip', clock(run))));
+	}
+
+	function renderCalendar(valid: boolean): void {
+		const calendar = $('calendar');
+		const first = new Date(Date.UTC(shown.year, shown.month, 1));
+		setVal(
+			'month-label',
+			first.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+		);
+		const headings = Array.from({ length: 7 }, (_, i) => {
+			// 4 January 1970 was a Sunday.
+			const date = new Date(Date.UTC(1970, 0, 4 + firstDay + i));
+			const name = date.toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' });
+			return h('div', 'pb-1 text-center text-xs text-muted', name);
+		});
+		const days = valid ? monthRuns(val('expr'), shown.year, shown.month, { utc: isUtc() }) : [];
+		const blanks = Array.from({ length: days.length ? (first.getUTCDay() - firstDay + 7) % 7 : 0 }, () =>
+			h('div'),
+		);
+		const now = new Date();
+		const today = isUtc()
+			? [now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()]
+			: [now.getFullYear(), now.getMonth(), now.getDate()];
+		const cells = days.map((day) => {
+			const count = day.runs.length;
+			const isToday = today[0] === shown.year && today[1] === shown.month && today[2] === day.day;
+			const cell = h(
+				'button',
+				{
+					type: 'button',
+					'aria-pressed': day.day === shown.day ? 'true' : 'false',
+					'aria-label': `${day.day}${isToday ? ' (today)' : ''}: ${count || 'no'} run${count === 1 ? '' : 's'}`,
+					disabled: count === 0,
+					class: [
+						'flex min-h-14 min-w-0 flex-col items-start rounded-lg border px-1.5 py-1 text-left',
+						count ? 'cursor-pointer bg-accent-soft hover:border-accent' : 'text-muted',
+						day.day === shown.day ? 'border-accent' : count ? 'border-transparent' : 'border-line',
+					].join(' '),
+				},
+				h(
+					'span',
+					`text-xs ${isToday ? 'rounded-full bg-accent px-1.5 font-semibold text-accent-fg' : ''}`,
+					String(day.day),
+				),
+				count > 0 && h('span', 'mono w-full truncate text-xs', count > 1 ? `${count}×` : clock(day.runs[0]!)),
+				count > 1 &&
+					h('span', 'hidden w-full truncate text-xs text-muted sm:block', `from ${clock(day.runs[0]!)}`),
+			);
+			cell.addEventListener('click', () => {
+				shown.day = shown.day === day.day ? 0 : day.day;
+				renderCalendar(true);
+				$('calendar').querySelectorAll<HTMLElement>('button')[day.day - 1]?.focus();
+			});
+			return cell;
+		});
+		calendar.replaceChildren(...headings, ...blanks, ...cells);
+		showDay(days.find((day) => day.day === shown.day && day.runs.length));
+	}
+
+	let firstRun: Date | undefined;
+
+	function moveMonth(by: number): void {
+		showMonthOf(
+			new Date(
+				isUtc() ? Date.UTC(shown.year, shown.month + by, 1) : new Date(shown.year, shown.month + by, 1),
+			),
+		);
+		renderCalendar(firstRun !== undefined);
+	}
+	on('month-prev', 'click', () => moveMonth(-1));
+	on('month-next', 'click', () => moveMonth(1));
+	on('month-first', 'click', () => {
+		if (!firstRun) return;
+		showMonthOf(firstRun);
+		renderCalendar(true);
+	});
+
 	function render(): void {
 		const utc = val('zone') === 'utc';
 		const now = new Date();
 		// Our own parser runs first, so its field-specific messages are what the user sees.
 		const runs = attempt(() => nextRuns(val('expr'), now, 5, { utc }));
+		firstRun = runs?.[0];
+		showMonthOf(firstRun ?? now);
+		renderCalendar(firstRun !== undefined);
 		setVal('description', runs ? describe(val('expr')) : '');
 
 		const format = new Intl.DateTimeFormat(undefined, {
@@ -136,5 +269,12 @@ const examples = [
 		render();
 	});
 
-	live(['expr', 'zone'], render);
+	let drawn = '';
+	live(['expr', 'zone'], () => {
+		const input = `${val('zone')} ${val('expr')}`;
+		// Leaving the field fires `change`: redrawing then would swallow a click on the calendar.
+		if (input === drawn) return;
+		drawn = input;
+		render();
+	});
 </script>

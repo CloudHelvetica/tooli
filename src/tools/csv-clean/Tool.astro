@@ -1,0 +1,952 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import Toggle from '~/components/ui/Toggle.astro';
+import { ENCODINGS } from './encoding';
+import { DELIMITERS } from './logic';
+
+const pairs = (options: Record<string, string>) =>
+	Object.entries(options).map(([value, label]) => ({ value, label }));
+const delimiters = Object.entries(DELIMITERS).map(([value, { label }]) => ({ value, label }));
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept=".csv,.tsv,.tab,.txt,.json,text/csv,text/tab-separated-values"
+		label="Choose a CSV file"
+		hint="or drop it on this page, with a schema if you have one, or paste rows"
+		samples={['sample-customers.csv', 'sample-customers.schema.json']}
+	/>
+	<Notice />
+	<p id="working" class="text-sm text-muted" role="status" hidden></p>
+
+	<div id="editor" class="tool-stack" hidden>
+		<div class="grid items-start gap-4 lg:grid-cols-2">
+			<Panel title="Reading the file">
+				<div class="grid gap-3 sm:grid-cols-2">
+					<Select
+						id="encoding"
+						label="Encoding"
+						options={[{ value: 'auto', label: 'Detect' }, ...pairs(ENCODINGS)]}
+					/>
+					<Select
+						id="delimiter"
+						label="Separated by"
+						options={[{ value: 'auto', label: 'Detect' }, ...delimiters]}
+					/>
+				</div>
+				<div class="flex flex-wrap gap-x-5">
+					<Toggle id="header" label="First row has the column names" checked />
+					<Toggle id="repair" label="Repair garbled letters (Ã© → é)" checked />
+				</div>
+				<p id="encoding-note" class="text-xs text-muted" hidden></p>
+			</Panel>
+
+			<Panel title="Tidying up">
+				<div class="grid gap-x-5 sm:grid-cols-2">
+					<Toggle id="trim" label="Remove extra spaces" checked />
+					<Toggle id="invisible" label="Remove invisible characters" checked />
+					<Toggle id="placeholders" label="Empty cells like N/A or null" checked />
+					<Toggle id="snake" label="Column names like_this" />
+					<Toggle id="empty-rows" label="Remove empty rows" checked />
+					<Toggle id="empty-columns" label="Remove empty columns" checked />
+				</div>
+			</Panel>
+
+			<Panel title="Duplicates">
+				<div class="tool-row items-end">
+					<Select
+						id="dedupe"
+						label="Rows that repeat"
+						options={[
+							{ value: 'first', label: 'Keep the first' },
+							{ value: 'last', label: 'Keep the last' },
+							{ value: 'off', label: 'Keep all' },
+						]}
+					/>
+					<Toggle id="ignore-case" label="Ignore upper and lower case" />
+				</div>
+				<fieldset id="dedupe-columns" class="flex flex-col gap-2">
+					<legend class="label mb-1.5">Columns to compare (all if none is picked)</legend>
+					<div id="dedupe-list" class="flex max-h-32 flex-wrap gap-2 overflow-y-auto"></div>
+				</fieldset>
+			</Panel>
+
+			<Panel title="Split columns">
+				<Button slot="actions" id="add-split" size="sm" variant="ghost" icon="plus">
+					Add
+				</Button>
+				<p id="no-splits" class="text-sm text-muted">
+					Turn one column into several, such as a full name into first and last name.
+				</p>
+				<div id="splits" class="flex flex-col gap-3"></div>
+			</Panel>
+		</div>
+
+		<Panel title="Schema">
+			<div slot="actions" class="flex flex-wrap justify-end gap-1">
+				<Button id="infer" size="sm" variant="ghost" icon="wand-sparkles">
+					Make one from this file
+				</Button>
+				<Button id="open-schema" size="sm" variant="ghost" icon="folder-open">
+					Open
+				</Button>
+				<Button id="save-schema" size="sm" variant="ghost" icon="download">
+					Save
+				</Button>
+				<Button id="remove-schema" size="sm" variant="ghost" icon="x">
+					Remove
+				</Button>
+			</div>
+			<input id="schema-input" type="file" accept=".json,application/json" hidden />
+			<p id="no-schema" class="text-sm text-muted">
+				A schema says what each column must hold, and every row is checked against it. Make one from this file
+				and adjust it, or open a{' '}
+				<a
+					class="underline underline-offset-4 hover:text-accent"
+					href="https://specs.frictionlessdata.io/table-schema/"
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					Table Schema
+				</a>{' '}
+				JSON file.
+			</p>
+			<div id="fields-box" class="overflow-x-auto" hidden>
+				<table class="w-full text-left text-sm">
+					<thead class="text-xs text-muted">
+						<tr>
+							<th class="py-1 pr-3 font-medium">Column</th>
+							<th class="py-1 pr-3 font-medium">Holds</th>
+							<th class="py-1 pr-3 font-medium">Written like</th>
+							<th class="py-1 pr-3 font-medium">Required</th>
+							<th class="py-1 pr-3 font-medium">Unique</th>
+							<th class="py-1 pr-3 font-medium">Minimum</th>
+							<th class="py-1 pr-3 font-medium">Maximum</th>
+							<th class="py-1 font-medium">Allowed values or /pattern/</th>
+						</tr>
+					</thead>
+					<tbody id="fields"></tbody>
+				</table>
+			</div>
+			<Notice id="schema-error" />
+			<div id="verdict" class="flex flex-col gap-2" hidden>
+				<Notice id="valid" variant="success" />
+				<p id="invalid" class="text-sm font-medium text-danger"></p>
+				<ul id="problems" class="flex max-h-64 flex-col overflow-y-auto text-sm"></ul>
+			</div>
+		</Panel>
+
+		<Panel>
+			<header class="flex flex-wrap items-center justify-between gap-2">
+				<h2 id="result-title" class="text-sm font-semibold" aria-live="polite"></h2>
+				<div class="flex items-center gap-1">
+					<button type="button" id="page-prev" class="btn btn-ghost btn-sm" aria-label="Previous page">
+						<Icon name="chevron-left" class="size-4" />
+					</button>
+					<span id="page-label" class="px-1 text-xs text-muted tabular-nums"></span>
+					<button type="button" id="page-next" class="btn btn-ghost btn-sm" aria-label="Next page">
+						<Icon name="chevron-right" class="size-4" />
+					</button>
+				</div>
+			</header>
+			<div id="changes" class="flex flex-wrap gap-2"></div>
+			<div id="filter-row" class="flex flex-wrap items-center gap-2" hidden></div>
+			<div id="preview" class="relative max-h-[60vh] overflow-auto rounded-lg border border-line">
+				<table class="w-full text-left text-sm">
+					<thead id="preview-head" class="sticky top-0 bg-surface-2 text-xs"></thead>
+					<tbody id="preview-body"></tbody>
+				</table>
+			</div>
+			<div class="tool-row items-end">
+				<Input id="file-name" label="File name" class="min-w-48 flex-1" />
+				<Select id="out-delimiter" label="Save separated by" options={delimiters} />
+				<Toggle id="mark" label="Mark as UTF-8 for Excel" />
+				<Button id="save" variant="primary" icon="download">
+					Download CSV
+				</Button>
+				<Button id="save-issues" icon="list-x">
+					Download problems
+				</Button>
+			</div>
+		</Panel>
+	</div>
+</div>
+
+<script>
+	import {
+		$,
+		checked,
+		clearError,
+		debounce,
+		download,
+		h,
+		on,
+		persist,
+		setVal,
+		showError,
+		val,
+	} from '~/lib/dom';
+	import { onFiles } from '~/lib/files';
+	import { WorkerClient } from '~/lib/worker-client';
+	import { ENCODINGS } from './encoding';
+	import type { CleanOptions, DelimiterName, Split } from './logic';
+	import {
+		formatRule,
+		formatSchema,
+		parseRule,
+		parseSchema,
+		TYPES,
+		type ColumnType,
+		type Field,
+		type Schema,
+	} from './schema';
+	import type { PreviewRow, Result, RowFilter, Settings } from './session';
+	import type { Request } from './worker';
+
+	const PAGE = 100;
+	const client = new WorkerClient<Request>(
+		() => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }),
+		'The cleaner stopped: the file may be too large for this browser tab.',
+	);
+
+	let fileOpen = false;
+	let result: Result | undefined;
+	let schema: Schema | undefined;
+	/** A schema made here follows when columns are renamed; one from a file stays as it is. */
+	let ownSchema = false;
+	let splits: Split[] = [];
+	let compared = new Set<string>();
+	let filter: RowFilter = 'all';
+	let filterLabel = '';
+	let page = 0;
+
+	const plural = (n: number, noun: string) => `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`;
+	const fail = (err: unknown) => showError((err as Error).message);
+
+	// ----- Opening -----
+
+	let opening = 0;
+	async function openFiles(files: File[]): Promise<void> {
+		clearError();
+		const isSchema = (file: File) => /\.json$/i.test(file.name) || file.type === 'application/json';
+		const schemaFile = files.find(isSchema);
+		const file = files.find((f) => !isSchema(f));
+		if (schemaFile && !(await openSchema(schemaFile)) && !file) return;
+		if (!file) {
+			if (fileOpen) await update();
+			else showError('The schema is ready. Now choose the CSV file to check.');
+			return;
+		}
+		if (!file.size) {
+			showError(`${file.name} is empty.`);
+			return;
+		}
+		const run = ++opening;
+		if (client.busy) client.stop('Another file was opened.');
+		fileOpen = false;
+		$('editor').hidden = true;
+		setVal('working', `Reading ${file.name}…`);
+		$('working').hidden = false;
+		try {
+			await client.call({ type: 'open', file });
+		} catch (err) {
+			if (run !== opening) return;
+			$('working').hidden = true;
+			fail(err);
+			return;
+		}
+		// Choices about the last file's columns make no sense for this one.
+		if (!schemaFile && ownSchema) schema = undefined;
+		splits = [];
+		compared = new Set();
+		result = undefined;
+		setVal('encoding', 'auto');
+		setVal('delimiter', 'auto');
+		setVal('file-name', `${file.name.replace(/\.[^.]*$/, '')}-clean.csv`);
+		$('dedupe-list').replaceChildren();
+		fileOpen = true;
+		showAll();
+		renderSplits();
+		renderSchema();
+		await update();
+		if (run !== opening) return;
+		if (result) setVal('out-delimiter', (result as Result).delimiter);
+		$('working').hidden = true;
+		$('editor').hidden = false;
+	}
+
+	async function openSchema(file: File): Promise<boolean> {
+		clearError('schema-error');
+		try {
+			schema = parseSchema(await file.text());
+			ownSchema = false;
+			showAll();
+			renderSchema();
+			return true;
+		} catch (err) {
+			// The schema panel is hidden until there is a CSV file.
+			showError(`${file.name}: ${(err as Error).message}`, fileOpen ? 'schema-error' : 'error');
+			return false;
+		}
+	}
+
+	// ----- Running -----
+
+	function settings(): Settings {
+		const clean: CleanOptions = {
+			header: checked('header'),
+			trim: checked('trim'),
+			invisible: checked('invisible'),
+			placeholders: checked('placeholders'),
+			snakeNames: checked('snake'),
+			emptyRows: checked('empty-rows'),
+			emptyColumns: checked('empty-columns'),
+			splits,
+			dedupe: val('dedupe') as CleanOptions['dedupe'],
+			dedupeColumns: [...compared],
+			dedupeIgnoreCase: checked('ignore-case'),
+		};
+		return {
+			encoding: val('encoding') as Settings['encoding'],
+			delimiter: val('delimiter') as Settings['delimiter'],
+			repair: checked('repair'),
+			clean,
+			schema,
+		};
+	}
+
+	/** Follow columns whose names changed, for example when "like_this" is turned on. */
+	function followNames(before: Result, after: Result): boolean {
+		let changed = false;
+		const rename = (from: string[], to: string[]) => {
+			const names = new Map<string, string>();
+			if (from.length === to.length) from.forEach((name, i) => name !== to[i] && names.set(name, to[i]!));
+			return (name: string) => {
+				const next = names.get(name);
+				if (next !== undefined) changed = true;
+				return next ?? name;
+			};
+		};
+		const column = rename(before.columns, after.columns);
+		for (const split of splits) split.column = column(split.column);
+		const header = rename(before.header, after.header);
+		compared = new Set([...compared].map(header));
+		if (schema && ownSchema) for (const field of schema.fields) field.name = header(field.name);
+		return changed;
+	}
+
+	let running = false;
+	let again = false;
+	/** Only one run at a time; changes made meanwhile are picked up by one more. */
+	async function update(): Promise<void> {
+		if (!fileOpen) return;
+		if (running) {
+			again = true;
+			return;
+		}
+		running = true;
+		let retry = false;
+		const slow = setTimeout(() => setVal('result-title', 'Working…'), 300);
+		try {
+			do {
+				again = false;
+				const next = await client.call<Result>({ type: 'run', settings: settings() });
+				if (again) continue;
+				const previous = result;
+				result = next;
+				if (previous && followNames(previous, next)) {
+					again = true;
+					renderSchema();
+				}
+				if (previous?.columns.join('\n') !== next.columns.join('\n')) renderSplits();
+			} while (again);
+			clearError();
+		} catch (err) {
+			result = undefined;
+			retry = again;
+			if (retry) return;
+			fail(err);
+			$('preview-head').replaceChildren();
+			$('preview-body').replaceChildren();
+			$('changes').replaceChildren();
+			setVal('result-title', 'Nothing to show');
+			$('verdict').hidden = true;
+			for (const id of ['save', 'save-issues']) $<HTMLButtonElement>(id).disabled = true;
+			return;
+		} finally {
+			running = false;
+			// Something was changed while this run was failing: that may have fixed it.
+			if (retry) void update();
+			clearTimeout(slow);
+		}
+		render(result!);
+		await renderRows().catch(fail);
+	}
+	const updateSoon = debounce(() => void update(), 250);
+
+	function render(r: Result): void {
+		const auto = val('encoding') === 'auto';
+		const notes: string[] = [];
+		if (auto) notes.push(`Read as ${ENCODINGS[r.encoding]}.`);
+		if (r.encoding === 'windows-1252' && auto)
+			notes.push(
+				'This is a guess, because the file is not UTF-8. If letters look wrong, pick another encoding.',
+			);
+		if (r.unreadable)
+			notes.push(
+				`${plural(r.unreadable, 'character')} could not be read, shown as \ufffd. Try another encoding.`,
+			);
+		setVal('encoding-note', notes.join(' '));
+		$('encoding-note').hidden = !notes.length;
+
+		const c = r.changes;
+		const chips = [
+			r.repaired && 'Garbled letters repaired',
+			c.duplicates && `${plural(c.duplicates, 'duplicate row')} removed`,
+			c.emptyRows && `${plural(c.emptyRows, 'empty row')} removed`,
+			c.emptyColumns && `${plural(c.emptyColumns, 'empty column')} removed`,
+			c.cells && `${plural(c.cells, 'cell')} tidied`,
+			c.placeholders && `${plural(c.placeholders, 'placeholder')} emptied`,
+			c.split && `${plural(c.split, 'value')} split`,
+		].filter((text) => !!text) as string[];
+		$('changes').replaceChildren(
+			...(chips.length
+				? chips.map((text) => h('span', 'chip', text))
+				: [h('span', 'chip', 'Nothing to clean')]),
+			...(c.uneven
+				? [
+						h(
+							'span',
+							'chip border-danger/30 bg-danger-soft text-danger',
+							`${plural(c.uneven, 'row')} with too few or too many cells`,
+						),
+					]
+				: []),
+		);
+		renderCompared(r.header);
+		renderVerdict(r);
+		$<HTMLButtonElement>('save').disabled = !r.header.length;
+		$<HTMLButtonElement>('save-issues').disabled = !r.check?.total;
+	}
+
+	// ----- Duplicates -----
+
+	function renderCompared(header: string[]): void {
+		$('dedupe-columns').hidden = val('dedupe') === 'off';
+		const list = $('dedupe-list');
+		// Redrawing would take the focus away from the box that was just ticked.
+		if (list.dataset.names === JSON.stringify(header) && list.childElementCount) return;
+		list.dataset.names = JSON.stringify(header);
+		compared = new Set([...compared].filter((name) => header.includes(name)));
+		list.replaceChildren(
+			...header.map((name) => {
+				const box = h('input', { type: 'checkbox', class: 'size-3.5 accent-(--accent)' });
+				box.checked = compared.has(name);
+				box.addEventListener('change', () => {
+					if (box.checked) compared.add(name);
+					else compared.delete(name);
+					void update();
+				});
+				return h(
+					'label',
+					'chip cursor-pointer select-none has-checked:border-accent has-checked:text-fg',
+					box,
+					name,
+				);
+			}),
+		);
+	}
+
+	// ----- Splitting -----
+
+	const SEPARATORS = {
+		' ': 'Space',
+		',': 'Comma',
+		';': 'Semicolon',
+		'-': 'Hyphen',
+		'/': 'Slash',
+		'|': 'Pipe',
+		'\n': 'Line break',
+	};
+
+	function select(
+		label: string,
+		options: [value: string, label: string][],
+		value: string,
+	): HTMLSelectElement {
+		const el = h('select', { class: 'input pr-8', 'aria-label': label });
+		el.append(...options.map(([v, text]) => h('option', { value: v }, text)));
+		el.value = value;
+		return el;
+	}
+
+	function renderSplits(): void {
+		$('no-splits').hidden = splits.length > 0;
+		$('splits').replaceChildren(
+			...splits.map((split) => {
+				const names = result?.columns ?? [split.column];
+				const column = select(
+					'Column to split',
+					names.map((name) => [name, name]),
+					split.column,
+				);
+				column.classList.add('min-w-0', 'flex-1');
+				const known = split.separator in SEPARATORS;
+				const at = select(
+					'Split at',
+					[
+						...Object.entries(SEPARATORS).map(([v, l]): [string, string] => [v, `at ${l.toLowerCase()}`]),
+						['', 'at other text'],
+					],
+					known ? split.separator : '',
+				);
+				at.classList.add('w-auto');
+				const other = h('input', {
+					class: 'input mono w-24',
+					'aria-label': 'Text to split at',
+					placeholder: 'text',
+				});
+				other.value = known ? '' : split.separator;
+				other.hidden = known;
+				const into = h('input', {
+					class: 'input',
+					'aria-label': 'Names of the new columns',
+					placeholder: 'New names, e.g. First name, Last name',
+				});
+				into.value = split.names.join(', ');
+				const remove = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'Remove');
+				column.addEventListener('change', () => {
+					split.column = column.value;
+					void update();
+				});
+				at.addEventListener('change', () => {
+					other.hidden = at.value !== '';
+					split.separator = at.value || other.value;
+					if (!other.hidden) other.focus();
+					void update();
+				});
+				other.addEventListener('input', () => {
+					split.separator = other.value;
+					updateSoon();
+				});
+				into.addEventListener('input', () => {
+					split.names = into.value
+						.split(',')
+						.map((name) => name.trim())
+						.filter(Boolean);
+					updateSoon();
+				});
+				remove.addEventListener('click', () => {
+					splits = splits.filter((s) => s !== split);
+					renderSplits();
+					void update();
+				});
+				return h(
+					'div',
+					'flex flex-col gap-2',
+					h('div', 'flex items-center gap-2', column, at, other, remove),
+					into,
+				);
+			}),
+		);
+	}
+
+	on('add-split', 'click', () => {
+		if (!result?.columns.length) return;
+		// Start with the first text column that has a space in it.
+		const used = new Set(splits.map((s) => s.column));
+		const column =
+			result.columns.find((name) => /name|address|location/i.test(name) && !used.has(name)) ??
+			result.columns.find((name) => !used.has(name)) ??
+			result.columns[0]!;
+		splits.push({ column, separator: ' ', names: [] });
+		renderSplits();
+		void update();
+	});
+
+	// ----- Schema -----
+
+	type Style = Pick<Field, 'format' | 'decimalChar' | 'groupChar'>;
+	const NUMBERS: [string, Style][] = [
+		['1234.5', {}],
+		['1,234.5', { groupChar: ',' }],
+		["1'234.5", { groupChar: "'" }],
+		['1234,5', { decimalChar: ',' }],
+		['1.234,5', { decimalChar: ',', groupChar: '.' }],
+		['1 234,5', { decimalChar: ',', groupChar: ' ' }],
+	];
+	const DATES: [string, Style][] = [
+		['2026-12-31', {}],
+		['31.12.2026', { format: '%d.%m.%Y' }],
+		['31/12/2026', { format: '%d/%m/%Y' }],
+		['12/31/2026', { format: '%m/%d/%Y' }],
+		['2026/12/31', { format: '%Y/%m/%d' }],
+		['Any date', { format: 'any' }],
+	];
+	const TIMES: [string, Style][] = [
+		['2026-12-31 18:30', {}],
+		['31.12.2026 18:30', { format: '%d.%m.%Y %H:%M' }],
+		['31/12/2026 18:30', { format: '%d/%m/%Y %H:%M' }],
+		['12/31/2026 18:30', { format: '%m/%d/%Y %H:%M' }],
+		['Any date and time', { format: 'any' }],
+	];
+	const isNumber = (type: ColumnType) => type === 'number' || type === 'integer';
+	const isDate = (type: ColumnType) => type === 'date' || type === 'datetime';
+	const styleKey = ({ format, decimalChar, groupChar }: Style) =>
+		JSON.stringify([
+			format === 'default' ? null : format,
+			decimalChar === '.' ? null : decimalChar,
+			groupChar,
+		]);
+
+	function fieldRow(field: Field): HTMLTableRowElement {
+		const rules = field.constraints;
+		const redraw = () => {
+			row.replaceWith((row = fieldRow(field)));
+			void update();
+		};
+		const type = select(`What ${field.name} holds`, Object.entries(TYPES), field.type);
+		type.classList.add('w-auto');
+		type.addEventListener('change', () => {
+			field.type = type.value as ColumnType;
+			for (const key of ['format', 'decimalChar', 'groupChar', 'trueValues', 'falseValues'] as const)
+				delete field[key];
+			for (const key of ['minimum', 'maximum', 'minLength', 'maxLength'] as const) delete rules[key];
+			redraw();
+			row.querySelector('select')?.focus();
+		});
+
+		let style: HTMLElement | string = '–';
+		const styles = isNumber(field.type)
+			? NUMBERS
+			: field.type === 'date'
+				? DATES
+				: field.type === 'datetime'
+					? TIMES
+					: [];
+		if (styles.length) {
+			const options = styles.map(([label, s]): [string, string] => [styleKey(s), label]);
+			const current = styleKey(field);
+			if (!options.some(([key]) => key === current))
+				options.push([current, field.format ?? 'As in the schema']);
+			const picker = select(`How ${field.name} is written`, options, current);
+			picker.classList.add('w-auto');
+			picker.addEventListener('change', () => {
+				const chosen = styles.find(([, s]) => styleKey(s) === picker.value)?.[1];
+				if (!chosen) return;
+				for (const key of ['format', 'decimalChar', 'groupChar'] as const) delete field[key];
+				Object.assign(field, chosen);
+				void update();
+			});
+			style = picker;
+		}
+
+		const tick = (key: 'required' | 'unique') => {
+			const box = h('input', {
+				type: 'checkbox',
+				class: 'size-4 cursor-pointer accent-(--accent)',
+				'aria-label': `${field.name} is ${key}`,
+			});
+			box.checked = !!rules[key];
+			box.addEventListener('change', () => {
+				rules[key] = box.checked || undefined;
+				void update();
+			});
+			return box;
+		};
+
+		const limit = (end: 'min' | 'max') => {
+			if (field.type === 'boolean') return '–';
+			const measured = isNumber(field.type) || isDate(field.type);
+			const key = measured ? (`${end}imum` as const) : (`${end}Length` as const);
+			const input = h('input', {
+				class: 'input w-28',
+				'aria-label': `${end === 'min' ? 'Minimum' : 'Maximum'}${measured ? '' : ' length'} of ${field.name}`,
+				placeholder: isDate(field.type) ? 'date' : measured ? 'number' : 'length',
+				type: isDate(field.type) ? 'text' : 'number',
+				step: 'any',
+			});
+			input.value = String(rules[key] ?? '');
+			input.addEventListener('input', () => {
+				const text = input.value.trim();
+				if (!text) delete rules[key];
+				else if (isDate(field.type)) rules[key as 'minimum'] = text;
+				else rules[key] = Number(text);
+				updateSoon();
+			});
+			return input;
+		};
+
+		const rule = h('input', {
+			class: 'input mono min-w-48',
+			'aria-label': `Allowed values or pattern for ${field.name}`,
+			placeholder: 'e.g. new, paid or /[A-Z]{2}/',
+		});
+		rule.value = formatRule(rules);
+		rule.addEventListener('input', () => {
+			delete rules.pattern;
+			delete rules.enum;
+			Object.assign(rules, parseRule(rule.value));
+			updateSoon();
+		});
+
+		const cell = (...children: (Node | string)[]) => h('td', 'py-1.5 pr-3 align-middle', ...children);
+		let row = h(
+			'tr',
+			'border-t border-line',
+			h(
+				'th',
+				{ scope: 'row', class: 'max-w-48 truncate py-1.5 pr-3 font-medium', title: field.name },
+				field.name,
+			),
+			cell(type),
+			cell(style),
+			cell(tick('required')),
+			cell(tick('unique')),
+			cell(limit('min')),
+			cell(limit('max')),
+			cell(rule),
+		);
+		return row;
+	}
+
+	function renderSchema(): void {
+		$('no-schema').hidden = !!schema;
+		$('fields-box').hidden = !schema;
+		for (const id of ['save-schema', 'remove-schema', 'save-issues']) $(id).hidden = !schema;
+		$('fields').replaceChildren(...(schema?.fields.map(fieldRow) ?? []));
+		clearError('schema-error');
+	}
+
+	function renderVerdict({ check, schemaError, after }: Result): void {
+		if (schemaError) showError(schemaError, 'schema-error');
+		else if (check) clearError('schema-error');
+		$('verdict').hidden = !check;
+		if (typeof filter === 'number' || !check?.badRows) showAll();
+		if (!check) return;
+		const { total, badRows, problems } = check;
+		if (total) clearError('valid');
+		else showError(`All ${plural(after, 'row')} fit the schema.`, 'valid');
+		$('invalid').hidden = !total;
+		setVal('invalid', `${plural(total, 'problem')}${badRows ? ` in ${plural(badRows, 'row')}` : ''}`);
+		$('problems').replaceChildren(
+			...problems.map((problem) => {
+				const text = [
+					h(
+						'span',
+						'w-12 shrink-0 text-right font-medium tabular-nums',
+						problem.inRows ? `${problem.count.toLocaleString()}×` : '',
+					),
+					h('span', 'min-w-0 break-words', h('span', 'font-medium', problem.name), `: ${problem.message}`),
+				];
+				if (!problem.inRows) return h('li', 'flex gap-3 px-1 py-1', ...text);
+				const button = h(
+					'button',
+					{
+						type: 'button',
+						class: 'flex w-full cursor-pointer gap-3 rounded px-1 py-1 text-left hover:bg-surface-2',
+					},
+					...text,
+				);
+				button.addEventListener('click', () => {
+					filterTo(problem.id, `${problem.name}: ${problem.message}`);
+					$('preview').scrollIntoView({ block: 'nearest' });
+				});
+				return h('li', null, button);
+			}),
+		);
+	}
+
+	on('infer', 'click', async () => {
+		try {
+			schema = await client.call<Schema>({ type: 'infer' });
+			ownSchema = true;
+			showAll();
+			renderSchema();
+			await update();
+		} catch (err) {
+			fail(err);
+		}
+	});
+	on('open-schema', 'click', () => $('schema-input').click());
+	on('schema-input', 'change', async () => {
+		const input = $<HTMLInputElement>('schema-input');
+		const [file] = input.files ?? [];
+		input.value = '';
+		if (file && (await openSchema(file))) await update();
+	});
+	on('save-schema', 'click', () => {
+		const name = val('file-name').replace(/(-clean)?\.[^.]*$/, '') || 'table';
+		if (schema) download(`${name}.schema.json`, formatSchema(schema), 'application/json');
+	});
+	on('remove-schema', 'click', () => {
+		schema = undefined;
+		showAll();
+		renderSchema();
+		void update();
+	});
+
+	// ----- Preview -----
+
+	function showAll(): void {
+		filter = 'all';
+		filterLabel = '';
+		page = 0;
+	}
+	function filterTo(next: RowFilter, label = ''): void {
+		filter = next;
+		filterLabel = label;
+		page = 0;
+		renderRows().catch(fail);
+	}
+
+	function renderFilter(): void {
+		const badRows = result?.check?.badRows ?? 0;
+		$('filter-row').hidden = !badRows;
+		const button = (text: string, on: boolean, act: () => void) => {
+			const el = h('button', {
+				type: 'button',
+				'aria-pressed': on ? 'true' : 'false',
+				class: `chip max-w-full cursor-pointer ${on ? 'border-accent text-fg' : 'hover:text-fg'}`,
+			});
+			el.append(h('span', 'min-w-0 truncate', text));
+			el.addEventListener('click', act);
+			return el;
+		};
+		$('filter-row').replaceChildren(
+			button('All rows', filter === 'all', () => filterTo('all')),
+			button(`${plural(badRows, 'row')} with problems`, filter === 'bad', () => filterTo('bad')),
+			...(filterLabel ? [button(filterLabel, true, () => filterTo('all'))] : []),
+		);
+	}
+
+	let rowsRun = 0;
+	async function renderRows(): Promise<void> {
+		if (!result) return;
+		const run = ++rowsRun;
+		const { header, after, before } = result;
+		const { total, rows } = await client.call<{ total: number; rows: PreviewRow[] }>({
+			type: 'rows',
+			filter,
+			from: page * PAGE,
+			count: PAGE,
+		});
+		if (run !== rowsRun) return;
+		const pages = Math.max(1, Math.ceil(total / PAGE));
+		if (page >= pages) {
+			page = pages - 1;
+			return renderRows();
+		}
+		renderFilter();
+		setVal(
+			'result-title',
+			`${plural(after, 'row')}${after === before ? '' : ` of ${before.toLocaleString()}`}, ${plural(header.length, 'column')}`,
+		);
+		setVal('page-label', `Page ${(page + 1).toLocaleString()} of ${pages.toLocaleString()}`);
+		$<HTMLButtonElement>('page-prev').disabled = page === 0;
+		$<HTMLButtonElement>('page-next').disabled = page >= pages - 1;
+		$('preview-head').replaceChildren(
+			h(
+				'tr',
+				null,
+				h(
+					'th',
+					{
+						scope: 'col',
+						class: 'px-3 py-2 text-right font-medium text-muted',
+						title: 'Row number in the file',
+					},
+					'Row',
+				),
+				...header.map((name) =>
+					h('th', { scope: 'col', class: 'px-3 py-2 font-medium whitespace-nowrap' }, name),
+				),
+			),
+		);
+		$('preview-body').replaceChildren(
+			...rows.map(({ source, cells, issues }) =>
+				h(
+					'tr',
+					'border-t border-line',
+					h('td', 'px-3 py-1.5 text-right text-xs text-muted tabular-nums', source.toLocaleString()),
+					...cells.map((value, c) => {
+						const issue = issues[c];
+						const text = value.length > 200 ? `${value.slice(0, 200)}…` : value;
+						return h(
+							'td',
+							{
+								class: `max-w-64 truncate px-3 py-1.5 whitespace-nowrap ${issue ? 'bg-danger-soft text-danger' : ''}`,
+								title: issue ?? (value.length > 30 ? text : undefined),
+							},
+							text || (issue ? 'empty' : ''),
+							issue && h('span', 'sr-only', ` (${issue})`),
+						);
+					}),
+				),
+			),
+		);
+		$('preview').scrollTo(0, 0);
+	}
+	const turn = (by: number) => () => {
+		page = Math.max(0, page + by);
+		renderRows().catch(fail);
+	};
+	on('page-prev', 'click', turn(-1));
+	on('page-next', 'click', turn(1));
+
+	// ----- Saving -----
+
+	on('save', 'click', async () => {
+		try {
+			const delimiter = val('out-delimiter') as DelimiterName;
+			const blob = await client.call<Blob>({
+				type: 'export',
+				delimiter,
+				header: checked('header'),
+				mark: checked('mark'),
+			});
+			download(val('file-name').trim() || 'clean.csv', blob);
+		} catch (err) {
+			fail(err);
+		}
+	});
+	on('save-issues', 'click', async () => {
+		try {
+			const name = val('file-name').replace(/(-clean)?\.[^.]*$/, '') || 'table';
+			download(`${name}-problems.csv`, await client.call<Blob>({ type: 'issues' }));
+		} catch (err) {
+			fail(err);
+		}
+	});
+
+	// ----- Wiring -----
+
+	const options = [
+		'repair',
+		'trim',
+		'invisible',
+		'placeholders',
+		'snake',
+		'empty-rows',
+		'empty-columns',
+		'dedupe',
+		'ignore-case',
+	];
+	persist('csv-clean', [...options, 'mark']);
+	for (const id of [...options, 'encoding', 'delimiter', 'header']) on(id, 'change', () => void update());
+
+	onFiles('drop', (files) => void openFiles(files));
+	document.addEventListener('paste', (event) => {
+		const text = event.clipboardData?.getData('text/plain');
+		if (event.defaultPrevented || !text || (event.target as HTMLElement).closest('input, textarea')) return;
+		event.preventDefault();
+		void openFiles([new File([text], 'pasted.csv')]);
+	});
+</script>

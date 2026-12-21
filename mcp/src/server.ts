@@ -446,7 +446,7 @@ export function createServer(): McpServer {
 		{
 			title: 'Read image metadata',
 			description:
-				'List the metadata in a JPEG, PNG or WebP: GPS location, camera and lens, serial numbers, dates, software, XMP and IPTC fields, embedded thumbnails. Changes nothing.',
+				'List the metadata in a JPEG, PNG, WebP, HEIC or AVIF: GPS location, camera and lens, serial numbers, dates, software, XMP and IPTC fields, embedded thumbnails. Changes nothing.',
 			inputSchema: { path: z.string() },
 			annotations: READ,
 		},
@@ -458,7 +458,7 @@ export function createServer(): McpServer {
 		{
 			title: 'Remove image metadata',
 			description:
-				'Write a copy of a JPEG, PNG or WebP without EXIF, GPS, XMP, IPTC, comments and text chunks, without re-encoding the pixels. Default output: <name>-clean.<ext> next to the input. Never overwrites.',
+				'Write a copy of a JPEG, PNG, WebP, HEIC or AVIF without EXIF, GPS, XMP, IPTC, comments and text chunks, without re-encoding the pixels. Default output: <name>-clean.<ext> next to the input. Never overwrites.',
 			inputSchema: {
 				path: z.string(),
 				output_path: z.string().optional(),

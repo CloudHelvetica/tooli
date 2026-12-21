@@ -201,3 +201,43 @@ export function nextRuns(expression: string, from: Date, count = 5, options: Nex
 	}
 	return runs;
 }
+
+export interface CalendarDay {
+	/** 1–31. */
+	day: number;
+	/** 0 = Sunday … 6 = Saturday. */
+	weekday: number;
+	/** Every run that day, in order. */
+	runs: Date[];
+}
+
+/**
+ * Every day of a month (`month` is 0–11) with the times the expression fires on it. Times a clock
+ * change skips are left out; times it repeats are listed once, as in `nextRuns`.
+ */
+export function monthRuns(
+	expression: string,
+	year: number,
+	month: number,
+	options: NextRunOptions = {},
+): CalendarDay[] {
+	const schedule = parseCron(expression);
+	const utc = options.utc ?? false;
+	const hours = [...schedule.hours].sort((a, b) => a - b);
+	const minutes = [...schedule.minutes].sort((a, b) => a - b);
+	const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+	return Array.from({ length: days }, (_, i) => {
+		const day = i + 1;
+		const weekday = new Date(Date.UTC(year, month, day)).getUTCDay();
+		const runs: Date[] = [];
+		if (schedule.months.has(month + 1) && dayMatches(schedule, day, weekday)) {
+			for (const h of hours) {
+				for (const mi of minutes) {
+					const run = utc ? new Date(Date.UTC(year, month, day, h, mi)) : new Date(year, month, day, h, mi);
+					if (utc || (run.getHours() === h && run.getMinutes() === mi)) runs.push(run);
+				}
+			}
+		}
+		return { day, weekday, runs };
+	});
+}

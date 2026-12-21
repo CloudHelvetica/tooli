@@ -11,11 +11,16 @@ import Toggle from '~/components/ui/Toggle.astro';
 	<FileDrop
 		samples={['sample.jpg']}
 		id="drop"
-		accept="image/jpeg,image/png,image/webp"
+		accept="image/jpeg,image/png,image/webp,image/avif,.heic,.heif,.avif"
 		multiple
 		label="Choose images"
-		hint="or drop JPEG, PNG or WebP files anywhere on this page"
-	/>
+		hint="or drop JPEG, HEIC, PNG, WebP or AVIF files anywhere on this page"
+	>
+		<input id="folder" type="file" multiple class="sr-only" tabindex="-1" aria-hidden="true" />
+		<Button id="choose-folder" size="sm" icon="folder-open">
+			Choose a whole folder
+		</Button>
+	</FileDrop>
 	<div class="tool-row items-center gap-x-6">
 		<Toggle id="keep-orientation" label="Keep orientation (so photos aren't shown sideways)" checked />
 		<Toggle id="keep-profile" label="Keep colour profile" checked />
@@ -43,6 +48,8 @@ import Toggle from '~/components/ui/Toggle.astro';
 			<img
 				data-thumb
 				alt=""
+				loading="lazy"
+				decoding="async"
 				class="size-14 shrink-0 rounded-lg border border-line bg-surface-2 object-cover"
 			/>
 			<div class="min-w-0 flex-1">
@@ -81,18 +88,19 @@ import Toggle from '~/components/ui/Toggle.astro';
 <script>
 	import { $, checked, download, on, persist, setVal, showError, clearError } from '~/lib/dom';
 	import { formatBytes, uniqueNames } from '~/lib/file-utils';
-	import { onFiles, readBytes, toBlob } from '~/lib/files';
+	import { nextFrame, onFiles, readBytes, toBlob } from '~/lib/files';
 	import { hideNext, offerNext } from '~/lib/offer-next';
-	import { createZip } from '~/lib/zip';
+	import { createZipBlob } from '~/lib/zip';
 	import { MIME, stripMetadata, type StripResult } from '~/lib/image-metadata';
 
 	const MAX_BYTES = 200 * 1024 * 1024;
 
 	interface Item {
 		file: File;
-		bytes: Uint8Array;
 		el: HTMLLIElement;
-		result?: StripResult;
+		/** The cleaned image as a Blob, which the browser can keep on disk, so big batches fit. */
+		output?: Blob;
+		result?: Omit<StripResult, 'bytes'>;
 		error?: string;
 		url?: string;
 	}
@@ -104,25 +112,32 @@ import Toggle from '~/components/ui/Toggle.astro';
 	const part = <T extends HTMLElement = HTMLElement>(el: HTMLElement, name: string) =>
 		el.querySelector<T>(`[data-${name}]`)!;
 
-	function process(item: Item): void {
+	async function process(item: Item): Promise<void> {
 		if (item.url) URL.revokeObjectURL(item.url);
 		item.url = undefined;
 		try {
-			item.result = stripMetadata(item.bytes, {
+			const source = await readBytes(item.file).catch(() => {
+				throw new Error(`Could not read "${item.file.name}".`);
+			});
+			const { bytes, ...result } = stripMetadata(source, {
 				keepOrientation: checked('keep-orientation'),
 				keepColorProfile: checked('keep-profile'),
 			});
+			item.result = result;
+			item.output = toBlob(bytes, MIME[result.format]);
 			item.error = undefined;
-			item.url = URL.createObjectURL(toBlob(item.result.bytes, MIME[item.result.format]));
+			// Removed from the list while it was being read.
+			if (items.includes(item)) item.url = URL.createObjectURL(item.output);
 		} catch (err) {
 			item.result = undefined;
+			item.output = undefined;
 			item.error = err instanceof Error ? err.message : String(err);
 		}
 		renderItem(item);
 	}
 
 	function renderItem(item: Item): void {
-		const { el, result, error, file } = item;
+		const { el, result, output, error, file } = item;
 		part(el, 'name').textContent = file.name;
 		const thumb = part<HTMLImageElement>(el, 'thumb');
 		thumb.hidden = !item.url;
@@ -133,12 +148,12 @@ import Toggle from '~/components/ui/Toggle.astro';
 		part(el, 'location').hidden = !result?.location;
 		part(el, 'status').hidden = !result;
 		part(el, 'details').hidden = !result?.findings.length;
-		if (!result) {
+		if (!result || !output) {
 			part(el, 'sizes').textContent = formatBytes(file.size);
 			return;
 		}
 
-		part(el, 'sizes').textContent = `${formatBytes(item.bytes.length)} → ${formatBytes(result.bytes.length)}`;
+		part(el, 'sizes').textContent = `${formatBytes(file.size)} → ${formatBytes(output.size)}`;
 		if (result.location) {
 			const { latitude, longitude } = result.location;
 			part(el, 'location-text').textContent =
@@ -171,22 +186,21 @@ import Toggle from '~/components/ui/Toggle.astro';
 		$('summary').hidden = items.length === 0;
 		const ok = items.filter((i) => i.result);
 		const located = ok.filter((i) => i.result!.location).length;
-		const saved = ok.reduce((sum, i) => sum + i.bytes.length - i.result!.bytes.length, 0);
+		const saved = ok.reduce((sum, i) => sum + i.file.size - i.output!.size, 0);
 		const parts = [`${items.length} file${items.length === 1 ? '' : 's'}`];
 		if (located) parts.push(`${located} with GPS location`);
+		if (waiting) parts.push(`${waiting} still to clean`);
 		if (saved > 0) parts.push(`${formatBytes(saved)} of metadata removed`);
 		setVal('summary-text', parts.join(' · '));
 		const button = $<HTMLButtonElement>('download-all');
-		button.disabled = ok.length === 0;
+		button.disabled = ok.length === 0 || waiting > 0;
 		setVal('download-all-label', ok.length > 1 ? 'Download all (.zip)' : 'Download');
 	}
 
 	/** Offer the cleaned images to other tools. */
 	function offerOutputs(): void {
 		offerNext(
-			items.flatMap((i) =>
-				i.result ? [{ name: i.file.name, data: i.result.bytes, type: MIME[i.result.format] }] : [],
-			),
+			items.flatMap((i) => (i.output ? [{ name: i.file.name, data: i.output, type: i.output.type }] : [])),
 		);
 	}
 
@@ -198,55 +212,89 @@ import Toggle from '~/components/ui/Toggle.astro';
 		offerOutputs();
 	}
 
-	async function addFiles(files: File[]): Promise<void> {
-		clearError();
+	// One file at a time: a folder of photos would not fit in memory at once.
+	let queue: Promise<void> = Promise.resolve();
+	let waiting = 0;
+	function enqueue(batch: Item[]): void {
 		hideNext();
+		waiting += batch.length;
+		queue = queue.then(async () => {
+			for (const item of batch) {
+				if (items.includes(item)) {
+					await process(item);
+					await nextFrame();
+				}
+				waiting--;
+				renderSummary();
+			}
+			if (!waiting) offerOutputs();
+		});
+		renderSummary();
+	}
+
+	function addFiles(files: File[]): void {
+		clearError();
 		const tooBig = files.filter((f) => f.size > MAX_BYTES);
 		if (tooBig.length) showError(`Skipped ${tooBig.map((f) => f.name).join(', ')}: larger than 200 MB.`);
-		for (const file of files.filter((f) => f.size <= MAX_BYTES)) {
-			const el = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
-			const item: Item = { file, bytes: new Uint8Array(), el };
-			part(el, 'download').addEventListener('click', () => {
-				if (item.result) download(file.name, toBlob(item.result.bytes, MIME[item.result.format]));
-			});
-			part(el, 'remove').addEventListener('click', () => removeItem(item));
-			part(el, 'remove').setAttribute('aria-label', `Remove ${file.name}`);
-			list.append(el);
-			items.push(item);
-			try {
-				item.bytes = await readBytes(file);
-				process(item);
-			} catch {
-				item.error = `Could not read "${file.name}".`;
+		const batch = files
+			.filter((f) => f.size <= MAX_BYTES)
+			.map((file) => {
+				const el = template.content.firstElementChild!.cloneNode(true) as HTMLLIElement;
+				const item: Item = { file, el };
+				part(el, 'download').addEventListener('click', () => {
+					if (item.output) download(file.name, item.output);
+				});
+				part(el, 'remove').addEventListener('click', () => removeItem(item));
+				part(el, 'remove').setAttribute('aria-label', `Remove ${file.name}`);
+				// HEIC photos only show in Safari.
+				part(el, 'thumb').addEventListener('error', () => (part(el, 'thumb').hidden = true));
 				renderItem(item);
-			}
-			renderSummary();
-		}
-		offerOutputs();
+				return item;
+			});
+		list.append(...batch.map((item) => item.el));
+		items.push(...batch);
+		enqueue(batch);
 	}
 
 	persist('exif-strip', ['keep-orientation', 'keep-profile']);
-	onFiles('drop', (files) => void addFiles(files));
+	onFiles('drop', addFiles);
+	const folder = $<HTMLInputElement>('folder');
+	folder.webkitdirectory = true;
+	on('choose-folder', 'click', () => folder.click());
+	folder.addEventListener('change', () => {
+		const images = [...(folder.files ?? [])].filter((f) => /\.(jpe?g|png|webp|hei[cf]|avif)$/i.test(f.name));
+		folder.value = '';
+		if (images.length) addFiles(images);
+		else showError('That folder has no JPEG, HEIC, PNG, WebP or AVIF images.');
+	});
 	for (const id of ['keep-orientation', 'keep-profile']) {
 		on(id, 'change', () => {
-			for (const item of items) if (item.bytes.length) process(item);
-			renderSummary();
-			offerOutputs();
+			enqueue([...items]);
 		});
 	}
 	on('clear-all', 'click', () => {
 		for (const item of [...items]) removeItem(item);
 		clearError();
 	});
-	on('download-all', 'click', () => {
-		const ok = items.filter((i) => i.result);
+	on('download-all', 'click', async () => {
+		const ok = items.filter((i) => i.output);
 		if (ok.length === 1) {
-			const { file, result } = ok[0]!;
-			download(file.name, toBlob(result!.bytes, MIME[result!.format]));
+			download(ok[0]!.file.name, ok[0]!.output!);
 			return;
 		}
-		const names = uniqueNames(ok.map((i) => i.file.name));
-		const zip = createZip(ok.map((i, n) => ({ name: names[n]!, data: i.result!.bytes })));
-		download('cleaned-images.zip', toBlob(zip, 'application/zip'));
+		const button = $<HTMLButtonElement>('download-all');
+		button.disabled = true;
+		try {
+			const names = uniqueNames(ok.map((i) => i.file.name));
+			const zip = await createZipBlob(
+				ok.map((i, n) => ({ name: names[n]!, data: i.output! })),
+				(share) => setVal('download-all-label', `Zipping… ${Math.round(share * 100)}%`),
+			);
+			download('cleaned-images.zip', zip);
+		} catch (err) {
+			showError(`Could not make the ZIP: ${(err as Error).message}`);
+		} finally {
+			renderSummary();
+		}
 	});
 </script>

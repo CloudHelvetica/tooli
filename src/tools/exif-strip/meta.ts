@@ -3,10 +3,20 @@ import { defineTool } from '~/lib/tool';
 export default defineTool({
 	title: 'EXIF & Metadata Remover',
 	description:
-		'Strip GPS location, camera details and other hidden metadata from JPEG, PNG and WebP images — without re-compressing them.',
+		'Strip GPS location, camera details and other hidden metadata from any number of JPEG, HEIC, PNG, WebP and AVIF photos — without re-compressing them.',
 	icon: 'map-pin-off',
 	category: 'images',
-	accepts: ['image/jpeg', 'image/png', 'image/webp'],
+	accepts: [
+		'image/jpeg',
+		'image/png',
+		'image/webp',
+		'image/heic',
+		'image/heif',
+		'image/avif',
+		'.heic',
+		'.heif',
+		'.avif',
+	],
 	multiple: true,
 	keywords: [
 		'exif',
@@ -25,5 +35,10 @@ export default defineTool({
 		'jpg',
 		'png',
 		'webp',
+		'heic',
+		'iphone',
+		'avif',
+		'bulk',
+		'batch',
 	],
 });

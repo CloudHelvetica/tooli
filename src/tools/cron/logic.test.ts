@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expandMacro, nextRuns, parseCron } from './logic';
+import { expandMacro, monthRuns, nextRuns, parseCron } from './logic';
 
 const iso = (dates: Date[]) => dates.map((d) => d.toISOString().slice(0, 16).replace('T', ' '));
 const utc = { utc: true };
@@ -73,5 +73,22 @@ describe('cron', () => {
 	it('works in local time too', () => {
 		const [next] = nextRuns('30 14 * * *', new Date(2026, 11, 5, 10, 0), 1);
 		expect(next).toEqual(new Date(2026, 11, 5, 14, 30));
+	});
+
+	it('lists the runs of every day in a month', () => {
+		const december = monthRuns('30 6,18 * * MON', 2026, 11, utc);
+		expect(december).toHaveLength(31);
+		expect(december[0]).toEqual({ day: 1, weekday: 2, runs: [] });
+		expect(december.filter((d) => d.runs.length).map((d) => d.day)).toEqual([7, 14, 21, 28]);
+		expect(iso(december[6]!.runs)).toEqual(['2026-12-07 06:30', '2026-12-07 18:30']);
+		expect(monthRuns('0 0 * 1 *', 2026, 1, utc).every((d) => d.runs.length === 0)).toBe(true);
+		expect(monthRuns('* * * * *', 2028, 1, utc)).toHaveLength(29);
+		expect(monthRuns('* * * * *', 2028, 1, utc)[0]!.runs).toHaveLength(1440);
+	});
+
+	it('agrees with the next runs across a month', () => {
+		const from = new Date('2026-12-31T23:59:00Z');
+		const month = monthRuns('15 */5 1-7 * FRI', 2027, 0, utc).flatMap((d) => d.runs);
+		expect(iso(month)).toEqual(iso(nextRuns('15 */5 1-7 * FRI', from, month.length, utc)));
 	});
 });

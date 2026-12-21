@@ -300,7 +300,9 @@ describe('file tools', () => {
 
 		expect(() => tooli.stripImageMetadata(photo)).toThrow(/already exists/);
 		expect(() => tooli.stripImageMetadata(photo, { outputPath: photo })).toThrow(/is the input file/);
-		expect(() => tooli.stripImageMetadata(tmp.write('notes.txt', 'hi'))).toThrow(/Not a JPEG, PNG or WebP/);
+		expect(() => tooli.stripImageMetadata(tmp.write('notes.txt', 'hi'))).toThrow(
+			/Not a JPEG, PNG, WebP, HEIC or AVIF/,
+		);
 	});
 
 	it('reads and cleans PDF metadata', async () => {
