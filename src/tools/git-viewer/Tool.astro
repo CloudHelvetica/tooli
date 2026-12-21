@@ -1,0 +1,539 @@
+---
+import Icon from '~/components/Icon.astro';
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Input from '~/components/ui/Input.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Select from '~/components/ui/Select.astro';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		accept=".zip,.tar,.tgz,.gz,application/zip,application/x-tar"
+		label="Choose a .zip or .tar"
+		hint="of a project that has its .git folder inside"
+		samples={['sample-repo.tar']}
+	>
+		<div class="flex flex-col items-center gap-2">
+			<button id="pick-folder" type="button" class="btn">
+				<Icon name="folder-git-2" class="size-4" /> Choose a repository folder
+			</button>
+			<p class="text-xs text-muted">
+				Pick the project folder (the one that contains <code class="mono">.git</code>). It is read in place;
+				nothing is uploaded or changed.
+			</p>
+		</div>
+		<input id="folder-input" type="file" class="sr-only" tabindex="-1" aria-hidden="true" {...{ webkitdirectory: true }} />
+	</FileDrop>
+	<p id="status" class="text-sm text-muted" role="status" hidden></p>
+	<Notice />
+
+	<section id="repo" class="tool-stack" hidden>
+		<div>
+			<p id="name" class="font-semibold break-all"></p>
+			<p id="stats" class="text-sm text-muted"></p>
+		</div>
+		<div class="tool-row">
+			<Select id="ref" label="Branch or tag" options={[]} class="min-w-48" />
+			<Input
+				id="search"
+				label="Find commits"
+				placeholder="Words from the message, an author, or a commit id"
+				class="min-w-48 flex-1"
+			/>
+		</div>
+
+		<div class="grid items-start gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
+			<div class="card flex flex-col overflow-hidden">
+				<p id="log-note" class="border-b border-line bg-surface-2 px-3 py-2 text-xs text-muted"></p>
+				<ol id="log" class="max-h-[40rem] overflow-auto text-sm"></ol>
+				<button id="more" type="button" class="btn btn-ghost btn-sm m-2" hidden>Load more</button>
+			</div>
+
+			<div id="detail" class="card flex min-w-0 flex-col gap-4 p-4" hidden>
+				<div class="flex flex-col gap-2">
+					<h2 id="subject" class="font-semibold break-words"></h2>
+					<div id="chips" class="flex flex-wrap gap-1.5"></div>
+					<dl id="meta" class="kv"></dl>
+					<pre id="body" class="text-sm break-words whitespace-pre-wrap text-muted"></pre>
+				</div>
+
+				<div class="flex gap-2" role="tablist">
+					<button id="tab-changes" type="button" role="tab" class="btn btn-sm" aria-selected="true">
+						<Icon name="file-diff" class="size-3.5" /> Changes
+					</button>
+					<button id="tab-files" type="button" role="tab" class="btn btn-sm btn-ghost" aria-selected="false">
+						<Icon name="folder-tree" class="size-3.5" /> All files at this commit
+					</button>
+				</div>
+
+				<div id="changes-panel" class="flex flex-col gap-2">
+					<p id="changes-note" class="text-sm text-muted"></p>
+					<ul id="changes" class="flex flex-col text-sm"></ul>
+				</div>
+
+				<div id="files-panel" class="flex flex-col gap-2" hidden>
+					<nav id="crumbs" class="mono flex flex-wrap items-center gap-1 text-sm" aria-label="Folder"></nav>
+					<ul id="files" class="flex flex-col text-sm"></ul>
+					<div id="file-view" class="flex flex-col gap-2" hidden>
+						<div class="flex items-center justify-between gap-2">
+							<p id="file-info" class="text-sm text-muted"></p>
+							<Button id="file-download" size="sm" icon="download">
+								Download
+							</Button>
+						</div>
+						<pre id="file-text" class="output max-h-[36rem] overflow-auto"></pre>
+					</div>
+				</div>
+			</div>
+		</div>
+	</section>
+</div>
+
+<script>
+	import { $, clearError, copyText, debounce, download, h, on, setVal, showError, val } from '~/lib/dom';
+	import { formatBytes } from '~/lib/file-utils';
+	import { onFiles } from '~/lib/files';
+	import { fromArchive, fromDirectory, fromFileList, type OpenedRepo } from './files';
+	import { changeSummary, formatWhen, isBinary, shortMessage, unifiedDiff } from './logic';
+	import { isTree, Repo, type Commit, type FileChange, type TreeEntry } from './repo';
+
+	const PAGE = 100;
+	const SEARCH_LIMIT = 20000;
+	const DIFF_LIMIT = 1024 * 1024;
+	const TEXT_LIMIT = 512 * 1024;
+
+	let repo: Repo | undefined;
+	let commits: Commit[] = [];
+	let history: AsyncGenerator<Commit> | undefined;
+	let exhausted = false;
+	let loadId = 0;
+	let logId = 0;
+	let current: Commit | undefined;
+	let folder = '';
+	let viewed: { name: string; data: Uint8Array } | undefined;
+	let decorations = new Map<string, string[]>();
+
+	const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+	const status = (text: string) => {
+		$('status').hidden = !text;
+		setVal('status', text);
+	};
+	const short = (oid: string) => oid.slice(0, 8);
+
+	async function openRepo(opening: Promise<OpenedRepo> | OpenedRepo): Promise<void> {
+		const id = ++loadId;
+		clearError();
+		status('Opening the repository…');
+		$('repo').hidden = true;
+		try {
+			const opened = await opening;
+			const next = await Repo.open(opened.files);
+			if (id !== loadId) return;
+			repo = next;
+			status('');
+			decorations = new Map();
+			for (const ref of repo.refs) {
+				if (!decorations.has(ref.oid)) decorations.set(ref.oid, []);
+				decorations.get(ref.oid)!.push(ref.short);
+			}
+			const branches = repo.refs.filter((r) => r.kind === 'branch').length;
+			const tags = repo.refs.filter((r) => r.kind === 'tag').length;
+			setVal('name', opened.name);
+			setVal(
+				'stats',
+				[
+					repo.headRef ? `on ${repo.headRef.replace('refs/heads/', '')}` : repo.head ? 'detached HEAD' : '',
+					`${branches} ${branches === 1 ? 'branch' : 'branches'}`,
+					`${tags} ${tags === 1 ? 'tag' : 'tags'}`,
+					repo.packCount ? `${repo.packedObjects.toLocaleString()} packed objects` : '',
+				]
+					.filter(Boolean)
+					.join(' · '),
+			);
+			const select = $<HTMLSelectElement>('ref');
+			const groups: [string, string][] = [
+				['branch', 'Branches'],
+				['remote', 'Remote branches'],
+				['tag', 'Tags'],
+				['other', 'Other'],
+			];
+			select.replaceChildren(
+				...(repo.head && !repo.headRef ? [h('option', { value: repo.head }, `HEAD (${short(repo.head)})`)] : []),
+				...groups.flatMap(([kind, label]) => {
+					const refs = repo!.refs.filter((r) => r.kind === kind);
+					if (!refs.length) return [];
+					const group = h('optgroup', { label });
+					group.append(...refs.map((r) => h('option', { value: r.name }, r.short)));
+					return [group];
+				}),
+			);
+			if (repo.headRef && repo.refs.some((r) => r.name === repo!.headRef)) select.value = repo.headRef;
+			$('repo').hidden = false;
+			$('detail').hidden = true;
+			setVal('search', '');
+			if (!select.options.length) {
+				$('log').replaceChildren();
+				setVal('log-note', 'This repository has no commits yet.');
+				return;
+			}
+			await startLog();
+		} catch (err) {
+			if (id !== loadId) return;
+			status('');
+			showError(message(err));
+		}
+	}
+
+	// ---- History ---------------------------------------------------------------------------------
+
+	function startOid(): string | undefined {
+		const value = val('ref');
+		return repo?.refs.find((r) => r.name === value)?.oid ?? (/^[0-9a-f]{40}$/.test(value) ? value : undefined);
+	}
+
+	async function startLog(): Promise<void> {
+		const start = startOid();
+		if (!repo || !start) return;
+		const id = ++logId;
+		commits = [];
+		exhausted = false;
+		history = repo.log(start);
+		await loadMore(id);
+		if (id === logId && commits[0]) void show(commits[0]);
+	}
+
+	async function loadMore(id = logId, count = PAGE): Promise<void> {
+		if (!history || exhausted) return;
+		for (let i = 0; i < count; i++) {
+			const next = await history.next();
+			if (id !== logId) return;
+			if (next.done) {
+				exhausted = true;
+				break;
+			}
+			commits.push(next.value);
+		}
+		renderLog();
+	}
+
+	function matching(): Commit[] {
+		const query = val('search').trim().toLowerCase();
+		if (!query) return commits;
+		return commits.filter(
+			(c) =>
+				c.oid.startsWith(query) ||
+				c.message.toLowerCase().includes(query) ||
+				c.author.name.toLowerCase().includes(query) ||
+				c.author.email.toLowerCase().includes(query),
+		);
+	}
+
+	function renderLog(): void {
+		const shown = matching();
+		const query = val('search').trim();
+		$('log').replaceChildren(
+			...shown.slice(0, 2000).map((c) => {
+				const refs = decorations.get(c.oid) ?? [];
+				return h(
+					'li',
+					null,
+					h(
+						'button',
+						{
+							type: 'button',
+							class: `flex w-full flex-col gap-0.5 border-b border-line px-3 py-2 text-left hover:bg-surface-2 ${c === current ? 'bg-accent-soft' : ''}`,
+							'data-oid': c.oid,
+						},
+						h('span', 'line-clamp-2 break-words', shortMessage(c.message)),
+						refs.length ? h('span', 'flex flex-wrap gap-1', ...refs.map((r) => h('span', 'chip text-accent', r))) : null,
+						h(
+							'span',
+							'flex justify-between gap-2 text-xs text-muted',
+							h('span', 'truncate', c.author.name),
+							h('span', 'mono shrink-0', `${formatWhen(c.author).slice(0, 10)} · ${short(c.oid)}`),
+						),
+					),
+				);
+			}),
+		);
+		setVal(
+			'log-note',
+			query
+				? `${shown.length.toLocaleString()} of ${commits.length.toLocaleString()} loaded commits match${exhausted ? '' : ' so far'}`
+				: `${commits.length.toLocaleString()} commits${exhausted ? '' : ' loaded, newest first'}`,
+		);
+		$('more').hidden = exhausted;
+	}
+
+	/** Keep reading history until the search has enough matches to fill the list. */
+	async function search(): Promise<void> {
+		const id = logId;
+		renderLog();
+		const query = val('search').trim();
+		if (!query) return;
+		while (!exhausted && id === logId && val('search').trim() === query) {
+			if (matching().length >= 50 || commits.length >= SEARCH_LIMIT) break;
+			await loadMore(id, 500);
+		}
+		// A commit id that isn't on this branch can still be opened directly.
+		if (repo && !matching().length && /^[0-9a-f]{6,40}$/i.test(query)) {
+			const oid = await repo.resolve(query);
+			if (oid && val('search').trim() === query) void show(await repo.commit(oid));
+		}
+	}
+
+	// ---- One commit ------------------------------------------------------------------------------
+
+	async function show(commit: Commit): Promise<void> {
+		if (!repo) return;
+		current = commit;
+		renderLog();
+		$('detail').hidden = false;
+		setVal('subject', shortMessage(commit.message));
+		const body = commit.message.trim().split('\n').slice(1).join('\n').trim();
+		setVal('body', body);
+		$('body').hidden = !body;
+		$('chips').replaceChildren(
+			...(decorations.get(commit.oid) ?? []).map((r) => h('span', 'chip text-accent', r)),
+			...(commit.signed ? [h('span', 'chip', 'Signed (not verified)')] : []),
+			...(commit.parents.length > 1 ? [h('span', 'chip', 'Merge')] : []),
+		);
+		const id = h('button', { type: 'button', class: 'mono text-left underline decoration-dotted underline-offset-4', title: 'Copy the commit id' }, commit.oid);
+		id.addEventListener('click', () => void copyText(commit.oid));
+		const parents = commit.parents.map((p) => {
+			const link = h('button', { type: 'button', class: 'mono mr-2 text-accent underline underline-offset-4' }, short(p));
+			link.addEventListener('click', () => void repo!.commit(p).then(show, (err) => showError(message(err))));
+			return link;
+		});
+		const person = (p: Commit['author']) => `${p.name}${p.email ? ` <${p.email}>` : ''} · ${formatWhen(p)}`;
+		const sameCommitter = commit.committer.name === commit.author.name && commit.committer.time === commit.author.time;
+		$('meta').replaceChildren(
+			h('dt', null, 'Commit'),
+			h('dd', null, id),
+			h('dt', null, 'Author'),
+			h('dd', null, person(commit.author)),
+			...(sameCommitter ? [] : [h('dt', null, 'Committed by'), h('dd', null, person(commit.committer))]),
+			h('dt', null, commit.parents.length === 1 ? 'Parent' : 'Parents'),
+			h('dd', null, ...(parents.length ? parents : ['None: the first commit'])),
+		);
+		folder = '';
+		$('file-view').hidden = true;
+		void renderChanges(commit);
+		if (!$('files-panel').hidden) void renderFiles();
+	}
+
+	async function renderChanges(commit: Commit): Promise<void> {
+		if (!repo) return;
+		const list = $('changes');
+		list.replaceChildren();
+		setVal('changes-note', 'Comparing…');
+		try {
+			let before: string | undefined;
+			let missing = false;
+			if (commit.parents[0]) {
+				try {
+					before = (await repo.commit(commit.parents[0])).tree;
+				} catch {
+					missing = true;
+				}
+			}
+			if (missing) {
+				if (current === commit) setVal('changes-note', 'The commit before this one isn’t in this copy of the repository (a shallow clone), so there is nothing to compare with. Its files are under “All files at this commit”.');
+				return;
+			}
+			const changes = await repo.diffTrees(before, commit.tree);
+			if (current !== commit) return;
+			setVal(
+				'changes-note',
+				`${changeSummary(changes)}${commit.parents.length > 1 ? `, compared with its first parent (${short(commit.parents[0]!)})` : ''}. Click a file to see what changed.`,
+			);
+			list.replaceChildren(...changes.map((change) => changeRow(change)));
+		} catch (err) {
+			if (current === commit) setVal('changes-note', message(err));
+		}
+	}
+
+	function changeRow(change: FileChange): HTMLElement {
+		const colour = { added: 'text-success', deleted: 'text-danger', modified: '' }[change.status];
+		const label = { added: 'added', deleted: 'deleted', modified: 'changed' }[change.status];
+		const body = h('div', { class: 'overflow-x-auto pb-2', hidden: true });
+		const button = h(
+			'button',
+			{ type: 'button', class: 'flex w-full items-baseline gap-2 py-1.5 text-left hover:bg-surface-2', 'aria-expanded': 'false' },
+			h('span', `chip w-16 shrink-0 justify-center ${colour}`, label),
+			h('span', 'mono break-all', change.path),
+			change.special ? h('span', 'chip shrink-0', change.special) : null,
+		);
+		button.addEventListener('click', () => {
+			const opening = body.hidden;
+			body.hidden = !opening;
+			button.setAttribute('aria-expanded', String(opening));
+			if (opening && !body.childElementCount) void renderDiff(change, body);
+		});
+		return h('li', 'border-b border-line', button, body);
+	}
+
+	async function renderDiff(change: FileChange, target: HTMLElement): Promise<void> {
+		if (!repo) return;
+		const note = (text: string) => target.replaceChildren(h('p', 'py-1 text-sm text-muted', text));
+		note('Comparing…');
+		try {
+			if (change.special === 'submodule') {
+				return note(`Submodule pointer: ${change.before ? short(change.before) : 'none'} → ${change.after ? short(change.after) : 'none'}`);
+			}
+			const [before, after] = await Promise.all([
+				change.before ? repo.blob(change.before) : new Uint8Array(),
+				change.after ? repo.blob(change.after) : new Uint8Array(),
+			]);
+			const sizes = `${formatBytes(before.length)} → ${formatBytes(after.length)}`;
+			if (isBinary(before) || isBinary(after)) return note(`Not text, so there are no lines to compare (${sizes}).`);
+			if (before.length > DIFF_LIMIT || after.length > DIFF_LIMIT) return note(`Too large to compare line by line (${sizes}).`);
+			const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+			const diff = unifiedDiff(decode(before), decode(after));
+			if (!diff.lines.length) return note('Only the file’s mode changed (for example, it was made executable).');
+			const styles = { added: 'bg-success-soft', removed: 'bg-danger-soft', hunk: 'bg-surface-2 text-muted', context: '' };
+			const marks = { added: '+', removed: '−', hunk: ' ', context: ' ' };
+			const table = h('table', 'mono w-full border-collapse text-xs');
+			for (const line of diff.lines.slice(0, 5000)) {
+				table.append(
+					h(
+						'tr',
+						styles[line.kind],
+						h('td', 'w-10 px-1 text-right align-top text-muted select-none', line.before ? String(line.before) : ''),
+						h('td', 'w-10 px-1 text-right align-top text-muted select-none', line.after ? String(line.after) : ''),
+						h('td', 'w-4 text-center align-top select-none', marks[line.kind]),
+						h('td', 'pr-2 whitespace-pre-wrap break-all', line.text || ' '),
+					),
+				);
+			}
+			target.replaceChildren(
+				h('p', 'py-1 text-xs text-muted', `${diff.added} added, ${diff.removed} removed${diff.lines.length > 5000 ? ' (showing the first 5,000 lines)' : ''}`),
+				table,
+			);
+		} catch (err) {
+			note(message(err));
+		}
+	}
+
+	// ---- Files at a commit -----------------------------------------------------------------------
+
+	async function renderFiles(): Promise<void> {
+		if (!repo || !current) return;
+		const commit = current;
+		const at = folder;
+		try {
+			const entry = await repo.entryAt(commit.tree, at);
+			if (!entry || current !== commit || folder !== at) return;
+			const parts = at.split('/').filter(Boolean);
+			const crumb = (label: string, path: string) => {
+				const link = h('button', { type: 'button', class: 'text-accent underline underline-offset-4' }, label);
+				link.addEventListener('click', () => {
+					folder = path;
+					$('file-view').hidden = true;
+					void renderFiles();
+				});
+				return link;
+			};
+			$('crumbs').replaceChildren(
+				crumb('/', ''),
+				...parts.flatMap((part, i) => [crumb(part, parts.slice(0, i + 1).join('/')), h('span', 'text-muted', '/')]).slice(0, -1),
+			);
+			if (!isTree(entry)) return void viewFile(entry, at);
+			$('file-view').hidden = true;
+			const entries = (await repo.tree(entry.oid)).sort(
+				(a, b) => Number(isTree(b)) - Number(isTree(a)) || a.name.localeCompare(b.name),
+			);
+			$('files').hidden = false;
+			$('files').replaceChildren(
+				...entries.map((e: TreeEntry) => {
+					const kind = isTree(e) ? 'folder' : e.mode === '160000' ? 'submodule' : e.mode === '120000' ? 'link' : e.mode === '100755' ? 'program' : '';
+					const row = h(
+						'button',
+						{ type: 'button', class: 'flex w-full items-baseline gap-2 border-b border-line py-1.5 text-left hover:bg-surface-2' },
+						h('span', `mono break-all ${isTree(e) ? 'font-semibold' : ''}`, isTree(e) ? `${e.name}/` : e.name),
+						kind && kind !== 'folder' ? h('span', 'chip shrink-0', kind) : null,
+					);
+					row.addEventListener('click', () => {
+						if (e.mode === '160000') return showError(`“${e.name}” is a submodule: another repository, pinned at ${short(e.oid)}. Its files aren’t stored here.`);
+						folder = at ? `${at}/${e.name}` : e.name;
+						void renderFiles();
+					});
+					return h('li', null, row);
+				}),
+			);
+		} catch (err) {
+			showError(message(err));
+		}
+	}
+
+	async function viewFile(entry: TreeEntry, path: string): Promise<void> {
+		if (!repo) return;
+		const data = await repo.blob(entry.oid);
+		if (folder !== path) return;
+		viewed = { name: entry.name, data };
+		$('files').hidden = true;
+		$('file-view').hidden = false;
+		const text = $('file-text');
+		const binary = isBinary(data);
+		text.hidden = binary;
+		text.textContent = binary ? '' : new TextDecoder().decode(data.subarray(0, TEXT_LIMIT));
+		setVal(
+			'file-info',
+			`${formatBytes(data.length)}${binary ? ' · not text, so it isn’t shown' : data.length > TEXT_LIMIT ? ` · showing the first ${formatBytes(TEXT_LIMIT)}` : ''}${entry.mode === '120000' ? ' · a link to the path shown' : ''}`,
+		);
+	}
+
+	function tab(files: boolean): void {
+		$('files-panel').hidden = !files;
+		$('changes-panel').hidden = files;
+		$('tab-files').classList.toggle('btn-ghost', !files);
+		$('tab-changes').classList.toggle('btn-ghost', files);
+		$('tab-files').setAttribute('aria-selected', String(files));
+		$('tab-changes').setAttribute('aria-selected', String(!files));
+		if (files) void renderFiles();
+	}
+
+	// ---- Events ----------------------------------------------------------------------------------
+
+	onFiles('drop', (files) => {
+		if (files[0]) void openRepo(fromArchive(files[0]));
+	});
+	on('pick-folder', 'click', async () => {
+		const picker = (window as unknown as { showDirectoryPicker?: (options?: object) => Promise<FileSystemDirectoryHandle> })
+			.showDirectoryPicker;
+		if (!picker) return $<HTMLInputElement>('folder-input').click();
+		try {
+			const handle = await picker({ mode: 'read' });
+			void openRepo(fromDirectory(handle));
+		} catch (err) {
+			if ((err as Error).name !== 'AbortError') showError(message(err));
+		}
+	});
+	on('folder-input', 'change', () => {
+		const input = $<HTMLInputElement>('folder-input');
+		const files = [...(input.files ?? [])];
+		input.value = '';
+		if (!files.length) return;
+		void openRepo(
+			(async () => fromFileList(files))(),
+		);
+	});
+	on('ref', 'change', () => {
+		setVal('search', '');
+		void startLog();
+	});
+	on('search', 'input', debounce(() => void search(), 200));
+	on('more', 'click', () => void loadMore());
+	$('log').addEventListener('click', (event) => {
+		const button = (event.target as HTMLElement).closest<HTMLElement>('[data-oid]');
+		const commit = button && commits.find((c) => c.oid === button.dataset.oid);
+		if (commit) void show(commit);
+	});
+	on('tab-changes', 'click', () => tab(false));
+	on('tab-files', 'click', () => tab(true));
+	on('file-download', 'click', () => {
+		if (viewed) download(viewed.name, new Blob([viewed.data as Uint8Array<ArrayBuffer>]));
+	});
+</script>
