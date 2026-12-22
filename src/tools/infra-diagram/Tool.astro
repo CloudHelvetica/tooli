@@ -1,0 +1,249 @@
+---
+import Button from '~/components/ui/Button.astro';
+import FileDrop from '~/components/ui/FileDrop.astro';
+import Notice from '~/components/ui/Notice.astro';
+import Panel from '~/components/ui/Panel.astro';
+import Select from '~/components/ui/Select.astro';
+import TextArea from '~/components/ui/TextArea.astro';
+import { EXAMPLES } from './logic';
+---
+
+<div class="tool-stack">
+	<FileDrop
+		id="drop"
+		multiple
+		accept=".yaml,.yml,application/yaml,text/yaml"
+		label="Choose YAML files"
+		hint="a compose file, Kubernetes manifests or workflows. Or drop them anywhere on this page"
+	/>
+	<div class="tool-row items-end">
+		<Select
+			id="example"
+			label="Or start from an example"
+			options={[
+				{ value: '', label: 'Choose…' },
+				...Object.entries(EXAMPLES).map(([value, example]) => ({ value, label: example.label })),
+			]}
+		/>
+	</div>
+	<TextArea
+		id="source"
+		label="YAML"
+		rows={12}
+		paste
+		clear
+		placeholder={'services:\n  web:\n    image: nginx:1.27\n    ports:\n      - "8080:80"'}
+	/>
+	<Notice />
+
+	<section id="result" class="tool-stack" hidden>
+		<div>
+			<p id="kind" class="font-semibold"></p>
+			<p id="summary" class="text-sm text-muted"></p>
+		</div>
+		<div
+			id="stage"
+			class="relative grid max-h-[80vh] min-h-48 place-items-center-safe overflow-auto rounded-[0.875rem] border border-line p-4"
+		>
+			<img id="preview" alt="" class="h-auto max-w-full" hidden />
+			<p id="placeholder" class="text-sm text-muted"></p>
+		</div>
+		<div class="tool-row">
+			<Button id="download-svg" icon="download" disabled>
+				Download SVG
+			</Button>
+			<Button id="copy-mermaid" icon="copy">
+				Copy as Mermaid
+			</Button>
+			<p class="text-xs text-muted">
+				Solid arrows are traffic or run order; dashed arrows are things a part uses, such as storage and
+				settings.
+			</p>
+		</div>
+
+		<Panel title="Review">
+			<Button slot="actions" id="copy-report" size="sm" variant="ghost" icon="clipboard-copy">
+				Copy report
+			</Button>
+			<p id="review-summary" class="font-medium" role="status"></p>
+			<ul id="findings" class="flex flex-col gap-2.5 text-sm"></ul>
+			<p class="text-xs text-muted">
+				These are checks for common mistakes, not a full security audit. Nothing here leaves your device.
+			</p>
+		</Panel>
+	</section>
+</div>
+
+<style is:global>
+	.infra-level {
+		flex-shrink: 0;
+		min-width: 4.5rem;
+		padding: 0.1rem 0.5rem;
+		border-radius: 999px;
+		font-size: 0.75rem;
+		font-weight: 600;
+		text-align: center;
+		color: #fff;
+	}
+	.infra-level[data-level='problem'] {
+		background: #b91c1c;
+	}
+	.infra-level[data-level='warning'] {
+		background: #a16207;
+	}
+	.infra-level[data-level='note'] {
+		background: #475569;
+	}
+</style>
+
+<script>
+	import mermaidUrl from 'mermaid/dist/mermaid.min.js?url';
+	import { $, clearError, copyText, debounce, download, h, on, setVal, showError, val } from '~/lib/dom';
+	import { onFiles } from '~/lib/files';
+	import {
+		BACKGROUNDS,
+		isDarkTheme,
+		MAX_TEXT,
+		mermaidConfig,
+		resolveTheme,
+		standaloneSvg,
+	} from '../diagram/logic';
+	import { MermaidSandbox } from '../diagram/sandbox';
+	import {
+		analyze,
+		EXAMPLES,
+		findingsReport,
+		findingsSummary,
+		LEVEL_TEXT,
+		toMermaid,
+		type Analysis,
+		type Kind,
+		type Source,
+	} from './logic';
+
+	/** Several files share the text box, each under a line like this. */
+	const FILE_LINE = /^# file: (.+)$/gm;
+
+	const preview = $<HTMLImageElement>('preview');
+	let sandbox: MermaidSandbox | undefined;
+	let analysis: Analysis | undefined;
+	let mermaid = '';
+	let svg: { text: string; url: string } | undefined;
+	/** Counts analyses, so a slow drawing of older text is dropped. */
+	let run = 0;
+
+	function sources(text: string): Source[] {
+		const marks = [...text.matchAll(FILE_LINE)];
+		if (!marks.length) return [{ name: 'Workflow', text }];
+		return marks.map((mark, index) => ({
+			name: mark[1]!.trim(),
+			text: text.slice(mark.index + mark[0].length, marks[index + 1]?.index ?? text.length),
+		}));
+	}
+
+	function placeholder(text: string): void {
+		preview.hidden = true;
+		$('placeholder').textContent = text;
+		$('placeholder').hidden = false;
+		$<HTMLButtonElement>('download-svg').disabled = true;
+	}
+
+	async function draw(mine: number): Promise<void> {
+		if (!analysis!.graph.nodes.length) return placeholder('Nothing to draw.');
+		if (mermaid.length > MAX_TEXT || analysis!.graph.edges.length > 450) {
+			return placeholder(
+				'There is too much here to draw as one diagram. The review below still covers everything; open fewer files at a time to see a diagram.',
+			);
+		}
+		// Mermaid is large, so it is only fetched once there is something to draw.
+		if (!sandbox) {
+			placeholder('Loading the diagram renderer…');
+			sandbox = new MermaidSandbox(mermaidUrl);
+		} else if (preview.hidden) placeholder('Drawing…');
+		const theme = resolveTheme('auto', document.documentElement.classList.contains('dark'));
+		let result;
+		try {
+			// Give edge labels a solid backing, so the arrow doesn't run through the words.
+			const backing = isDarkTheme(theme) ? BACKGROUNDS.dark.color : BACKGROUNDS.white.color;
+			result = await sandbox.render(mermaid, {
+				...mermaidConfig(theme),
+				themeCSS: `.edgeLabel rect, .edgeLabel .background, .labelBkg { fill: ${backing}; opacity: 1; }`,
+			});
+		} catch (error) {
+			if (mine === run) placeholder((error as Error).message);
+			return;
+		}
+		if (mine !== run) return;
+		if (result.error)
+			return placeholder('The diagram couldn’t be drawn. The review below is still complete.');
+		const text = standaloneSvg(result.svg);
+		if (svg) URL.revokeObjectURL(svg.url);
+		svg = { text, url: URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' })) };
+		$('stage').style.background =
+			(isDarkTheme(theme) ? BACKGROUNDS.dark.color : BACKGROUNDS.white.color) ?? '';
+		preview.src = svg.url;
+		preview.alt = `Diagram of ${analysis!.summary}`;
+		preview.hidden = false;
+		$('placeholder').hidden = true;
+		$<HTMLButtonElement>('download-svg').disabled = false;
+	}
+
+	function update(): void {
+		const text = val('source');
+		const mine = ++run;
+		clearError();
+		if (!text.trim()) {
+			$('result').hidden = true;
+			return;
+		}
+		try {
+			analysis = analyze(sources(text));
+		} catch (error) {
+			$('result').hidden = true;
+			showError((error as Error).message);
+			return;
+		}
+		mermaid = toMermaid(analysis.graph);
+		$('kind').textContent = analysis.kindName;
+		$('summary').textContent = analysis.summary;
+		$('review-summary').textContent = findingsSummary(analysis.findings);
+		$('findings').replaceChildren(
+			...analysis.findings.map((finding) =>
+				h(
+					'li',
+					'flex items-start gap-3',
+					h('span', { class: 'infra-level', 'data-level': finding.level }, LEVEL_TEXT[finding.level]),
+					h('p', 'min-w-0', h('span', 'mono font-semibold break-all', finding.where), h('br'), finding.text),
+				),
+			),
+		);
+		$('result').hidden = false;
+		void draw(mine);
+	}
+
+	onFiles('drop', async (files) => {
+		const texts = await Promise.all(files.map((file) => file.text()));
+		setVal(
+			'source',
+			files.length === 1
+				? texts[0]!
+				: files.map((file, index) => `# file: ${file.name}\n${texts[index]!.trimEnd()}\n`).join('---\n'),
+		);
+		$<HTMLSelectElement>('example').value = '';
+		update();
+	});
+	on('example', 'change', () => {
+		const example = EXAMPLES[val('example') as Kind];
+		if (!example) return;
+		setVal('source', example.text);
+		update();
+	});
+	on('source', 'input', debounce(update, 400));
+	on(
+		'download-svg',
+		'click',
+		() => svg && download(`${analysis!.kind}-diagram.svg`, svg.text, 'image/svg+xml'),
+	);
+	on('copy-mermaid', 'click', () => void copyText(mermaid, 'Mermaid copied'));
+	on('copy-report', 'click', () => analysis && void copyText(findingsReport(analysis), 'Report copied'));
+</script>

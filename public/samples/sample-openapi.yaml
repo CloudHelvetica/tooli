@@ -1,0 +1,267 @@
+openapi: 3.1.0
+info:
+  title: Harbour Books API
+  version: 1.4.0
+  description: |
+    A small bookshop API: browse the catalogue, manage your basket and place orders.
+    Every request needs an API key except reading the catalogue.
+servers:
+  - url: https://api.harbourbooks.example/v1
+    description: Production
+  - url: https://{region}.sandbox.harbourbooks.example/v1
+    description: Sandbox
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+tags:
+  - name: Catalogue
+    description: Books and authors. Open to everyone.
+  - name: Orders
+    description: Baskets and orders. Needs an API key.
+security:
+  - apiKey: []
+paths:
+  /books:
+    get:
+      tags: [Catalogue]
+      summary: List books
+      operationId: listBooks
+      security: []
+      parameters:
+        - name: q
+          in: query
+          description: Words to look for in the title or author.
+          schema: { type: string }
+          example: lighthouse
+        - name: genre
+          in: query
+          schema: { $ref: '#/components/schemas/Genre' }
+        - $ref: '#/components/parameters/limit'
+        - name: cursor
+          in: query
+          description: The `next` value from the previous page.
+          schema: { type: string }
+      responses:
+        '200':
+          description: A page of books.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Book' }
+                  next:
+                    type: [string, 'null']
+                    description: Pass as `cursor` to get the next page.
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      tags: [Catalogue]
+      summary: Add a book
+      operationId: addBook
+      security:
+        - staffLogin: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewBook' }
+      responses:
+        '201':
+          description: The book was added.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Book' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /books/{bookId}:
+    parameters:
+      - $ref: '#/components/parameters/bookId'
+    get:
+      tags: [Catalogue]
+      summary: Get one book
+      operationId: getBook
+      security: []
+      responses:
+        '200':
+          description: The book.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Book' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Catalogue]
+      summary: Remove a book
+      operationId: removeBook
+      deprecated: true
+      description: 'Use `PATCH` with `"available": false` instead, so past orders keep their links.'
+      security:
+        - staffLogin: []
+      responses:
+        '204': { description: Removed. }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /books/{bookId}/cover:
+    put:
+      tags: [Catalogue]
+      summary: Upload a cover image
+      operationId: uploadCover
+      security:
+        - staffLogin: []
+      parameters:
+        - $ref: '#/components/parameters/bookId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: { type: string, format: binary }
+                caption: { type: string, example: Front cover }
+      responses:
+        '204': { description: Saved. }
+  /orders:
+    post:
+      tags: [Orders]
+      summary: Place an order
+      operationId: placeOrder
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: A value of your own, so a retried request doesn't order twice.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewOrder' }
+      responses:
+        '201':
+          description: The order was placed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /orders/{orderId}:
+    get:
+      tags: [Orders]
+      summary: Get an order
+      operationId: getOrder
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema: { type: string, example: ord_8Qk2 }
+      responses:
+        '200':
+          description: The order.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    staffLogin:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    bookId:
+      name: bookId
+      in: path
+      required: true
+      schema: { type: string, example: bk_3fZ9 }
+    limit:
+      name: limit
+      in: query
+      description: How many to return.
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+  responses:
+    NotFound:
+      description: Nothing with that id.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example: { code: not_found, message: No book with id bk_0000. }
+    Invalid:
+      description: The request body didn't pass validation.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: The key or token is missing or wrong.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    TooManyRequests:
+      description: Slow down. Try again after the number of seconds in `Retry-After`.
+  schemas:
+    Genre:
+      type: string
+      enum: [fiction, crime, travel, cooking, children]
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: { type: integer, description: 'In the smallest unit (pence, cents).', example: 1299 }
+        currency: { type: string, minLength: 3, maxLength: 3, example: GBP }
+    NewBook:
+      type: object
+      required: [title, author, price]
+      properties:
+        title: { type: string, example: The Lighthouse Keeper's Year }
+        author: { type: string, example: M. Okafor }
+        genre: { $ref: '#/components/schemas/Genre' }
+        price: { $ref: '#/components/schemas/Money' }
+        published: { type: string, format: date }
+    Book:
+      allOf:
+        - $ref: '#/components/schemas/NewBook'
+        - type: object
+          required: [id, available]
+          properties:
+            id: { type: string, readOnly: true, example: bk_3fZ9 }
+            available: { type: boolean }
+            related:
+              type: array
+              description: Books readers also bought.
+              items: { $ref: '#/components/schemas/Book' }
+    NewOrder:
+      type: object
+      required: [lines, email]
+      properties:
+        email: { type: string, format: email }
+        lines:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [bookId]
+            properties:
+              bookId: { type: string, example: bk_3fZ9 }
+              quantity: { type: integer, minimum: 1, default: 1 }
+        giftNote: { type: [string, 'null'], maxLength: 280 }
+    Order:
+      type: object
+      required: [id, status, total]
+      properties:
+        id: { type: string, example: ord_8Qk2 }
+        status: { type: string, enum: [pending, paid, shipped, cancelled] }
+        total: { $ref: '#/components/schemas/Money' }
+        placedAt: { type: string, format: date-time }
+    Problem:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, example: invalid_request }
+        message: { type: string, example: The field "email" is not an email address. }
